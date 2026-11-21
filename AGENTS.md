@@ -30,11 +30,11 @@ Continue the existing MAXSAVE research project rather than generating a new coin
 
 Check scripts instead of copying these observations as authoritative test data. Do not claim the lottery is fair or secured.
 
-## Next job: local testnet reliability
+## Next job: repeatable local testnet operations
 
-Use `docs/LOCAL_TESTNET.md` to extend the integration scenario to separate
-node processes. Test checkpoint recovery and networking under shutdown
-and reconnect. Keep uses limited to local test keys and test rewards.
+Use `docs/LOCAL_TESTNET.md` and the standalone node to add a repeatable
+multi-process run with independent checkpoint paths and explicit sync.
+Test startup, restart and catch-up while keeping testnet scope local.
 
 ## Rules
 

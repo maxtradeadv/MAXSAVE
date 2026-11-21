@@ -29,6 +29,27 @@ corrupted framing, truncation and trailing bytes.
 
 This scenario models a restart by creating a fresh peer instance from disk.
 Checkpoints require explicit saves and omit side branches and wallet keys.
-Power-loss durability, concurrent saves to one path, separate peer processes,
-independent machines, and public network operation remain outside this suite.
+Power-loss durability, concurrent saves to one path, independent machines,
+and public network operation remain outside this suite.
 The testnet uses SHA-256d test PoW and fixture tiers.
+
+## Standalone node process
+
+Run the listener in a terminal. Give each running process a separate
+checkpoint path in an existing directory.
+
+```bash
+python3 -B -m maxsave.node --checkpoint /tmp/maxsave-node-a.dat --port 0
+```
+
+The node binds to loopback and emits a JSON ready event with its port, tip
+and height. Port zero lets the OS choose a port. On POSIX, Ctrl-C or SIGTERM
+stops the listener, saves the active branch, and emits a stopped event.
+Restart with the same checkpoint to replay it before accepting connections.
+If replay fails, the process exits with an error and preserves the file.
+
+The subprocess integration test sends blocks from a live peer, stops the
+node, restarts it, and sends the next block. It verifies the restored tip and
+the final checkpoint after the second shutdown. This covers graceful POSIX
+shutdown. A forced kill can lose blocks received after the last completed
+checkpoint.
