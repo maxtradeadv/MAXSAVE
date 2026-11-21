@@ -22,16 +22,18 @@ Continue the existing MAXSAVE research project rather than generating a new coin
 5. `jackpot_variance_simulation.py`: Poisson approximation for rare jackpot counts at shares 0.1%, 1%, 10%.
 6. `reward_grinding_simulation.py`: deliberately vulnerable best-of-n nonce tier selection; Rare rises from ~3% (one attempt) to ~95% (100 attempts).
 
+7. `randomness_architecture_comparison.py`: selectable header candidates versus ideal delayed and fixed VRF-like baselines.
+8. `reward_withholding_simulation.py`: Rare-only publication versus always-publish in a one-tip race.
+
 Check scripts instead of copying these observations as authoritative test data. Do not claim the lottery is fair or secured.
 
-## Next job: Experiment 7 — Randomness Architecture Comparison
+## Next job: fork and reorg research
 
-1. Write a short threat model in `docs/RANDOMNESS_THREAT_MODEL.md`, including nonce/header manipulation, miner self-selection, key grinding, Sybil identities, block withholding, censorship, forks, and reorgs; define attacker control and timing.
-2. Add `research/reward-simulation/randomness_architecture_comparison.py` comparing (A) miner-selected header/nonce reward values, (B) delayed future-block randomness under clearly **idealized honest publication assumptions**, and (C) a *VRF-like* fixed-input baseline. The latter two should **not** be presented as secure cryptographic implementations: they are random-roll placeholders, with omitted threats explicitly listed.
-3. Make the comparison reproducible with a fixed seed and Python 3.8 standard library. Include tests for deterministic outputs, probabilities and best-of-n behavior; favor efficient implementations so it runs on a 2013 iMac.
-4. Document critical distinction: a VRF does not stop input/key grinding if miner can choose the input or identity. Future block hashes have withholding/fork manipulation risk. Coupling the tier to the PoW solution alone does not establish fairness or non-grindability.
-5. Report pros/cons and the **unresolved protocol assumptions**. Do not implement a new cryptographic primitive or claim any option is secure.
-6. Open a small PR for review rather than merging automatically; explain commands to reproduce on macOS Catalina.
+Continue from the assumptions and results in `docs/RANDOMNESS_THREAT_MODEL.md`
+and `docs/REWARD_WITHHOLDING.md`. Model branch-local reward commitments,
+source selection and payout rollback across reorgs. Compare with clean
+replay and test for duplicate payouts. Keep the model reproducible,
+separate from production consensus, and review changes in a small PR.
 
 ## Rules
 
