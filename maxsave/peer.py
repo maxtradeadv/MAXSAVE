@@ -83,11 +83,11 @@ class LocalPeer:
         with self._lock:
             return self._ledger.add(block, persist=persist)
 
-    def add_on_tip(self, block):
+    def add_on_tip(self, block, *, persist=None):
         with self._lock:
             if block.header.parent != self._ledger.tip_id:
                 raise ValueError("mining job became stale")
-            return self._ledger.add(block)
+            return self._ledger.add(block, persist=persist)
 
     def knows(self, block_id):
         with self._lock:

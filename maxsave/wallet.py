@@ -1,4 +1,4 @@
-"""Ephemeral wallet for the signed local test ledger."""
+"""Wallet operations for the signed local test ledger."""
 from dataclasses import dataclass
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -29,13 +29,7 @@ class Wallet:
                     yield coin_id, coin
 
     def balance(self, tip):
-        spendable = immature = 0
-        for _, coin in self._owned_coins(tip):
-            if coin.unlock_height <= tip.height + 1:
-                spendable += coin.atoms
-            else:
-                immature += coin.atoms
-        return Balance(spendable, immature)
+        return balance_for(self.address, tip)
 
     def transfer(self, tip, recipient, atoms):
         """Build a signed single-input transfer against a snapshot."""
@@ -54,6 +48,19 @@ class Wallet:
             outputs.append([self.address, available - atoms])
         signature = self._private_key.sign(spend_message(input_id, outputs)).hex()
         return [input_id, outputs, signature]
+
+
+def balance_for(address, tip):
+    decode_hex(address, 32)
+    spendable = immature = 0
+    if tip.state is not None:
+        for coin in tip.state.coins.values():
+            if coin.owner == address:
+                if coin.unlock_height <= tip.height + 1:
+                    spendable += coin.atoms
+                else:
+                    immature += coin.atoms
+    return Balance(spendable, immature)
 
 
 def main():

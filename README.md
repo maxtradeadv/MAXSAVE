@@ -87,3 +87,5 @@ python3 -B -m maxsave.testnet
 ```
 
 For a clean-checkout acceptance run, see [Local testnet acceptance](docs/LOCAL_TESTNET_RELEASE.md).
+
+Untuk mining perdana dan wallet terenkripsi, ikuti [panduan testnet lokal](docs/FIRST_MINING.md). Versi PWA tersedia di `pwa/`.
