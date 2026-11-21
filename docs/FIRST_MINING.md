@@ -1,10 +1,10 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Jalankan dari checkout branch `prototype/lan-wallet-trial` atau branch
+Jalankan dari checkout branch `fix/wallet-reward-label` atau branch
 yang sudah memuatnya. Gunakan Git dan Python 3.8 atau lebih baru.
 
 ```bash
-git clone --branch prototype/lan-wallet-trial https://github.com/maxtradeadv/MAXSAVE.git
+git clone --branch fix/wallet-reward-label https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
