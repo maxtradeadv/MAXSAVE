@@ -23,6 +23,12 @@ class EraCarryoverTests(unittest.TestCase):
         self.assertEqual(replay[0].atoms + replay[-1].atoms, 300)
         self.assertEqual(replay[-1].unlocked_unspent, 0)
 
+    def test_boundary_metric_uses_commitment_height(self):
+        eras = (Era(4, 0, 2, 100), Era(8, 2, 4, 40))
+        tiers = (0, 0, 4, 4, 4)
+        result = measure(tiers, eras, 5000, boundary_window=1)
+        self.assertEqual(result.boundary_atoms, 20)
+
     def test_invalid_carry(self):
         with self.assertRaises(ValueError):
             settle_branch((), (), carry_bps=-1)

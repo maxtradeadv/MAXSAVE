@@ -114,3 +114,29 @@ cd research/reward-simulation
 python3 -B era_carryover_comparison.py
 python3 -B -m unittest test_era_reward_budget test_era_carryover_comparison -v
 ```
+
+### Full-length boundary comparison
+
+The first two eras of the 25%-reduction schedule contain 2,103,796
+commitments in total. This run uses three fixed seeds and the same
+tiers for each policy within a seed. It measures payouts for the first
+1,000 commitments in era two as a percentage of the scheduled unlock
+for that window. A ratio above 100% comes from atoms unlocked in era
+one. Each payout is still charged to available funds.
+
+```bash
+cd research/reward-simulation
+python3 -B era_carryover_comparison.py --full-eras --seeds 3
+```
+
+| Carry cap | Median clipped Rare | Median budget unissued | Median first 1,000 payouts / newly unlocked budget |
+| --- | ---: | ---: | ---: |
+| 0% | 0.48% | 0.44% | 96.55% |
+| 1% | 0.21% | 0.36% | 107.37% |
+| 5% | 0.21% | 0.36% | 107.37% |
+
+These three seeds show the same rounded medians at the two positive
+limits. The 1% cap is worth comparing further because the larger
+allowance showed no extra improvement in these medians. The result
+does not characterize rare boundary concentrations, adversarial
+source selection, or all 25 eras.
