@@ -30,11 +30,12 @@ Continue the existing MAXSAVE research project rather than generating a new coin
 
 Check scripts instead of copying these observations as authoritative test data. Do not claim the lottery is fair or secured.
 
-## Next job: reduce testnet replay and UTXO snapshot costs
+## Next jobs
 
-Use the signed-workload measurements in `docs/TESTNET_RECONNECT_BENCHMARK.md`.
-Prototype branch-aware state deltas and test conservation and clean replay.
-Track production security assumptions in `docs/SECURITY_SCOPE.md`.
+Use `docs/SINGLE_MINER_RECOVERY.md` to compare local difficulty recovery
+rules under hash-rate shifts, clock disagreement and competing branches.
+Keep production activation open. Continue measuring branch-aware state
+deltas against `docs/TESTNET_RECONNECT_BENCHMARK.md`.
 
 ## Rules
 
