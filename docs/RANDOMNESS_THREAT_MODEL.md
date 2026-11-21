@@ -60,14 +60,9 @@ of real withholding and the security of the randomness source remain open.
 
 ## Open protocol questions
 
-The next randomness experiment should compare expected payout and publication
-rates when miners with different shares of work can withhold either an
-eligible PoW block or the source block for a delayed reward. Define the
-competing publication process, reward delay, forgone reward and energy costs,
-and distinguish revenue per unit work from the share of published Rare
-blocks. Include a no-withholding control and state when the model allows the
-attacker to learn the tier. Fork and reorg analysis must track commitment and
-payout on each branch.
+[Experiment 8](REWARD_WITHHOLDING.md) measures publication and revenue per
+unit of work under a Rare-only withholding policy. Fork and reorg analysis
+must still track commitment and payout on each branch.
 
 Before choosing a randomness design for consensus, specify the commitment
 point, identity and input eligibility, handling of missing reveals,
