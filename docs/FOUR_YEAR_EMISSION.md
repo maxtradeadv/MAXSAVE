@@ -40,3 +40,40 @@ cd research/reward-simulation
 python3 -B four_year_emission.py
 python3 -B -m unittest -v
 ```
+
+## Budgeted discovery reward candidate
+
+This alternative unlocks the deterministic subsidy in height order but
+uses it as a spending limit for a lottery. A source at height h+1
+settles the commitment at height h. Its tier comes from the source,
+while its budget comes from the commitment's era. Genesis has no
+commitment. A final settlement can occur one block after the last
+scheduled commitment.
+
+For each settlement, add the scheduled atoms for the commitment height
+to that era's unspent balance. Compute nominal reward by scaling the
+tier's raw reward to the era's mean per-block budget, then floor once.
+Pay the smaller of nominal reward and the unlocked unspent balance.
+Any unpaid budget remains available to later settlements within the
+same era. At the era boundary, unused budget expires. This candidate
+can leave total issuance below 99,000,000 MSV, even after the final
+settlement. It has no automatic sweep or rollover. Early jackpots can
+be clipped, so the nominal tier ratio is not necessarily the realized
+payout ratio.
+
+Every settlement preserves the invariant that the total paid in the era
+plus its unspent balance equals the amount unlocked so far. A reorg
+replays source tiers from the winning branch. The tests include a
+replacement source for the final commitment of an era, and verify that
+it neither preserves the removed payout nor draws from the next era.
+
+This model accepts supplied tiers and activates no consensus rule.
+Comparing expiry with bounded carry-over and measuring clipping under
+candidate randomness remain open. In particular, eligibility and
+publication incentives depend on how the source actually determines
+the tier.
+
+```bash
+cd research/reward-simulation
+python3 -B -m unittest test_era_reward_budget -v
+```
