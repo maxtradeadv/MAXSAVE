@@ -38,7 +38,7 @@ class _BlockRequest(BaseRequestHandler):
             if not FORMAT.size <= size <= FORMAT.size + MAX_PAYLOAD:
                 raise ValueError("invalid frame length")
             block = Block.decode(_receive(self.request, size))
-            self.server.peer.add(block)
+            self.server.peer.add(block, persist=self.server.persist)
             result = ACCEPTED
         except (ValueError, OSError):
             pass
@@ -71,9 +71,9 @@ class LocalPeer:
         with self._lock:
             return self._ledger.tip
 
-    def add(self, block):
+    def add(self, block, *, persist=None):
         with self._lock:
-            return self._ledger.add(block)
+            return self._ledger.add(block, persist=persist)
 
     def add_on_tip(self, block):
         with self._lock:
@@ -94,9 +94,10 @@ class LocalPeer:
         return len(blocks)
 
     @contextmanager
-    def listen(self, port=0):
+    def listen(self, port=0, *, persist=None):
         with TCPServer((HOST, port), _BlockRequest) as server:
             server.peer = self
+            server.persist = persist
             thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
             thread.start()
             try:

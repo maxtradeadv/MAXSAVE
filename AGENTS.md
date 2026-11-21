@@ -30,11 +30,11 @@ Continue the existing MAXSAVE research project rather than generating a new coin
 
 Check scripts instead of copying these observations as authoritative test data. Do not claim the lottery is fair or secured.
 
-## Next job: repeatable local testnet operations
+## Next job: local testnet sync and storage scaling
 
-Use `docs/LOCAL_TESTNET.md` and the standalone node to add a repeatable
-multi-process run with independent checkpoint paths and explicit sync.
-Test startup, restart and catch-up while keeping testnet scope local.
+Use `docs/LOCAL_TESTNET.md` to design incremental block sync and storage
+without full checkpoint rewrites. Preserve recovery of accepted side
+branches and cover retries, restart, and interrupted writes.
 
 ## Rules
 

@@ -8,15 +8,23 @@ from .peer import LENGTH, LocalPeer
 
 
 MARKER = b"MSVSNAPSHOT\x01" + GENESIS.header.block_id
+ALL_BLOCKS_MARKER = b"MSVSNAPSHOT\x02" + GENESIS.header.block_id
 
 
 def save_checkpoint(peer, path):
+    _write_checkpoint(path, MARKER, peer.active_blocks())
+
+
+def save_accepted_blocks(path, blocks):
+    _write_checkpoint(path, ALL_BLOCKS_MARKER, blocks)
+
+
+def _write_checkpoint(path, marker, blocks):
     path = Path(path)
-    blocks = peer.active_blocks()
     with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         temporary = Path(stream.name)
         try:
-            stream.write(MARKER)
+            stream.write(marker)
             stream.write(LENGTH.pack(len(blocks)))
             for block in blocks:
                 data = block.encode()
@@ -41,14 +49,19 @@ def load_checkpoint(path):
     """Validate and replay the checkpoint into a fresh peer."""
     peer = LocalPeer()
     with Path(path).open("rb") as stream:
-        if _read(stream, len(MARKER)) != MARKER:
+        marker = _read(stream, len(MARKER))
+        if marker not in (MARKER, ALL_BLOCKS_MARKER):
             raise ValueError("invalid checkpoint marker")
         count, = LENGTH.unpack(_read(stream, LENGTH.size))
         for _ in range(count):
             size, = LENGTH.unpack(_read(stream, LENGTH.size))
             if not FORMAT.size <= size <= FORMAT.size + MAX_PAYLOAD:
                 raise ValueError("invalid checkpoint block size")
-            peer.add_on_tip(Block.decode(_read(stream, size)))
+            block = Block.decode(_read(stream, size))
+            if marker == MARKER:
+                peer.add_on_tip(block)
+            else:
+                peer.add(block)
         if stream.read(1):
             raise ValueError("unexpected trailing checkpoint bytes")
     return peer

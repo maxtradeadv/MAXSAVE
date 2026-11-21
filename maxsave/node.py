@@ -5,7 +5,7 @@ from pathlib import Path
 import signal
 from threading import Event
 
-from .checkpoint import load_checkpoint, save_checkpoint
+from .checkpoint import load_checkpoint, save_accepted_blocks
 from .peer import LocalPeer
 
 
@@ -37,11 +37,13 @@ def main():
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+    def persist(blocks):
+        save_accepted_blocks(args.checkpoint, blocks)
+
     try:
-        with peer.listen(args.port) as port:
+        with peer.listen(args.port, persist=persist) as port:
             _report("ready", peer, port=port)
             stopping.wait()
-        save_checkpoint(peer, args.checkpoint)
     except OSError as exc:
         parser.exit(1, f"Local node failed: {exc}\n")
     _report("stopped", peer)

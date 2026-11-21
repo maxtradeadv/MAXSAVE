@@ -43,13 +43,24 @@ python3 -B -m maxsave.node --checkpoint /tmp/maxsave-node-a.dat --port 0
 ```
 
 The node binds to loopback and emits a JSON ready event with its port, tip
-and height. Port zero lets the OS choose a port. On POSIX, Ctrl-C or SIGTERM
-stops the listener, saves the active branch, and emits a stopped event.
-Restart with the same checkpoint to replay it before accepting connections.
-If replay fails, the process exits with an error and preserves the file.
+and height. Port zero lets the OS choose a port. Before acknowledging each
+new valid block, it writes an updated version-2 checkpoint to a temporary
+file, synchronizes the file, and replaces the destination. A failed write
+rejects the block without changing in-memory state. An empty node has no
+checkpoint until it receives a new block.
 
-The subprocess integration test sends blocks from a live peer, stops the
-node, restarts it, and sends the next block. It verifies the restored tip and
-the final checkpoint after the second shutdown. This covers graceful POSIX
-shutdown. A forced kill can lose blocks received after the last completed
-checkpoint.
+Version 2 stores all accepted blocks in admission order, including side
+branches. Replay preserves the equal-work tip and allows a side branch
+to be extended after restart. Version-1 active-branch checkpoints still
+load. A valid incoming block upgrades the format. If replay fails, the node
+exits and preserves the file. On POSIX, Ctrl-C and SIGTERM stop the
+listener and emit a stopped event.
+
+Tests exercise two concurrent standalone processes. They kill one after
+its block acknowledgments, restart it from its own checkpoint, and submit
+only the next block on an existing side branch. Both processes then have
+the same tip and ledger. The test controller relays the blocks explicitly.
+
+The node rewrites the full checkpoint on each new block, so this scheme
+is for small local runs. Tests cover process termination. The containing
+directory is not synchronized, and power-loss durability remains untested.

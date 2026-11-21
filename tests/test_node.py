@@ -12,7 +12,7 @@ import unittest
 
 from maxsave.checkpoint import load_checkpoint
 from maxsave.miner import mine_on_tip
-from maxsave.peer import LocalPeer
+from maxsave.peer import LocalPeer, send_block
 from maxsave.wallet import Wallet
 
 
@@ -67,6 +67,44 @@ class NodeProcessTests(unittest.TestCase):
                 self.assertEqual(json.loads(output)["height"], 3)
 
             self.assertEqual(load_checkpoint(path).tip, peer.tip)
+
+    def test_two_processes_recover_acknowledged_blocks_and_side_branch(self):
+        miner, other = Wallet.generate(), Wallet.generate()
+        common, fork = LocalPeer(), LocalPeer()
+        first = mine_on_tip(common, miner.address)
+        fork.add(first)
+        old_tip = mine_on_tip(common, miner.address, tier=4)
+        side = mine_on_tip(fork, other.address, tier=1)
+        extension = mine_on_tip(fork, other.address)
+        with TemporaryDirectory() as directory:
+            first_path = Path(directory) / "first"
+            second_path = Path(directory) / "second"
+            with starting_node(first_path) as (node, ready), starting_node(second_path) as (_, live):
+                for listener in (ready, live):
+                    port = listener["port"]
+                    for block in (first, old_tip, side):
+                        self.assertTrue(send_block(port, block))
+                node.kill()
+                node.wait(timeout=10)
+                self.assertTrue(send_block(live["port"], extension))
+
+                with starting_node(first_path) as (_, restored):
+                    self.assertEqual(restored["tip"], old_tip.header.block_id.hex())
+                    # Only send the child. Its side-branch parent must have survived.
+                    self.assertTrue(send_block(restored["port"], extension))
+                    self.assertEqual(load_checkpoint(first_path).tip, fork.tip)
+                    self.assertEqual(load_checkpoint(second_path).tip, fork.tip)
+
+    def test_failed_checkpoint_rejects_block_and_retry_succeeds(self):
+        peer = LocalPeer()
+        block = mine_on_tip(peer, Wallet.generate().address)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "missing" / "checkpoint"
+            with starting_node(path) as (_, ready):
+                self.assertFalse(send_block(ready["port"], block))
+                path.parent.mkdir()
+                self.assertTrue(send_block(ready["port"], block))
+                self.assertEqual(load_checkpoint(path).tip, peer.tip)
 
     def test_corrupt_checkpoint_prevents_startup_and_is_preserved(self):
         with TemporaryDirectory() as directory:

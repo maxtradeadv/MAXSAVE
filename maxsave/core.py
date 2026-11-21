@@ -110,7 +110,7 @@ class Chain:
     def _next_state(self, parent, block, block_id):
         return None
 
-    def add(self, block):
+    def add(self, block, *, persist=None):
         header = block.header
         if type(block.payload) is not bytes or len(block.payload) > MAX_PAYLOAD:
             raise ValueError("invalid block payload")
@@ -129,6 +129,11 @@ class Chain:
         work = (1 << 256) // (header.target + 1)
         state = self._next_state(parent, block, block_id)
         entry = Entry(block, parent.height + 1, parent.total_work + work, state)
+        if persist is not None:
+            accepted = [existing.block for existing in self._entries.values()
+                        if existing.height]
+            accepted.append(block)
+            persist(accepted)
         self._entries[block_id] = entry
         if entry.total_work > self.tip.total_work:
             self._tip_id = block_id
