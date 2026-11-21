@@ -65,3 +65,6 @@ Tests cover forced process termination, side-branch replay, failed SQLite
 writes and successful retries. Storage is incremental, while restart
 still replays the complete block history. Power-loss behavior and
 independent machines have not been tested.
+
+For repeatable timing across longer chains and multiple forced restarts, see
+[the reconnect benchmark](TESTNET_RECONNECT_BENCHMARK.md).

@@ -30,10 +30,11 @@ Continue the existing MAXSAVE research project rather than generating a new coin
 
 Check scripts instead of copying these observations as authoritative test data. Do not claim the lottery is fair or secured.
 
-## Next job: local testnet reliability and measurement
+## Next job: transaction-heavy local testnet runs
 
-Use `docs/LOCAL_TESTNET.md` to measure sync and replay growth, then test
-reconnect and prolonged multi-process runs. Keep all tests scoped locally.
+Use `docs/TESTNET_RECONNECT_BENCHMARK.md` as the empty-block baseline.
+Measure signature verification, growing UTXO snapshots, replay and
+competing branches under a bounded local transaction workload.
 
 ## Rules
 

@@ -1,0 +1,42 @@
+# Local testnet reconnect benchmark
+
+Run on a POSIX host with Python 3.8+ after installing the local dependencies.
+
+```bash
+python3 -m pip install --only-binary=:all: -r requirements-local.txt
+python3 -B -m maxsave.testnet_benchmark --blocks 100 --rounds 3 --offline-blocks 25
+python3 -B -m maxsave.testnet_benchmark --blocks 1000 --rounds 5 --offline-blocks 100
+python3 -B -m maxsave.testnet_benchmark --blocks 5000 --rounds 10 --offline-blocks 100
+```
+
+The controller mines an initial chain, sends it to two separate loopback
+node processes, and forcibly stops one after its last acknowledgment.
+The observer remains online while the controller extends the chain. On
+each restart, the recovering node must report its prior tip before it can
+receive the missing suffix. The controller immediately repeats sync and
+checks that no block bodies are sent. Both SQLite stores are replayed
+and compared against the controller's final ledger snapshot.
+
+Startup time includes process creation, imports, SQLite open, validation
+and replay before readiness. Sync time includes block-ID probes, submission,
+validation and per-block commit. Mining and observer sync run
+outside these measured intervals. The workload
+uses empty reward tiers and fresh keys. This keeps UTXO growth and signature
+verification outside the benchmark.
+
+## Cloud measurements
+
+Linux x86-64, Intel Xeon Platinum 8573C, Python 3.12.14. Each row is one
+run. Restart and catch-up columns are medians across the listed rounds.
+
+| Initial → final blocks | Restarts | Initial sync | Restart to ready | Catch-up | Final database |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100 → 175 | 3 | 0.156 s | 0.062 s | 25 blocks in 0.042 s | 44 KiB |
+| 1,000 → 1,500 | 5 | 1.449 s | 0.066 s | 100 blocks in 0.153 s | 308 KiB |
+| 5,000 → 6,000 | 10 | 6.063 s | 0.113 s | 100 blocks in 0.129 s | 1,208 KiB |
+
+Times represent one cloud filesystem and one loopback transport. They do
+not measure production PoW, transaction-heavy workloads, independent
+hosts, power loss, or Catalina. Restart still validates the full block
+history. The sender also walks its active branch before probing, even when
+the receiver already knows the tip.
