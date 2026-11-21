@@ -99,6 +99,14 @@ class Chain:
     def tip(self):
         return self._entries[self._tip_id]
 
+    def active_blocks(self):
+        blocks = []
+        entry = self.tip
+        while entry.height:
+            blocks.append(entry.block)
+            entry = self._entries[entry.block.header.parent]
+        return tuple(reversed(blocks))
+
     def _next_state(self, parent, block, block_id):
         return None
 

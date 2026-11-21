@@ -26,6 +26,7 @@ MAXSAVE is an experimental independent Layer-1 cryptocurrency research project e
 - `docs/RANDOMX_BENCHMARK.md` — Experiment 12 native RandomX build and measurements.
 - `maxsave/` — local block validation, fork choice, and branch ledger.
 - `docs/LOCAL_CORE.md` — local block format and validation scope.
+- `docs/LOCAL_P2P.md` — loopback block exchange and integration tests.
 - `AGENTS.md` — Codex instructions and project boundaries.
 
 ## Run the research

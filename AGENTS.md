@@ -30,12 +30,12 @@ Continue the existing MAXSAVE research project rather than generating a new coin
 
 Check scripts instead of copying these observations as authoritative test data. Do not claim the lottery is fair or secured.
 
-## Next job: local P2P block exchange
+## Next job: local CPU miner
 
-Use `docs/LOCAL_CORE.md` to connect two local peers to the signed ledger.
-Scope the first transport to a local test network and test malformed
-frames, invalid block rejection and branch convergence. Production reward
-randomness and PoW remain open.
+Use the configured test PoW and `docs/LOCAL_P2P.md` to build bounded
+nonce search, block submission and a reproducible local mining flow.
+Test end-to-end reward maturity and peer convergence. Production
+randomness and PoW selection remain open.
 
 ## Rules
 

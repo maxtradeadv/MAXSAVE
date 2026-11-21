@@ -1,0 +1,72 @@
+import socket
+import unittest
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from maxsave.core import FORMAT, MAX_PAYLOAD
+from maxsave.ledger import encode_payload
+from maxsave.peer import HOST, LENGTH, MAGIC, REJECTED, LocalPeer, send_block
+from test_core import candidate
+from test_ledger import owner
+
+
+class LocalPeerTests(unittest.TestCase):
+    def setUp(self):
+        self.left = LocalPeer()
+        self.right = LocalPeer()
+        self.miner = owner(Ed25519PrivateKey.generate())
+        self.other = owner(Ed25519PrivateKey.generate())
+
+    def add_block(self, peer, miner, tier=0):
+        block = candidate(peer.tip.block.header.block_id, encode_payload(miner, tier, []))
+        peer.add(block)
+        return block
+
+    def test_two_peers_converge_on_heavier_branch_and_ledger_state(self):
+        self.add_block(self.left, self.miner)
+        self.add_block(self.right, self.other)
+        with self.left.listen() as left_port, self.right.listen() as right_port:
+            self.assertEqual(self.left.send_active_branch(right_port), 1)
+            self.assertEqual(self.right.tip.state.pending_miner, self.other)
+            self.add_block(self.left, self.miner, 4)
+            self.assertEqual(self.left.send_active_branch(right_port), 2)
+            self.assertEqual(self.left.tip, self.right.tip)
+            self.assertGreater(self.right.tip.state.issued, 0)
+            self.assertEqual(self.right.send_active_branch(left_port), 2)
+            self.assertEqual(self.left.tip, self.right.tip)
+
+    def test_rejects_invalid_ledger_pow_and_unknown_parent(self):
+        root = self.right.tip.block.header.block_id
+        valid_payload = encode_payload(self.miner, 0, [])
+        with self.right.listen() as port:
+            for block in (
+                candidate(root, encode_payload(self.miner, 5, [])),
+                candidate(root, valid_payload, valid=False),
+                candidate(bytes(32), valid_payload),
+            ):
+                with self.subTest(block=block):
+                    self.assertFalse(send_block(port, block))
+                    self.assertEqual(self.right.tip.height, 0)
+            self.assertTrue(send_block(port, candidate(root, valid_payload)))
+        self.assertEqual(self.right.tip.height, 1)
+
+    def test_rejects_malformed_frames_and_keeps_serving(self):
+        root = self.right.tip.block.header.block_id
+        with self.right.listen() as port:
+            for frame in (
+                bytes(len(MAGIC)),
+                MAGIC + LENGTH.pack(FORMAT.size + MAX_PAYLOAD + 1),
+                MAGIC + LENGTH.pack(FORMAT.size) + b"short",
+            ):
+                with self.subTest(frame=frame), socket.create_connection((HOST, port), timeout=2) as connection:
+                    connection.sendall(frame)
+                    connection.shutdown(socket.SHUT_WR)
+                    self.assertEqual(connection.recv(1), REJECTED)
+            block = candidate(root, encode_payload(self.miner, 0, []))
+            self.assertTrue(send_block(port, block))
+            self.assertTrue(send_block(port, block))
+        self.assertEqual(self.right.tip.height, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
