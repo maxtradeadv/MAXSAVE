@@ -1,0 +1,59 @@
+from http.client import HTTPConnection
+import json
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+from threading import Thread
+import unittest
+
+from maxsave.wallet import Wallet
+from maxsave.wallet_ui import make_server
+
+
+class WalletUiTests(unittest.TestCase):
+    def test_http_wallet_flow_and_cross_origin_rejection(self):
+        with TemporaryDirectory() as directory, make_server(Path(directory), 0) as server:
+            thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
+            thread.start()
+            connection = HTTPConnection(server.authority, timeout=5)
+            try:
+                connection.request("GET", "/")
+                page = connection.getresponse()
+                self.assertEqual(page.status, 200)
+                token = re.search(rb'name="maxsave-session" content="([^"]+)"',
+                                  page.read()).group(1).decode()
+
+                def request(action, data, origin=None):
+                    connection.request("POST", "/api/" + action, json.dumps(data),
+                                       {"Origin": origin or "http://" + server.authority,
+                                        "X-MAXSAVE-Session": token,
+                                        "Content-Type": "application/json"})
+                    response = connection.getresponse()
+                    return response.status, json.loads(response.read())
+
+                password = Wallet.generate().address
+                fields = {"password": password, "confirmation": password}
+                self.assertEqual(request("create", fields, "http://example.test")[0], 403)
+                self.assertEqual(request("status", {}), (200, {"wallet_exists": False}))
+                status, wallet = request("create", fields)
+                self.assertEqual(status, 200)
+                self.assertEqual(wallet["height"], 0)
+                self.assertEqual(request("create", fields)[0], 409)
+                status, mined = request("mine", {"blocks": 4})
+                self.assertEqual((status, mined["height"]), (200, 4))
+                self.assertGreater(int(mined["spendable_next_block_atoms"]), 0)
+                recipient = Wallet.generate().address
+                spend = {"password": "incorrect", "recipient": recipient, "atoms": "1"}
+                self.assertEqual(request("send", spend)[0], 400)
+                spend["password"] = password
+                status, sent = request("send", spend)
+                self.assertEqual((status, sent["height"]), (200, 5))
+                self.assertEqual(sent["recipient_balance"]["spendable_next_block_atoms"], "1")
+            finally:
+                connection.close()
+                server.shutdown()
+                thread.join(timeout=5)
+
+
+if __name__ == "__main__":
+    unittest.main()

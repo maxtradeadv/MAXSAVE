@@ -1,10 +1,10 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Jalankan dari checkout branch `prototype/automatic-local-wallet` atau branch
+Jalankan dari checkout branch `prototype/local-wallet-ui` atau branch
 yang sudah memuatnya. Gunakan Git dan Python 3.8 atau lebih baru.
 
 ```bash
-git clone --branch prototype/automatic-local-wallet https://github.com/maxtradeadv/MAXSAVE.git
+git clone --branch prototype/local-wallet-ui https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --only-binary=:all: -r requirements-local.txt
@@ -40,6 +40,20 @@ Simpan cadangan `wallet.pem` terenkripsi beserta kata sandi secara
 terpisah dari database blok. Pemulihan wallet memerlukan berkas kunci dan kata sandi. Default direktori data adalah
 `~/.maxsave-local`. Untuk memisahkan percobaan, tambahkan
 `--data-dir DIREKTORI` sebelum subperintah.
+
+## Aplikasi wallet lokal
+
+Jalankan `.venv/bin/python -m maxsave.wallet_ui`, lalu buka alamat yang
+dicetak oleh terminal, biasanya `http://127.0.0.1:8765/`. Di PowerShell,
+gunakan `.\.venv\Scripts\python.exe -m maxsave.wallet_ui`.
+
+Antarmuka menyediakan pembuatan wallet terenkripsi, pemulihan alamat
+wallet lama, saldo, mining hingga 10 blok per operasi, dan transfer.
+Masukkan kata sandi hanya pada aplikasi lokal yang baru kamu jalankan.
+Alamat, kunci terenkripsi, dan riwayat blok sama dengan CLI. Hentikan
+aplikasi dengan Ctrl-C sebelum menggunakan CLI pada direktori data yang
+sama. Server hanya menerima koneksi loopback. Panduan publik tidak
+menghubungi server wallet dan tidak menampung kata sandi atau kunci.
 
 ## PWA panduan
 

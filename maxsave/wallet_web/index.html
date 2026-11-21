@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="maxsave-session" content="__SESSION_TOKEN__">
+  <title>Wallet Lokal — MAXSAVE</title>
+  <link rel="stylesheet" href="/wallet.css">
+  <script src="/wallet.js" defer></script>
+</head>
+<body>
+  <header><strong>MAXSAVE <span>/ MSV</span></strong><span>TESTNET LOKAL</span></header>
+  <main>
+    <h1>Wallet lokal<span>.</span></h1>
+    <p>Kelola saldo uji, tambang blok, dan kirim reward ke wallet lain pada rantai lokal yang sama.</p>
+    <p id="status" role="status">Membaca wallet…</p>
+    <section id="setup" hidden>
+      <h2>Buat wallet terenkripsi</h2>
+      <form id="create">
+        <label>Kata sandi <input name="password" type="password" autocomplete="new-password" required></label>
+        <label>Ulangi kata sandi <input name="confirmation" type="password" autocomplete="new-password" required></label>
+        <button>Buat wallet</button>
+      </form>
+      <p>Simpan cadangan <code>wallet.pem</code> dan ingat kata sandinya.</p>
+    </section>
+    <section id="restore" hidden>
+      <h2>Buka wallet yang sudah ada</h2>
+      <form id="open">
+        <label>Kata sandi <input name="password" type="password" autocomplete="current-password" required></label>
+        <button>Buka wallet</button>
+      </form>
+    </section>
+    <div id="account" hidden>
+      <section>
+        <h2>Saldo uji</h2>
+        <dl>
+          <div><dt>Bisa dipakai di blok berikutnya</dt><dd id="spendable">0 atom</dd></div>
+          <div><dt>Belum matang</dt><dd id="immature">0 atom</dd></div>
+          <div><dt>Tinggi blok</dt><dd id="height">0</dd></div>
+        </dl>
+        <p class="label">Alamat publik</p>
+        <code id="address"></code>
+        <button id="copy" type="button">Salin alamat</button>
+      </section>
+      <section>
+        <h2>Mining CPU</h2>
+        <form id="mine">
+          <label>Jumlah blok <input name="blocks" type="number" min="1" max="10" value="1" required></label>
+          <button>Tambang</button>
+        </form>
+        <p id="block" hidden></p>
+      </section>
+      <section>
+        <h2>Kirim ke wallet lain</h2>
+        <form id="send">
+          <label>Alamat penerima <input name="recipient" spellcheck="false" pattern="[a-f0-9]{64}" maxlength="64" required></label>
+          <label>Jumlah atom uji <input name="atoms" inputmode="numeric" pattern="[0-9]{1,16}" maxlength="16" required></label>
+          <label>Kata sandi pengirim <input name="password" type="password" autocomplete="current-password" required></label>
+          <button>Tandatangani dan kirim</button>
+        </form>
+        <p id="receipt" hidden></p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

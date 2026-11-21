@@ -75,6 +75,21 @@ def _default_address(wallet_path):
     raise ValueError("jalankan wallet-open sekali untuk memperbarui alamat otomatis")
 
 
+def mine_saved(peer, store, address, *, transactions=()):
+    block = mine_on_tip(peer, address, tier=1, transactions=transactions, persist=store.append)
+    if block is None:
+        raise ValueError("local nonce window exhausted; previous blocks remain saved")
+    return {"height": peer.tip.height, "block": block.header.block_id.hex(),
+            "nonce": block.header.nonce, "network": "local-test"}
+
+
+def account_summary(address, tip):
+    funds = balance_for(address, tip)
+    return {"height": tip.height, "address": address,
+            "spendable_next_block_atoms": funds.spendable_next_block,
+            "immature_atoms": funds.immature, "network": "local-test"}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=Path.home() / ".maxsave-local")
@@ -130,16 +145,8 @@ def main(argv=None):
             else:
                 count = args.blocks
             for _ in range(count):
-                block = mine_on_tip(peer, address, tier=1, transactions=transactions,
-                                    persist=store.append)
-                if block is None:
-                    raise ValueError("local nonce window exhausted; previous blocks remain saved")
-                print(json.dumps({"height": peer.tip.height, "block": block.header.block_id.hex(),
-                                  "nonce": block.header.nonce, "network": "local-test"}))
-        funds = balance_for(address, peer.tip)
-        print(json.dumps({"height": peer.tip.height, "address": address,
-                          "spendable_next_block_atoms": funds.spendable_next_block,
-                          "immature_atoms": funds.immature, "network": "local-test"}))
+                print(json.dumps(mine_saved(peer, store, address, transactions=transactions)))
+        print(json.dumps(account_summary(address, peer.tip)))
     except (OSError, ValueError, TypeError, sqlite3.Error) as exc:
         parser.exit(1, f"MAXSAVE lokal: {exc}\n")
 

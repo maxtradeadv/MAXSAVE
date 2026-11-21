@@ -1,0 +1,172 @@
+"""Serve the MAXSAVE test wallet on IPv4 loopback."""
+import argparse
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+from pathlib import Path
+from secrets import compare_digest, token_urlsafe
+import sqlite3
+
+from .block_store import BlockStore
+from .local import (
+    _default_address, _save_address, account_summary, create_wallet, mine_saved, open_wallet,
+)
+from .peer import LocalPeer
+
+
+ROOT = Path(__file__).with_name("wallet_web")
+FILES = {"/": ("index.html", "text/html; charset=utf-8"),
+         "/wallet.css": ("wallet.css", "text/css; charset=utf-8"),
+         "/wallet.js": ("wallet.js", "text/javascript; charset=utf-8")}
+
+
+def _summary(address, tip):
+    summary = account_summary(address, tip)
+    for key in ("spendable_next_block_atoms", "immature_atoms"):
+        summary[key] = str(summary[key])
+    return summary
+
+
+class WalletSession:
+    def __init__(self, directory):
+        self.directory = directory
+        self.wallet_path = directory / "wallet.pem"
+        self.store_path = directory / "blocks.sqlite3"
+
+    def call(self, action, data):
+        if action == "status":
+            if not self.wallet_path.is_file():
+                return {"wallet_exists": False}
+            try:
+                address = _default_address(self.wallet_path)
+            except ValueError:
+                return {"wallet_exists": True, "needs_open": True}
+            peer = BlockStore(self.store_path).restore() if self.store_path.is_file() else LocalPeer()
+            return {"wallet_exists": True, **_summary(address, peer.tip)}
+
+        if action in ("create", "open", "send"):
+            password = data.get("password")
+            if not isinstance(password, str) or not password:
+                raise ValueError("Masukkan kata sandi wallet.")
+            if action == "create":
+                if password != data.get("confirmation"):
+                    raise ValueError("Kedua kata sandi berbeda.")
+                self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+                wallet = create_wallet(self.wallet_path, password.encode())
+            else:
+                try:
+                    wallet = open_wallet(self.wallet_path, password.encode())
+                except (ValueError, TypeError) as exc:
+                    raise ValueError("Wallet tidak bisa dibuka. Periksa kata sandi.") from exc
+            if action in ("create", "open"):
+                _save_address(self.wallet_path, wallet.address)
+                return self.call("status", {})
+
+        if action == "mine":
+            address = _default_address(self.wallet_path)
+            count = data.get("blocks")
+            if type(count) is not int or not 1 <= count <= 10:
+                raise ValueError("Pilih 1 sampai 10 blok.")
+        else:
+            address, count = wallet.address, 1
+        store = BlockStore(self.store_path)
+        peer = store.restore()
+        transactions = ()
+        if action == "send":
+            atoms = data.get("atoms")
+            if not isinstance(atoms, str) or not 1 <= len(atoms) <= 16:
+                raise ValueError("Jumlah atom harus bilangan bulat positif.")
+            if not atoms.isascii() or not atoms.isdecimal():
+                raise ValueError("Jumlah atom harus bilangan bulat positif.")
+            transactions = (wallet.transfer(peer.tip, data.get("recipient"), int(atoms)),)
+        for _ in range(count):
+            result = mine_saved(peer, store, address, transactions=transactions)
+        summary = {"wallet_exists": True, **_summary(address, peer.tip),
+                   "last_block": result["block"], "blocks_mined": count}
+        if action == "send":
+            summary["recipient_balance"] = _summary(data["recipient"], peer.tip)
+        return summary
+
+
+class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(5)
+
+    def _reply(self, status, body, mime):
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, status, body):
+        self._reply(status, json.dumps(body).encode(), "application/json")
+
+    def do_GET(self):
+        if self.headers.get("Host") != self.server.authority or self.path not in FILES:
+            self._json(404, {"error": "Halaman tidak ditemukan."})
+            return
+        name, mime = FILES[self.path]
+        data = (ROOT / name).read_bytes()
+        if self.path == "/":
+            data = data.replace(b"__SESSION_TOKEN__", self.server.token.encode())
+        self._reply(200, data, mime)
+
+    def do_POST(self):
+        if (self.headers.get("Host") != self.server.authority
+                or self.headers.get("Origin") != "http://" + self.server.authority
+                or not compare_digest(self.headers.get("X-MAXSAVE-Session", "").encode(),
+                                      self.server.token.encode())):
+            self._json(403, {"error": "Permintaan harus berasal dari antarmuka lokal."})
+            return
+        action = self.path[5:] if self.path.startswith("/api/") else ""
+        if action not in ("status", "create", "open", "mine", "send"):
+            self._json(404, {"error": "Operasi tidak dikenal."})
+            return
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 1 <= size <= 8192 or self.headers.get_content_type() != "application/json":
+                raise ValueError("Permintaan JSON tidak valid.")
+            data = json.loads(self.rfile.read(size))
+            if not isinstance(data, dict):
+                raise ValueError("Permintaan JSON tidak valid.")
+            result = self.server.session.call(action, data)
+        except FileExistsError:
+            self._json(409, {"error": "Wallet sudah ada."})
+        except (ValueError, TypeError, RecursionError) as exc:
+            self._json(400, {"error": str(exc)})
+        except (OSError, sqlite3.Error):
+            self._json(500, {"error": "Data lokal tidak dapat dibaca atau disimpan."})
+        else:
+            self._json(200, result)
+
+
+def make_server(directory, port):
+    server = HTTPServer(("127.0.0.1", port), Handler)
+    server.authority = f"127.0.0.1:{server.server_port}"
+    server.token = token_urlsafe()
+    server.session = WalletSession(directory)
+    return server
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data-dir", type=Path, default=Path.home() / ".maxsave-local")
+    parser.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args()
+    if not 0 <= args.port <= 65535:
+        parser.error("--port must be between 0 and 65535")
+    with make_server(args.data_dir, args.port) as server:
+        print(f"Wallet MAXSAVE testnet lokal: http://{server.authority}/", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()
