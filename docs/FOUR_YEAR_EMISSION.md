@@ -77,3 +77,40 @@ the tier.
 cd research/reward-simulation
 python3 -B -m unittest test_era_reward_budget -v
 ```
+
+## Expiry versus bounded carry-over
+
+A later candidate allows the next era to inherit the smaller of the
+previous unspent balance and a configured percentage of the receiving
+era's budget. The carry consists only of previously unlocked atoms.
+It can be spent at the first settlement of the receiving era, but it
+does not change nominal reward scaling or unlock any future subsidy.
+The excess expires, and any final remainder stays unissued.
+
+The comparison uses the first four eras of the 25%-reduction schedule.
+Each is shortened to 10,000 commitments, with the budget reduced
+proportionally to preserve its approximate per-block rate. Each of 20
+seeds supplies one sequence of independent tiers shared by all three
+policies. These short eras create more frequent boundary effects than
+the proposed schedule. The table cannot be extrapolated to 99 years.
+
+| Carry cap relative to next-era budget | Median Rare payouts clipped | Median budget unissued | Median cumulative carry / total budget |
+| --- | ---: | ---: | ---: |
+| 0% | 8.60% | 3.02% | 0.00% |
+| 1% | 7.35% | 2.52% | 0.63% |
+| 5% | 4.38% | 1.78% | 2.30% |
+
+A payout is clipped if its actual amount is below its nominal tier.
+Unissued budget includes expiry and the ending balance. Cumulative
+carry sums all boundary transfers, so an atom can be counted at more
+than one boundary if it remains unused. A cap reduces the incentive
+impact of passing large balances between eras. Larger caps can still
+concentrate payouts near a boundary, so the production policy remains
+open. The tests verify the cap and recompute carry when a reorg changes
+prior-era payouts.
+
+```bash
+cd research/reward-simulation
+python3 -B era_carryover_comparison.py
+python3 -B -m unittest test_era_reward_budget test_era_carryover_comparison -v
+```
