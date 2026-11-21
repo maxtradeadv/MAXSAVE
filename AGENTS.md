@@ -30,12 +30,12 @@ Continue the existing MAXSAVE research project rather than generating a new coin
 
 Check scripts instead of copying these observations as authoritative test data. Do not claim the lottery is fair or secured.
 
-## Next job: local wallet
+## Next job: local testnet integration
 
-Use the signed ledger and `docs/LOCAL_MINER.md` to build a local wallet
-for public-key ownership, spendable balance and signed transfers. Test
-mature and immature rewards and two-peer confirmation. Keep keys and
-funds within the local test profile.
+Use the core, loopback P2P, CPU miner and wallet to run a reproducible
+multi-node local testnet. Test competing branches, disconnected peers
+rejoining, and persistence or replay across restarts. Keep uses limited
+to local test keys and test rewards.
 
 ## Rules
 

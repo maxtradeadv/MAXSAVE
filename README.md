@@ -28,6 +28,7 @@ MAXSAVE is an experimental independent Layer-1 cryptocurrency research project e
 - `docs/LOCAL_CORE.md` — local block format and validation scope.
 - `docs/LOCAL_P2P.md` — loopback block exchange and integration tests.
 - `docs/LOCAL_MINER.md` — local CPU mining demo and maturity test.
+- `docs/LOCAL_WALLET.md` — ephemeral wallet and two-peer transfer demo.
 - `AGENTS.md` — Codex instructions and project boundaries.
 
 ## Run the research
@@ -69,4 +70,10 @@ Try the local CPU miner after installing the local requirements.
 
 ```bash
 python3 -B -m maxsave.miner
+```
+
+Try the local wallet demo after installing the same requirements.
+
+```bash
+python3 -B -m maxsave.wallet
 ```
