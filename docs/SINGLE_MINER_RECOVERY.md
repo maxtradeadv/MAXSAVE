@@ -78,3 +78,40 @@ cd research/reward-simulation
 python3 -B staged_difficulty_recovery.py
 python3 -B -m unittest test_staged_difficulty_recovery -v
 ```
+
+## Branch time and target rebound
+
+The local time fixture requires a candidate timestamp greater than its
+parent's. Target selection uses that gap and the staged schedule. The
+node's clock only determines whether to defer a future-dated header.
+With the illustrative 60-second tolerance, a receiver can accept a
+timestamp of 1,800 at local time 1,740. Two receivers may therefore
+admit the same header at different times, while computing the same
+target and work. Work is `floor(2^256 / (target + 1))`, with the target
+bounded to the 256-bit range. The fixture does not model propagation,
+clock synchronization, timestamp incentives, or repeated stalls.
+Parent-relative time and the 60-second tolerance are research inputs.
+
+A separate model starts after a block found at 1,000× easing, holds
+hash rate constant, and hardens at each following block. Elapsed time
+below covers only the remaining eased blocks and excludes the wait
+for the first block at normal difficulty.
+
+| Hardening per block | Remaining eased blocks | Mean elapsed at full hash rate | Mean elapsed at 0.01% hash rate |
+| --- | ---: | ---: | ---: |
+| Immediate reset | 0 | 0 s | 0 s |
+| 10× | 2 | 13.2 s | 36.7 h |
+| 2× | 9 | 122.64 s | 14.2 days |
+
+An immediate reset can leave a surviving miner at the old difficult
+target for its very next block. Gradual hardening extends the period
+of potentially accelerated issuance when mining power returns. Neither
+model activates a rule. The next comparison should simulate repeated
+stalls and rebounds with changing hash rates, then compare chain work
+and cumulative emission against the 99-year schedule.
+
+```bash
+cd research/reward-simulation
+python3 -B difficulty_rebound.py
+python3 -B -m unittest test_recovery_clock test_difficulty_rebound -v
+```
