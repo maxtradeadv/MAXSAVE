@@ -8,9 +8,10 @@ function render() {
   const python = platform === "windows" ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
   const create = platform === "windows" ? "py -3" : "python3";
   document.querySelector("#install-command").textContent = [
-    "git clone --branch prototype/wallet-password-rotation https://github.com/maxtradeadv/MAXSAVE.git",
+    "git clone --branch fix/catalina-install-guide https://github.com/maxtradeadv/MAXSAVE.git",
     "cd MAXSAVE",
     create + " -m venv .venv",
+    python + " -m pip install --upgrade pip",
     python + " -m pip install --only-binary=:all: -r requirements-local.txt"
   ].join("\n");
   document.querySelector("#wallet-app-command").textContent = python + " -m maxsave.wallet_ui";

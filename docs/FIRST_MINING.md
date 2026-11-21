@@ -1,15 +1,20 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Jalankan dari checkout branch `prototype/wallet-password-rotation` atau branch
+Jalankan dari checkout branch `fix/catalina-install-guide` atau branch
 yang sudah memuatnya. Gunakan Git dan Python 3.8 atau lebih baru.
 
 ```bash
-git clone --branch prototype/wallet-password-rotation https://github.com/maxtradeadv/MAXSAVE.git
+git clone --branch fix/catalina-install-guide https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
+.venv/bin/python -m pip install --upgrade pip
 .venv/bin/python -m pip install --only-binary=:all: -r requirements-local.txt
 .venv/bin/python -m maxsave.local wallet-create
 ```
+
+Jika clone dan pembuatan `.venv` sudah berhasil, lanjutkan dari
+pembaruan pip. Pada Python 3.8, pip memilih versi terbaru yang kompatibel.
+Pip lama seperti 19.2.3 mungkin tidak mengenali wheel universal2 di Mac.
 
 Di PowerShell, buat virtual environment dengan `py -3 -m venv .venv`
 dan ganti `.venv/bin/python` dengan `.\.venv\Scripts\python.exe`.
