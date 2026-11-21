@@ -24,6 +24,8 @@ MAXSAVE is an experimental independent Layer-1 cryptocurrency research project e
 - `research/pow-benchmark/` — CPU PoW benchmark and tests.
 - `docs/CPU_POW_BENCHMARK.md` — Experiment 11 methods and measurements.
 - `docs/RANDOMX_BENCHMARK.md` — Experiment 12 native RandomX build and measurements.
+- `maxsave/` — local block validation and fork-choice prototype.
+- `docs/LOCAL_CORE.md` — local block format and validation scope.
 - `AGENTS.md` — Codex instructions and project boundaries.
 
 ## Run the research
@@ -51,4 +53,10 @@ Run the CPU benchmark and its tests from the repository root:
 cd research/pow-benchmark
 python3 -B cpu_pow_benchmark.py --workers 2
 python3 -B -m unittest -v
+```
+
+Run the local core tests from the repository root.
+
+```bash
+python3 -B -m unittest discover -s tests -v
 ```
