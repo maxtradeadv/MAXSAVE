@@ -75,6 +75,12 @@ class LocalPeer:
         with self._lock:
             return self._ledger.add(block)
 
+    def add_on_tip(self, block):
+        with self._lock:
+            if block.header.parent != self._ledger.tip_id:
+                raise ValueError("mining job became stale")
+            return self._ledger.add(block)
+
     def send_active_branch(self, port):
         """Offer this peer's active branch in parent-first order."""
         with self._lock:

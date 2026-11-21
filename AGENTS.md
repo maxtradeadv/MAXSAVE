@@ -30,12 +30,12 @@ Continue the existing MAXSAVE research project rather than generating a new coin
 
 Check scripts instead of copying these observations as authoritative test data. Do not claim the lottery is fair or secured.
 
-## Next job: local CPU miner
+## Next job: local wallet
 
-Use the configured test PoW and `docs/LOCAL_P2P.md` to build bounded
-nonce search, block submission and a reproducible local mining flow.
-Test end-to-end reward maturity and peer convergence. Production
-randomness and PoW selection remain open.
+Use the signed ledger and `docs/LOCAL_MINER.md` to build a local wallet
+for public-key ownership, spendable balance and signed transfers. Test
+mature and immature rewards and two-peer confirmation. Keep keys and
+funds within the local test profile.
 
 ## Rules
 
