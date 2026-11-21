@@ -1,0 +1,34 @@
+# MAXSAVE (MSV)
+
+**Dig Smart, Not Just Fast.**
+
+MAXSAVE is an experimental independent Layer-1 cryptocurrency research project exploring CPU-accessible Proof of Work and discovery-style variable mining rewards. **No production consensus, secure randomness mechanism, or mainnet exists yet.** All parameters are proposals subject to research and review.
+
+## Research principles
+
+- Proposed hard cap: **99,000,000 MSV**; any eventual consensus implementation must enforce it.
+- Approximate target horizon: **99 years** at a proposed **120-second** block interval; not a guarantee.
+- Current proposal: no premine, no founder/developer allocation or special mining privileges.
+- Aim for home-CPU accessibility, while acknowledging ASIC resistance cannot be guaranteed.
+- Jackpot rewards must not be grindable through miner-selected nonces, keys, identities or block withholding.
+- No monetary launch, listings, mainnet, or security claims are authorized by this prototype.
+
+## Project layout
+
+- `docs/WHITEPAPER_v0.1.md` — original research whitepaper draft.
+- `research/reward-simulation/` — experiments 1–6, Python standard library only.
+- `AGENTS.md` — Codex instructions and project boundaries.
+
+## Run the research
+
+```bash
+cd research/reward-simulation
+python3 simulate.py
+python3 emission_check.py
+python3 normalized_lottery.py
+python3 miner_share_simulation.py
+python3 jackpot_variance_simulation.py
+python3 reward_grinding_simulation.py
+```
+
+These are **toy simulations**, not cryptographic implementations, anti-ASIC benchmarks or consensus tests. Read `AGENTS.md` before any new work.
