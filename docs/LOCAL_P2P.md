@@ -12,8 +12,8 @@ accepted or already known and 0 for rejected. A rejected block contributes
 no work. The socket has a per-operation timeout.
 
 `LocalPeer.listen()` starts the receiver on an ephemeral loopback port by
-default. `send_active_branch(port)` offers the sender's active branch in
-parent-first order, excluding genesis. Blocks are accepted individually,
+default. `send_active_branch(port)` checks which active blocks the receiver knows and offers the missing suffix
+in parent-first order, excluding genesis. Blocks are accepted individually,
 so a failed transfer can leave an accepted prefix and can be retried.
 Already-known blocks are accepted without applying them twice.
 
@@ -27,6 +27,6 @@ python3 -B -m unittest discover -s tests -p 'test_peer.py' -v
 The integration tests verify convergence from a competing tip, equal-work
 tip retention, duplicate submission, invalid block rejection, and recovery
 after malformed or truncated frames. The current exchange is explicitly
-triggered and sends the full active branch. Discovery, inventory-based
+triggered. The sender queries known block IDs before sending block bodies. Discovery, inventory-based
 sync, peer identity, gossip, and durable state remain future work. The
 listener is designed for local integration tests.

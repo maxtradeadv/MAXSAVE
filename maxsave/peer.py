@@ -12,6 +12,7 @@ from .ledger import LedgerChain
 HOST = "127.0.0.1"
 TIMEOUT = 2
 MAGIC = b"MSVBLOCK\x01" + GENESIS.header.block_id
+QUERY = b"MSVKNOWN\x01" + GENESIS.header.block_id
 LENGTH = struct.Struct(">I")
 ACCEPTED = b"\x01"
 REJECTED = b"\x00"
@@ -32,14 +33,17 @@ class _BlockRequest(BaseRequestHandler):
         self.request.settimeout(TIMEOUT)
         result = REJECTED
         try:
-            if _receive(self.request, len(MAGIC)) != MAGIC:
-                raise ValueError("invalid network marker")
-            size, = LENGTH.unpack(_receive(self.request, LENGTH.size))
-            if not FORMAT.size <= size <= FORMAT.size + MAX_PAYLOAD:
-                raise ValueError("invalid frame length")
-            block = Block.decode(_receive(self.request, size))
-            self.server.peer.add(block, persist=self.server.persist)
-            result = ACCEPTED
+            marker = _receive(self.request, len(MAGIC))
+            if marker == QUERY:
+                if self.server.peer.knows(_receive(self.request, 32)):
+                    result = ACCEPTED
+            elif marker == MAGIC:
+                size, = LENGTH.unpack(_receive(self.request, LENGTH.size))
+                if not FORMAT.size <= size <= FORMAT.size + MAX_PAYLOAD:
+                    raise ValueError("invalid frame length")
+                block = Block.decode(_receive(self.request, size))
+                self.server.peer.add(block, persist=self.server.persist)
+                result = ACCEPTED
         except (ValueError, OSError):
             pass
         try:
@@ -51,8 +55,12 @@ class _BlockRequest(BaseRequestHandler):
 def send_block(port, block):
     """Return whether a loopback peer validated the block."""
     payload = block.encode()
+    return _request(port, MAGIC + LENGTH.pack(len(payload)) + payload)
+
+
+def _request(port, message):
     with socket.create_connection((HOST, port), timeout=TIMEOUT) as sock:
-        sock.sendall(MAGIC + LENGTH.pack(len(payload)) + payload)
+        sock.sendall(message)
         response = _receive(sock, 1)
     if response == ACCEPTED:
         return True
@@ -81,6 +89,14 @@ class LocalPeer:
                 raise ValueError("mining job became stale")
             return self._ledger.add(block)
 
+    def knows(self, block_id):
+        with self._lock:
+            return self._ledger.knows(block_id)
+
+    def accepted_blocks(self):
+        with self._lock:
+            return self._ledger.accepted_blocks()
+
     def active_blocks(self):
         with self._lock:
             return self._ledger.active_blocks()
@@ -88,10 +104,18 @@ class LocalPeer:
     def send_active_branch(self, port):
         """Offer this peer's active branch in parent-first order."""
         blocks = self.active_blocks()
-        for block in blocks:
+        # Known blocks imply known ancestors. Older listeners reject QUERY.
+        low, high = 0, len(blocks)
+        while low < high:
+            middle = (low + high) // 2
+            if _request(port, QUERY + blocks[middle].header.block_id):
+                low = middle + 1
+            else:
+                high = middle
+        for block in blocks[low:]:
             if not send_block(port, block):
                 raise ValueError("peer rejected active branch block")
-        return len(blocks)
+        return len(blocks) - low
 
     @contextmanager
     def listen(self, port=0, *, persist=None):

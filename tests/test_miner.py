@@ -50,7 +50,7 @@ class MinerTests(unittest.TestCase):
             self.assertEqual(receiver.tip.state.coins[reward_id], coin)
             mine_on_tip(source, coin_owner)
             block = mine_on_tip(source, coin_owner, transactions=[spend])
-            self.assertEqual(source.send_active_branch(port), 4)
+            self.assertEqual(source.send_active_branch(port), 2)
 
         self.assertEqual(receiver.tip, source.tip)
         self.assertEqual(receiver.tip.block, block)

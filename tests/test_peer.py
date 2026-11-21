@@ -29,10 +29,10 @@ class LocalPeerTests(unittest.TestCase):
             self.assertEqual(self.left.send_active_branch(right_port), 1)
             self.assertEqual(self.right.tip.state.pending_miner, self.other)
             self.add_block(self.left, self.miner, 4)
-            self.assertEqual(self.left.send_active_branch(right_port), 2)
+            self.assertEqual(self.left.send_active_branch(right_port), 1)
             self.assertEqual(self.left.tip, self.right.tip)
             self.assertGreater(self.right.tip.state.issued, 0)
-            self.assertEqual(self.right.send_active_branch(left_port), 2)
+            self.assertEqual(self.right.send_active_branch(left_port), 0)
             self.assertEqual(self.left.tip, self.right.tip)
 
     def test_rejects_invalid_ledger_pow_and_unknown_parent(self):

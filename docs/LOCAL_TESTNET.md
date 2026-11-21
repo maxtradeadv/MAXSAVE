@@ -36,31 +36,32 @@ The testnet uses SHA-256d test PoW and fixture tiers.
 ## Standalone node process
 
 Run the listener in a terminal. Give each running process a separate
-checkpoint path in an existing directory.
+store path in an existing directory.
 
 ```bash
-python3 -B -m maxsave.node --checkpoint /tmp/maxsave-node-a.dat --port 0
+python3 -B -m maxsave.node --store /tmp/maxsave-node-a.sqlite3 --port 0
 ```
 
 The node binds to loopback and emits a JSON ready event with its port, tip
-and height. Port zero lets the OS choose a port. Before acknowledging each
-new valid block, it writes an updated version-2 checkpoint to a temporary
-file, synchronizes the file, and replaces the destination. A failed write
-rejects the block without changing in-memory state. An empty node has no
-checkpoint until it receives a new block.
+and height. Port zero lets the OS choose a port. The SQLite store commits
+one row per accepted block before acknowledging it. Restart validates and
+replays rows in admission order, including side branches. A failed write
+rejects the block without changing the in-memory tip. Each store belongs
+to one running node process.
 
-Version 2 stores all accepted blocks in admission order, including side
-branches. Replay preserves the equal-work tip and allows a side branch
-to be extended after restart. Version-1 active-branch checkpoints still
-load. A valid incoming block upgrades the format. If replay fails, the node
-exits and preserves the file. On POSIX, Ctrl-C and SIGTERM stop the
-listener and emit a stopped event.
+The legacy `--checkpoint` option still supports version-1 and version-2
+checkpoints and rewrites the file on each new block. SQLite stores and
+legacy checkpoints use separate paths. There is no automatic migration.
+On POSIX, Ctrl-C and SIGTERM stop the listener and emit a stopped event.
 
-Tests exercise two concurrent standalone processes. They kill one after
-its block acknowledgments, restart it from its own checkpoint, and submit
-only the next block on an existing side branch. Both processes then have
-the same tip and ledger. The test controller relays the blocks explicitly.
+Before sending an active branch, the sender probes block IDs over
+loopback and binary-searches for the last block known to the receiver.
+It sends only the remaining suffix in parent-first order. Known side
+branches count as known blocks. Repeating sync at an unchanged tip sends
+no block bodies. Older listeners reject the new query marker, causing a
+full relay through the original submission protocol.
 
-The node rewrites the full checkpoint on each new block, so this scheme
-is for small local runs. Tests cover process termination. The containing
-directory is not synchronized, and power-loss durability remains untested.
+Tests cover forced process termination, side-branch replay, failed SQLite
+writes and successful retries. Storage is incremental, while restart
+still replays the complete block history. Power-loss behavior and
+independent machines have not been tested.

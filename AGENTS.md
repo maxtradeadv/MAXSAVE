@@ -30,11 +30,10 @@ Continue the existing MAXSAVE research project rather than generating a new coin
 
 Check scripts instead of copying these observations as authoritative test data. Do not claim the lottery is fair or secured.
 
-## Next job: local testnet sync and storage scaling
+## Next job: local testnet reliability and measurement
 
-Use `docs/LOCAL_TESTNET.md` to design incremental block sync and storage
-without full checkpoint rewrites. Preserve recovery of accepted side
-branches and cover retries, restart, and interrupted writes.
+Use `docs/LOCAL_TESTNET.md` to measure sync and replay growth, then test
+reconnect and prolonged multi-process runs. Keep all tests scoped locally.
 
 ## Rules
 
