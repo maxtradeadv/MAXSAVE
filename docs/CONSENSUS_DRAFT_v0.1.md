@@ -92,3 +92,6 @@ The next research milestone is a reproducible CPU PoW comparison. Record
 single- and multi-thread throughput, memory footprint and one-proof
 verification cost on available platforms. Candidate selection needs evidence
 about hardware tradeoffs and integration with deterministic validation.
+
+A separate [four-year era comparison](FOUR_YEAR_EMISSION.md) explores
+subsidy reductions over the 99-year target. Era rules are still open.
