@@ -3,7 +3,20 @@
 const token = document.querySelector('meta[name="maxsave-session"]').content;
 const status = document.querySelector("#status");
 const forms = document.querySelectorAll("form");
-const atoms = (value) => value.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+function formatMsv(value) {
+  const digits = value.padStart(9, "0");
+  const whole = digits.slice(0, -8).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const fraction = digits.slice(-8).replace(/0+$/, "");
+  return whole + (fraction ? "," + fraction : "") + " MSV";
+}
+
+function msvToAtoms(value) {
+  const match = /^(\d{1,8})(?:[,.](\d{1,8}))?$/.exec(value.trim());
+  if (!match) throw new Error("Masukkan jumlah MSV dengan maksimal 8 angka desimal.");
+  const amount = (match[1] + (match[2] || "").padEnd(8, "0")).replace(/^0+/, "");
+  if (!amount) throw new Error("Jumlah transfer harus lebih dari 0 MSV.");
+  return amount;
+}
 
 function show(data) {
   document.querySelector("#setup").hidden = data.wallet_exists;
@@ -11,8 +24,8 @@ function show(data) {
   document.querySelector("#account").hidden = !data.address;
   if (!data.address) return;
   document.querySelector("#address").textContent = data.address;
-  document.querySelector("#spendable").textContent = atoms(data.spendable_next_block_atoms) + " atom";
-  document.querySelector("#immature").textContent = atoms(data.immature_atoms) + " atom";
+  document.querySelector("#spendable").textContent = formatMsv(data.spendable_next_block_atoms);
+  document.querySelector("#immature").textContent = formatMsv(data.immature_atoms);
   document.querySelector("#height").textContent = data.height;
   const block = document.querySelector("#block");
   if (data.last_block) {
@@ -22,7 +35,7 @@ function show(data) {
   const receipt = document.querySelector("#receipt");
   if (data.recipient_balance) {
     receipt.textContent = "Transfer masuk ke blok " + data.height +
-      ". Saldo penerima yang tersedia: " + atoms(data.recipient_balance.spendable_next_block_atoms) + " atom.";
+      ". Saldo penerima yang tersedia: " + formatMsv(data.recipient_balance.spendable_next_block_atoms) + ".";
     receipt.hidden = false;
   }
 }
@@ -69,6 +82,15 @@ for (const form of forms) {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(form));
     if (data.blocks !== undefined) data.blocks = Number(data.blocks);
+    if (form.id === "send") {
+      try {
+        data.atoms = msvToAtoms(data.msv);
+        delete data.msv;
+      } catch (error) {
+        status.textContent = error.message;
+        return;
+      }
+    }
     for (const field of form.querySelectorAll('input[type="password"]')) field.value = "";
     call(form.id, data);
   });

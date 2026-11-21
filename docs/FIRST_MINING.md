@@ -1,10 +1,10 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Jalankan dari checkout branch `fix/catalina-install-guide` atau branch
+Jalankan dari checkout branch `fix/wallet-msv-labels` atau branch
 yang sudah memuatnya. Gunakan Git dan Python 3.8 atau lebih baru.
 
 ```bash
-git clone --branch fix/catalina-install-guide https://github.com/maxtradeadv/MAXSAVE.git
+git clone --branch fix/wallet-msv-labels https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -51,6 +51,10 @@ terpisah dari database blok. Pemulihan wallet memerlukan berkas kunci dan kata s
 Jalankan `.venv/bin/python -m maxsave.wallet_ui`, lalu buka alamat yang
 dicetak oleh terminal, biasanya `http://127.0.0.1:8765/`. Di PowerShell,
 gunakan `.\.venv\Scripts\python.exe -m maxsave.wallet_ui`.
+
+Saldo dan nominal transfer di aplikasi memakai MSV uji hingga delapan
+angka desimal. Masukkan jumlah tanpa pemisah ribuan, misalnya
+`0,00000001`. CLI tetap menerima atom untuk transfer.
 
 Antarmuka menyediakan pembuatan wallet terenkripsi, pemulihan alamat
 wallet lama, saldo, mining hingga 10 blok per operasi, dan transfer.

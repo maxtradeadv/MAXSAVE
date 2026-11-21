@@ -34,10 +34,11 @@
       <section>
         <h2>Saldo uji</h2>
         <dl>
-          <div><dt>Bisa dipakai di blok berikutnya</dt><dd id="spendable">0 atom</dd></div>
-          <div><dt>Belum matang</dt><dd id="immature">0 atom</dd></div>
+          <div><dt>Saldo siap kirim</dt><dd id="spendable">0 MSV</dd></div>
+          <div><dt>Reward mining menunggu konfirmasi</dt><dd id="immature">0 MSV</dd></div>
           <div><dt>Tinggi blok</dt><dd id="height">0</dd></div>
         </dl>
+        <p>Reward mining masuk ke saldo siap kirim setelah blok tambahan ditambang.</p>
         <p class="label">Alamat publik</p>
         <code id="address"></code>
         <button id="copy" type="button">Salin alamat</button>
@@ -54,7 +55,7 @@
         <h2>Kirim ke wallet lain</h2>
         <form id="send">
           <label>Alamat penerima <input name="recipient" spellcheck="false" pattern="[a-f0-9]{64}" maxlength="64" required></label>
-          <label>Jumlah atom uji <input name="atoms" inputmode="numeric" pattern="[0-9]{1,16}" maxlength="16" required></label>
+          <label>Jumlah MSV uji <input name="msv" inputmode="decimal" placeholder="0,00000001" maxlength="17" required></label>
           <label>Kata sandi pengirim <input name="password" type="password" autocomplete="current-password" required></label>
           <button>Tandatangani dan kirim</button>
         </form>
