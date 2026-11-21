@@ -82,6 +82,5 @@ python3 -B -m unittest -v
 Rare-only discarding lowers modeled revenue and slows publication even though
 it raises the Rare fraction. This experiment covers one policy with instant
 publication, one tip, and a one-block payout delay. A competing branch can
-change both which source roll survives and who receives it. The next model
-should track branch-local pending rewards and compare rollback and replay
-across reorgs before a randomness architecture is selected for consensus.
+change both which source roll survives and who receives it. [Experiment 9](REWARD_REORG.md) tracks those changes and checks rollback
+and replay across reorgs before a randomness architecture is selected.
