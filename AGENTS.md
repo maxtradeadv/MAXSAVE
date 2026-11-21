@@ -30,12 +30,11 @@ Continue the existing MAXSAVE research project rather than generating a new coin
 
 Check scripts instead of copying these observations as authoritative test data. Do not claim the lottery is fair or secured.
 
-## Next job: local testnet integration
+## Next job: local testnet reliability
 
-Use the core, loopback P2P, CPU miner and wallet to run a reproducible
-multi-node local testnet. Test competing branches, disconnected peers
-rejoining, and persistence or replay across restarts. Keep uses limited
-to local test keys and test rewards.
+Use `docs/LOCAL_TESTNET.md` to extend the integration scenario to separate
+node processes. Test checkpoint recovery and networking under shutdown
+and reconnect. Keep uses limited to local test keys and test rewards.
 
 ## Rules
 

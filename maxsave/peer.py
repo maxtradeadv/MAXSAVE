@@ -81,10 +81,13 @@ class LocalPeer:
                 raise ValueError("mining job became stale")
             return self._ledger.add(block)
 
+    def active_blocks(self):
+        with self._lock:
+            return self._ledger.active_blocks()
+
     def send_active_branch(self, port):
         """Offer this peer's active branch in parent-first order."""
-        with self._lock:
-            blocks = self._ledger.active_blocks()
+        blocks = self.active_blocks()
         for block in blocks:
             if not send_block(port, block):
                 raise ValueError("peer rejected active branch block")
