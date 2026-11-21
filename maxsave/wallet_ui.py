@@ -8,7 +8,7 @@ import sqlite3
 
 from .block_store import BlockStore
 from .local import (
-    _default_address, _save_address, account_summary, create_wallet, mine_saved, open_wallet,
+    _default_address, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet,
 )
 from .peer import LocalPeer
 
@@ -42,6 +42,15 @@ class WalletSession:
                 return {"wallet_exists": True, "needs_open": True}
             peer = BlockStore(self.store_path).restore() if self.store_path.is_file() else LocalPeer()
             return {"wallet_exists": True, **_summary(address, peer.tip)}
+
+        if action == "password":
+            current, replacement = data.get("password"), data.get("replacement")
+            if not isinstance(current, str) or not isinstance(replacement, str):
+                raise ValueError("Isi kata sandi lama dan baru.")
+            if replacement != data.get("confirmation"):
+                raise ValueError("Kedua kata sandi baru berbeda.")
+            change_wallet_password(self.wallet_path, current.encode(), replacement.encode())
+            return {"password_changed": True}
 
         if action in ("create", "open", "send"):
             password = data.get("password")
@@ -124,7 +133,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(403, {"error": "Permintaan harus berasal dari antarmuka lokal."})
             return
         action = self.path[5:] if self.path.startswith("/api/") else ""
-        if action not in ("status", "create", "open", "mine", "send"):
+        if action not in ("status", "create", "open", "mine", "send", "password"):
             self._json(404, {"error": "Operasi tidak dikenal."})
             return
         try:

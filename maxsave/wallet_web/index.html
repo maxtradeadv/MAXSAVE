@@ -60,6 +60,16 @@
         </form>
         <p id="receipt" hidden></p>
       </section>
+      <section>
+        <h2>Ganti kata sandi</h2>
+        <p>Alamat dan saldo tetap sama. Setelah berhasil, buat cadangan baru dari <code>wallet.pem</code>. Cadangan lama masih memakai kata sandi lamanya.</p>
+        <form id="password">
+          <label>Kata sandi lama <input name="password" type="password" autocomplete="current-password" required></label>
+          <label>Kata sandi baru <input name="replacement" type="password" autocomplete="new-password" required></label>
+          <label>Ulangi kata sandi baru <input name="confirmation" type="password" autocomplete="new-password" required></label>
+          <button>Ganti kata sandi</button>
+        </form>
+      </section>
     </div>
   </main>
 </body>

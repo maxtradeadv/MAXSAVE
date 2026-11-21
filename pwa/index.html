@@ -25,14 +25,14 @@
       <h2>Instal miner dan wallet</h2>
       <p>Siapkan Git dan Python 3.8 atau lebih baru. Gunakan Terminal di macOS/Linux atau PowerShell di Windows. Akses GitHub mungkin diperlukan untuk checkout.</p>
       <div class="switch" role="group" aria-label="Sistem operasi"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div>
-      <div class="code"><pre><code id="install-command">git clone --branch prototype/local-wallet-ui https://github.com/maxtradeadv/MAXSAVE.git
+      <div class="code"><pre><code id="install-command">git clone --branch prototype/wallet-password-rotation https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --only-binary=:all: -r requirements-local.txt</code></pre><button type="button" data-copy="install-command">Salin</button></div>
     </section>
     <section id="wallet-app">
       <h2>Buka aplikasi wallet</h2>
-      <p>Setelah instalasi, jalankan perintah ini di terminal dan biarkan terminal terbuka. Buka alamat yang dicetak. Lewat aplikasi lokal, kamu bisa membuat wallet, melihat saldo, menambang, dan menandatangani transfer.</p>
+      <p>Setelah instalasi, jalankan perintah ini di terminal dan biarkan terminal terbuka. Buka alamat yang dicetak. Lewat aplikasi lokal, kamu bisa membuat wallet, melihat saldo, menambang, menandatangani transfer, dan mengganti kata sandi.</p>
       <div class="code"><pre><code id="wallet-app-command">.venv/bin/python -m maxsave.wallet_ui</code></pre><button type="button" data-copy="wallet-app-command">Salin</button></div>
       <p>Aplikasi memakai wallet yang sama dengan CLI. Jalankan satu proses yang memakai direktori data pada satu waktu. Langkah di bawah tersedia jika kamu memilih terminal.</p>
     </section>
@@ -41,6 +41,11 @@ python3 -m venv .venv
       <p>Masukkan kata sandi dua kali di terminal. Alamat publik dicetak untuk dibagikan ke pengirim. Miner dan pengecekan saldo memakai alamat itu otomatis. Simpan salinan <code>wallet.pem</code> terenkripsi dan ingat kata sandinya. Untuk membuka kembali, jalankan <code>wallet-open</code> sebagai pengganti <code>wallet-create</code>.</p>
       <div class="code"><pre><code id="wallet-command">.venv/bin/python -m maxsave.local wallet-create</code></pre><button type="button" data-copy="wallet-command">Salin</button></div>
       <p>Data lokal disimpan di <code>~/.maxsave-local</code>. Panduan ini tidak meminta kata sandi atau kunci privat.</p>
+    </section>
+    <section id="password">
+      <h2>Kata sandi dan cadangan</h2>
+      <p>Kenali wallet dari alamat publiknya. Di manajer kata sandi, simpan entri dengan nama seperti “MAXSAVE testnet — Laptop” dan cantumkan alamat publiknya. Simpan cadangan <code>wallet.pem</code> terenkripsi secara terpisah.</p>
+      <p>Gunakan menu <strong>Ganti kata sandi</strong> di aplikasi lokal. Alamat dan saldo tetap sama. Buat cadangan baru setelah mengganti kata sandi. Cadangan lama tetap memakai kata sandi yang berlaku saat cadangan dibuat. Jika kata sandi hilang, prototipe ini tidak bisa meresetnya.</p>
     </section>
     <section id="mining">
       <h2>Tambang blok pertama</h2>

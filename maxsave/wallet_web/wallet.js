@@ -38,10 +38,11 @@ async function call(action, body) {
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Operasi gagal.");
-    show(data);
+    if (action !== "password") show(data);
     status.textContent = {
       status: "", create: "Wallet tersimpan.", open: "Alamat wallet dipulihkan.",
-      mine: data.blocks_mined + " blok tersimpan.", send: "Transfer tersimpan pada rantai lokal."
+      mine: data.blocks_mined + " blok tersimpan.", send: "Transfer tersimpan pada rantai lokal.",
+      password: "Kata sandi diganti. Buat cadangan wallet baru."
     }[action];
   } catch (error) {
     status.textContent = error.message;

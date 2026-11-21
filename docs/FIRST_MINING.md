@@ -1,10 +1,10 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Jalankan dari checkout branch `prototype/local-wallet-ui` atau branch
+Jalankan dari checkout branch `prototype/wallet-password-rotation` atau branch
 yang sudah memuatnya. Gunakan Git dan Python 3.8 atau lebih baru.
 
 ```bash
-git clone --branch prototype/local-wallet-ui https://github.com/maxtradeadv/MAXSAVE.git
+git clone --branch prototype/wallet-password-rotation https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --only-binary=:all: -r requirements-local.txt
@@ -54,6 +54,33 @@ Alamat, kunci terenkripsi, dan riwayat blok sama dengan CLI. Hentikan
 aplikasi dengan Ctrl-C sebelum menggunakan CLI pada direktori data yang
 sama. Server hanya menerima koneksi loopback. Panduan publik tidak
 menghubungi server wallet dan tidak menampung kata sandi atau kunci.
+
+## Kata sandi dan identitas wallet
+
+Alamat publik berasal dari kunci Ed25519. Kata sandi mengenkripsi kunci
+di `wallet.pem`. Alamat publik dan sidik jari berkas terenkripsi ada di
+`wallet-public.json`, tanpa kata sandi. Blockchain mencatat alamat dan
+transaksi, tanpa menyimpan kata sandi wallet.
+
+Gunakan menu **Ganti kata sandi** atau jalankan:
+
+```bash
+.venv/bin/python -m maxsave.local wallet-password
+```
+
+Wallet meminta kata sandi lama, kata sandi baru, dan konfirmasi. Kunci,
+alamat, dan saldo tetap sama. Catat label dan alamat publik lengkap
+dalam manajer kata sandi, misalnya “MAXSAVE testnet — Laptop”.
+Simpan cadangan `wallet.pem` terenkripsi secara terpisah, dengan label
+dan tanggal. Buat cadangan baru setelah mengganti kata sandi.
+Cadangan lama masih bisa dibuka dengan kata sandi lama, sehingga
+perubahan kata sandi tidak mencabut akses lewat salinan lama.
+
+Untuk uji pemulihan, salin cadangan menjadi `wallet.pem` di direktori
+data baru, lalu jalankan `wallet-open` dengan `--data-dir` yang menunjuk
+ke direktori itu. Cocokkan alamat yang tercetak dengan catatan.
+Riwayat blok perlu dipulihkan atau disinkronkan tersendiri agar saldo
+terlihat. Tidak ada reset kata sandi atau seed recovery dalam prototipe.
 
 ## PWA panduan
 

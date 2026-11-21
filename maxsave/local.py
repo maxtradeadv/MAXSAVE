@@ -17,12 +17,14 @@ from .signing import decode_hex
 from .wallet import Wallet, balance_for
 
 
-def create_wallet(path, password):
+def _encrypt_key(key, password):
     if not password:
         raise ValueError("wallet password must not be empty")
-    key = Ed25519PrivateKey.generate()
-    data = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+    return key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                              serialization.BestAvailableEncryption(password))
+
+
+def _write_private(path, data, *, replace=False):
     with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         temporary = Path(stream.name)
         try:
@@ -30,35 +32,59 @@ def create_wallet(path, password):
             stream.flush()
             os.fsync(stream.fileno())
             stream.close()
-            # Publish without replacing an existing wallet, even across concurrent creates.
-            os.link(temporary, path)
+            if replace:
+                temporary.replace(path)
+            else:
+                # Publish without replacing an existing wallet.
+                os.link(temporary, path)
         finally:
             temporary.unlink(missing_ok=True)
+
+
+def create_wallet(path, password):
+    key = Ed25519PrivateKey.generate()
+    _write_private(path, _encrypt_key(key, password))
     return Wallet(key)
+
+
+def _decrypt_key(data, password):
+    key = serialization.load_pem_private_key(data, password)
+    if not isinstance(key, Ed25519PrivateKey):
+        raise ValueError("expected an Ed25519 wallet")
+    return key
 
 
 def open_wallet(path, password):
-    key = serialization.load_pem_private_key(path.read_bytes(), password)
-    if not isinstance(key, Ed25519PrivateKey):
-        raise ValueError("expected an Ed25519 wallet")
-    return Wallet(key)
+    return Wallet(_decrypt_key(path.read_bytes(), password))
 
 
-def _address_metadata(wallet_path, address):
-    return {"address": address, "wallet_sha256": sha256(wallet_path.read_bytes()).hexdigest()}
+def _write_address(wallet_path, metadata):
+    _write_private(wallet_path.with_name("wallet-public.json"),
+                   json.dumps(metadata).encode(), replace=True)
 
 
 def _save_address(wallet_path, address):
-    metadata = _address_metadata(wallet_path, address)
-    with NamedTemporaryFile(dir=wallet_path.parent, mode="w", encoding="utf-8",
-                            delete=False) as stream:
-        temporary = Path(stream.name)
-        try:
-            json.dump(metadata, stream)
-            stream.close()
-            temporary.replace(wallet_path.with_name("wallet-public.json"))
-        finally:
-            temporary.unlink(missing_ok=True)
+    _write_address(wallet_path, {
+        "address": address, "wallet_sha256": sha256(wallet_path.read_bytes()).hexdigest(),
+    })
+
+
+def change_wallet_password(path, current, replacement):
+    if not replacement or current == replacement:
+        raise ValueError("Kata sandi baru harus terisi dan berbeda.")
+    previous = path.read_bytes()
+    try:
+        key = _decrypt_key(previous, current)
+    except (ValueError, TypeError) as exc:
+        raise ValueError("Wallet tidak bisa dibuka. Periksa kata sandi lama.") from exc
+    wallet = Wallet(key)
+    updated = _encrypt_key(key, replacement)
+    # The metadata recognizes either encrypted file if replacement is interrupted.
+    _write_address(path, {"address": wallet.address,
+                          "wallet_sha256": sha256(updated).hexdigest(),
+                          "previous_wallet_sha256": sha256(previous).hexdigest()})
+    _write_private(path, updated, replace=True)
+    return wallet
 
 
 def _default_address(wallet_path):
@@ -68,7 +94,8 @@ def _default_address(wallet_path):
         metadata = json.loads(wallet_path.with_name("wallet-public.json").read_text(encoding="utf-8"))
         address = metadata["address"]
         decode_hex(address, 32)
-        if metadata == _address_metadata(wallet_path, address):
+        fingerprint = sha256(wallet_path.read_bytes()).hexdigest()
+        if fingerprint in (metadata.get("wallet_sha256"), metadata.get("previous_wallet_sha256")):
             return address
     except (FileNotFoundError, ValueError, KeyError, TypeError):
         pass
@@ -96,6 +123,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("wallet-create")
     commands.add_parser("wallet-open")
+    commands.add_parser("wallet-password")
     mine = commands.add_parser("mine")
     mine.add_argument("address", nargs="?")
     mine.add_argument("--blocks", type=int, default=1)
@@ -117,6 +145,14 @@ def main(argv=None):
                 raise ValueError("wallet passwords differ")
             wallet = create_wallet(wallet_path, password.encode())
             _save_address(wallet_path, wallet.address)
+            print(wallet.address)
+            return
+        if args.command == "wallet-password":
+            current = getpass("Kata sandi lama: ")
+            replacement = getpass("Kata sandi baru: ")
+            if replacement != getpass("Ulangi kata sandi baru: "):
+                raise ValueError("Kedua kata sandi baru berbeda.")
+            wallet = change_wallet_password(wallet_path, current.encode(), replacement.encode())
             print(wallet.address)
             return
         if args.command in ("wallet-open", "send"):

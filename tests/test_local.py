@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from maxsave.local import create_wallet, main, open_wallet
+from maxsave.local import change_wallet_password, create_wallet, main, open_wallet
 from maxsave.wallet import Wallet
 
 
@@ -65,6 +65,52 @@ class LocalCommandsTests(unittest.TestCase):
             data = json.loads(run(path, "mine")[0])
             self.assertEqual(data["height"], 1)
             self.assertEqual(json.loads(run(path, "balance")[0])["address"], existing.address)
+
+
+    def test_password_change_preserves_address_and_leaves_backup_on_old_password(self):
+        with TemporaryDirectory() as directory:
+            directory = Path(directory)
+            path = directory / "wallet.pem"
+            backup = directory / "backup.pem"
+            old, new = (Wallet.generate().address for _ in range(2))
+            with patch("maxsave.local.getpass", return_value=old):
+                address, = run(directory, "wallet-create")
+            run(directory, "mine", "--blocks", "4")
+            balance = run(directory, "balance")
+            original = path.read_bytes()
+            backup.write_bytes(original)
+            with self.assertRaisesRegex(ValueError, "kata sandi lama"):
+                change_wallet_password(path, b"wrong", new.encode())
+            self.assertEqual(path.read_bytes(), original)
+            with patch("maxsave.local.getpass", side_effect=[old, new, new]):
+                self.assertEqual(run(directory, "wallet-password"), [address])
+            self.assertEqual(run(directory, "balance"), balance)
+            self.assertEqual(open_wallet(path, new.encode()).address, address)
+            self.assertEqual(open_wallet(backup, old.encode()).address, address)
+            with self.assertRaises(ValueError):
+                open_wallet(path, old.encode())
+
+    def test_failed_key_replace_preserves_wallet_and_default_address(self):
+        with TemporaryDirectory() as directory:
+            directory = Path(directory)
+            path = directory / "wallet.pem"
+            old, new = (Wallet.generate().address for _ in range(2))
+            with patch("maxsave.local.getpass", return_value=old):
+                address, = run(directory, "wallet-create")
+            original = path.read_bytes()
+            replace = Path.replace
+
+            def fail_wallet_replace(source, destination):
+                if destination == path:
+                    raise OSError("test replacement failure")
+                return replace(source, destination)
+
+            with patch.object(Path, "replace", fail_wallet_replace):
+                with self.assertRaises(OSError):
+                    change_wallet_password(path, old.encode(), new.encode())
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(open_wallet(path, old.encode()).address, address)
+            self.assertEqual(json.loads(run(directory, "mine")[1])["address"], address)
 
 
 if __name__ == "__main__":

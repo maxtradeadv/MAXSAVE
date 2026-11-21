@@ -42,10 +42,21 @@ class WalletUiTests(unittest.TestCase):
                 status, mined = request("mine", {"blocks": 4})
                 self.assertEqual((status, mined["height"]), (200, 4))
                 self.assertGreater(int(mined["spendable_next_block_atoms"]), 0)
+                replacement = Wallet.generate().address
+                rotation = {"password": password, "replacement": replacement}
+                self.assertEqual(request("password", {**rotation, "confirmation": "wrong"})[0],
+                                 400)
+                self.assertEqual(request("password", {**rotation, "confirmation": replacement}),
+                                 (200, {"password_changed": True}))
+                status, after = request("status", {})
+                self.assertEqual(status, 200)
+                self.assertEqual(after["address"], mined["address"])
+                self.assertEqual(after["spendable_next_block_atoms"],
+                                 mined["spendable_next_block_atoms"])
                 recipient = Wallet.generate().address
-                spend = {"password": "incorrect", "recipient": recipient, "atoms": "1"}
+                spend = {"password": password, "recipient": recipient, "atoms": "1"}
                 self.assertEqual(request("send", spend)[0], 400)
-                spend["password"] = password
+                spend["password"] = replacement
                 status, sent = request("send", spend)
                 self.assertEqual((status, sent["height"]), (200, 5))
                 self.assertEqual(sent["recipient_balance"]["spendable_next_block_atoms"], "1")
