@@ -1,10 +1,10 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Jalankan dari checkout branch `prototype/two-mac-trial` atau branch
+Jalankan dari checkout branch `prototype/lan-wallet-trial` atau branch
 yang sudah memuatnya. Gunakan Git dan Python 3.8 atau lebih baru.
 
 ```bash
-git clone --branch prototype/two-mac-trial https://github.com/maxtradeadv/MAXSAVE.git
+git clone --branch prototype/lan-wallet-trial https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -90,6 +90,33 @@ data baru, lalu jalankan `wallet-open` dengan `--data-dir` yang menunjuk
 ke direktori itu. Cocokkan alamat yang tercetak dengan catatan.
 Riwayat blok perlu dipulihkan atau disinkronkan tersendiri agar saldo
 terlihat. Tidak ada reset kata sandi atau seed recovery dalam prototipe.
+
+## Trial transfer lewat Wi-Fi privat
+
+Pada branch LAN, kedua Mac dapat bertukar blok uji tanpa berkas.
+Buat wallet penerima di MacBook, salin alamatnya, lalu kirim saldo uji
+ke alamat itu di aplikasi iMac. Untuk trial awal cukup iMac yang
+menambang. Tutup aplikasi wallet pada kedua komputer sesudah transfer.
+Jalankan perintah di bawah dari folder MAXSAVE masing-masing.
+
+Di MacBook, ganti `IP_MACBOOK` dengan alamat IPv4 di pengaturan Wi-Fi,
+lalu jalankan node. Biarkan berjalan sampai menerima blok.
+
+```bash
+.venv/bin/python -m maxsave.node --store ~/.maxsave-local/blocks.sqlite3 --bind IP_MACBOOK --port 18765
+```
+
+Dari iMac, kirim cabang aktif ke alamat yang sama.
+
+```bash
+.venv/bin/python -m maxsave.local chain-push IP_MACBOOK 18765
+```
+
+MacBook memvalidasi dan menyimpan setiap blok sebelum mengakui penerimaan.
+Setelah pengiriman, hentikan node MacBook dengan Ctrl-C, lalu buka wallet
+untuk melihat saldo. Alamat LAN hanya digunakan untuk transport blok
+uji pada jaringan tepercaya. Antarmuka wallet tetap di 127.0.0.1.
+Sinkronisasi dipicu manual dan belum memakai autentikasi antar-peer.
 
 ## Trial transfer antara iMac dan MacBook
 

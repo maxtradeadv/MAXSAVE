@@ -8,7 +8,7 @@ from threading import Event
 
 from .block_store import BlockStore
 from .checkpoint import load_checkpoint, save_accepted_blocks
-from .peer import LocalPeer
+from .peer import HOST, LocalPeer, local_host
 
 
 def _report(event, peer, **fields):
@@ -23,9 +23,15 @@ def main():
     storage.add_argument("--store", type=Path, help="SQLite block store")
     storage.add_argument("--checkpoint", type=Path, help="legacy replay checkpoint")
     parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--bind", default=HOST, help="explicit local IPv4 address")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
         parser.error("--port must be between 0 and 65535")
+
+    try:
+        host = local_host(args.bind)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     try:
         if args.store is not None:
@@ -55,8 +61,8 @@ def main():
     signal.signal(signal.SIGINT, stop)
 
     try:
-        with peer.listen(args.port, persist=persist) as port:
-            _report("ready", peer, port=port)
+        with peer.listen(args.port, persist=persist, host=host) as port:
+            _report("ready", peer, port=port, host=host)
             stopping.wait()
     except OSError as exc:
         parser.exit(1, f"Local node failed: {exc}\n")

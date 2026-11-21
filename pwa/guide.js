@@ -8,7 +8,7 @@ function render() {
   const python = platform === "windows" ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
   const create = platform === "windows" ? "py -3" : "python3";
   document.querySelector("#install-command").textContent = [
-    "git clone --branch prototype/two-mac-trial https://github.com/maxtradeadv/MAXSAVE.git",
+    "git clone --branch prototype/lan-wallet-trial https://github.com/maxtradeadv/MAXSAVE.git",
     "cd MAXSAVE",
     create + " -m venv .venv",
     python + " -m pip install --upgrade pip",
@@ -25,6 +25,9 @@ function render() {
     python + " -m maxsave.local send ALAMAT_PENERIMA 1",
     python + " -m maxsave.local balance ALAMAT_PENERIMA"
   ].join("\n");
+  const store = platform === "windows" ? "$env:USERPROFILE\\.maxsave-local\\blocks.sqlite3" : "~/.maxsave-local/blocks.sqlite3";
+  document.querySelector("#lan-receive").textContent = python + " -m maxsave.node --store " + store + " --bind IP_MACBOOK --port 18765";
+  document.querySelector("#lan-send").textContent = python + " -m maxsave.local chain-push IP_MACBOOK 18765";
   const desktop = platform === "windows" ? "$env:USERPROFILE\\Desktop\\maxsave-trial.msv" : "~/Desktop/maxsave-trial.msv";
   const downloads = platform === "windows" ? "$env:USERPROFILE\\Downloads\\maxsave-trial.msv" : "~/Downloads/maxsave-trial.msv";
   document.querySelector("#export-command").textContent = python + " -m maxsave.local chain-export " + desktop;

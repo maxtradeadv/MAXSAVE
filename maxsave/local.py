@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from .block_store import BlockStore
 from .checkpoint import load_checkpoint, save_checkpoint
 from .miner import mine_on_tip
+from .peer import local_host
 from .signing import decode_hex
 from .wallet import Wallet, balance_for
 
@@ -135,11 +136,25 @@ def main(argv=None):
     send.add_argument("atoms", type=int)
     for command in ("chain-export", "chain-import"):
         commands.add_parser(command).add_argument("file", type=Path)
+    push = commands.add_parser("chain-push", help="send missing test blocks to a local peer")
+    push.add_argument("host")
+    push.add_argument("port", type=int)
     args = parser.parse_args(argv)
 
     try:
         wallet_path = args.data_dir / "wallet.pem"
         store_path = args.data_dir / "blocks.sqlite3"
+        if args.command == "chain-push":
+            host = local_host(args.host)
+            if not 1 <= args.port <= 65535:
+                raise ValueError("Port tujuan harus 1 sampai 65535.")
+            if not store_path.is_file():
+                raise ValueError("Rantai lokal belum tersedia.")
+            peer = BlockStore(store_path).restore()
+            sent = peer.send_active_branch(args.port, host=host)
+            print(json.dumps({"height": peer.tip.height, "blocks_sent": sent,
+                              "network": "local-test"}))
+            return
         if args.command == "chain-export":
             if not store_path.is_file():
                 raise ValueError("Rantai lokal belum tersedia.")

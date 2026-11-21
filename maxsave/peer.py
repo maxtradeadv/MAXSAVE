@@ -1,5 +1,6 @@
-"""Loopback TCP block exchange for the signed local ledger."""
+"""Local TCP block exchange for the signed local ledger."""
 from contextlib import contextmanager
+from ipaddress import IPv4Address, IPv4Network
 import socket
 from socketserver import BaseRequestHandler, TCPServer
 import struct
@@ -16,6 +17,21 @@ QUERY = b"MSVKNOWN\x01" + GENESIS.header.block_id
 LENGTH = struct.Struct(">I")
 ACCEPTED = b"\x01"
 REJECTED = b"\x00"
+
+
+LAN_RANGES = tuple(IPv4Network(network) for network in
+                   ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+
+
+def local_host(value):
+    """Accept explicit loopback or RFC 1918 IPv4 addresses only."""
+    try:
+        address = IPv4Address(value)
+    except ValueError as exc:
+        raise ValueError("Gunakan alamat IPv4 lokal, misalnya 192.168.1.42.") from exc
+    if not (address.is_loopback or any(address in network for network in LAN_RANGES)):
+        raise ValueError("Alamat harus berupa IPv4 loopback atau LAN privat.")
+    return str(address)
 
 
 def _receive(sock, size):
@@ -52,14 +68,14 @@ class _BlockRequest(BaseRequestHandler):
             pass
 
 
-def send_block(port, block):
-    """Return whether a loopback peer validated the block."""
+def send_block(port, block, *, host=HOST):
+    """Return whether a local peer validated the block."""
     payload = block.encode()
-    return _request(port, MAGIC + LENGTH.pack(len(payload)) + payload)
+    return _request(port, MAGIC + LENGTH.pack(len(payload)) + payload, host)
 
 
-def _request(port, message):
-    with socket.create_connection((HOST, port), timeout=TIMEOUT) as sock:
+def _request(port, message, host):
+    with socket.create_connection((local_host(host), port), timeout=TIMEOUT) as sock:
         sock.sendall(message)
         response = _receive(sock, 1)
     if response == ACCEPTED:
@@ -101,25 +117,25 @@ class LocalPeer:
         with self._lock:
             return self._ledger.active_blocks()
 
-    def send_active_branch(self, port):
+    def send_active_branch(self, port, *, host=HOST):
         """Offer this peer's active branch in parent-first order."""
         blocks = self.active_blocks()
         # Known blocks imply known ancestors. Older listeners reject QUERY.
         low, high = 0, len(blocks)
         while low < high:
             middle = (low + high) // 2
-            if _request(port, QUERY + blocks[middle].header.block_id):
+            if _request(port, QUERY + blocks[middle].header.block_id, host):
                 low = middle + 1
             else:
                 high = middle
         for block in blocks[low:]:
-            if not send_block(port, block):
+            if not send_block(port, block, host=host):
                 raise ValueError("peer rejected active branch block")
         return len(blocks) - low
 
     @contextmanager
-    def listen(self, port=0, *, persist=None):
-        with TCPServer((HOST, port), _BlockRequest) as server:
+    def listen(self, port=0, *, persist=None, host=HOST):
+        with TCPServer((local_host(host), port), _BlockRequest) as server:
             server.peer = self
             server.persist = persist
             thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})

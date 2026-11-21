@@ -8,7 +8,7 @@ import unittest
 from maxsave.block_store import BlockStore
 from maxsave.local import create_wallet, main
 from maxsave.miner import mine_on_tip
-from maxsave.peer import LocalPeer
+from maxsave.peer import LocalPeer, local_host
 from maxsave.wallet import Wallet
 
 
@@ -49,6 +49,33 @@ class ChainExchangeTests(unittest.TestCase):
             with redirect_stdout(StringIO()), self.assertRaises(SystemExit):
                 exchange(sender_dir, "chain-export", bundle)
             self.assertEqual(bundle.read_bytes(), original_bundle)
+
+    def test_push_moves_only_missing_blocks_and_confirms_recipient_balance(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory)
+            sender, receiver = LocalPeer(), LocalPeer()
+            owner, payee = Wallet.generate(), Wallet.generate()
+            store = BlockStore(path / "blocks.sqlite3")
+            for _ in range(3):
+                mine_on_tip(sender, owner.address, tier=1, persist=store.append)
+            with receiver.listen() as port:
+                output = StringIO()
+                with redirect_stdout(output):
+                    main(["--data-dir", directory, "chain-push", "127.0.0.1", str(port)])
+                self.assertEqual(json.loads(output.getvalue())["blocks_sent"], 3)
+                spend = owner.transfer(sender.tip, payee.address, 1)
+                mine_on_tip(sender, owner.address, transactions=[spend], persist=store.append)
+                self.assertEqual(sender.send_active_branch(port, host="127.0.0.1"), 1)
+                self.assertEqual(sender.send_active_branch(port, host="127.0.0.1"), 0)
+            self.assertEqual(receiver.tip, sender.tip)
+            self.assertEqual(payee.balance(receiver.tip).spendable_next_block, 1)
+
+    def test_local_target_requires_an_explicit_private_ipv4_address(self):
+        for valid in ("127.0.0.1", "192.168.1.20", "172.31.0.42", "10.1.2.3"):
+            self.assertEqual(local_host(valid), valid)
+        for invalid in ("0.0.0.0", "8.8.8.8", "172.32.0.1", "::1", "example.com"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                local_host(invalid)
 
     def test_import_batch_rolls_back_if_later_block_has_no_parent(self):
         miner = Wallet.generate()
