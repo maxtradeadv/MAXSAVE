@@ -21,19 +21,18 @@ Continue the existing MAXSAVE research project rather than generating a new coin
 4. `miner_share_simulation.py`: proportional-work winner baseline, 1% work near 1% blocks.
 5. `jackpot_variance_simulation.py`: Poisson approximation for rare jackpot counts at shares 0.1%, 1%, 10%.
 6. `reward_grinding_simulation.py`: deliberately vulnerable best-of-n nonce tier selection; Rare rises from ~3% (one attempt) to ~95% (100 attempts).
-
 7. `randomness_architecture_comparison.py`: selectable header candidates versus ideal delayed and fixed VRF-like baselines.
 8. `reward_withholding_simulation.py`: Rare-only publication versus always-publish in a one-tip race.
+9. `reward_reorg_simulation.py`: branch-local delayed payouts, rollback and replay.
 
 Check scripts instead of copying these observations as authoritative test data. Do not claim the lottery is fair or secured.
 
-## Next job: fork and reorg research
+## Next job: draft consensus and capped issuance
 
-Continue from the assumptions and results in `docs/RANDOMNESS_THREAT_MODEL.md`
-and `docs/REWARD_WITHHOLDING.md`. Model branch-local reward commitments,
-source selection and payout rollback across reorgs. Compare with clean
-replay and test for duplicate payouts. Keep the model reproducible,
-separate from production consensus, and review changes in a small PR.
+Use the limits in `docs/REWARD_REORG.md` to draft fork choice, reward source
+selection, maturity and rollback rules. Model integer-unit issuance near
+the cap, including rounding and reorgs. Keep randomness selection and PoW
+parameters open until there is evidence to support a decision.
 
 ## Rules
 
