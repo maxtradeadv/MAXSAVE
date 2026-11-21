@@ -85,3 +85,5 @@ Run the three-peer local testnet scenario.
 ```bash
 python3 -B -m maxsave.testnet
 ```
+
+For a clean-checkout acceptance run, see [Local testnet acceptance](docs/LOCAL_TESTNET_RELEASE.md).
