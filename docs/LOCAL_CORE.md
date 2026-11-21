@@ -28,8 +28,32 @@ Run from the repository root using Python 3.8 or later.
 python3 -B -m unittest discover -s tests -v
 ```
 
-This milestone handles block structure and fork choice in memory.
-Transactions, reward and UTXO state, durability, networking and
-production PoW remain separate milestones. The reward simulations
-remain research code. Next, add branch-local transaction and reward
-validation and verify that switching branches matches clean replay.
+## Local branch ledger
+
+`LedgerChain` adds branch-local validation to the opaque block layer.
+Its payload is the compact canonical JSON array
+`[miner,source_tier,transactions]`. A transaction has one input ID and
+one or more `[owner,atoms]` outputs. Owner labels are local fixture names.
+Amounts are integer atoms, and outputs must sum exactly to the consumed
+input. Earlier transactions in the same block can create inputs for
+later ones. Missing, spent or immature inputs invalidate the entire block.
+
+Each block settles its parent's pending reward, except at height one.
+The source tier is supplied in the payload for testing. Reward arithmetic
+uses the consensus draft's integer scaling and clips at the remaining cap.
+Positive rewards unlock two blocks after their source. The source block ID
+identifies the reward output, so replacing the source invalidates spends
+of its old output. Zero rewards create no coin. The current tip retains
+its pending miner for the next block.
+
+A valid branch stores an immutable snapshot at each block. Fork choice
+activates the winning snapshot. Invalid transitions publish no snapshot
+and contribute no work. Tests compare reorg state and clean replay and
+cover maturity, double-spend rejection, and one-atom cap clipping.
+Snapshots copy the UTXO set and are suitable only for small local runs.
+
+Transactions are unsigned and the miner can pick the test tier. The
+ledger is for local fixtures. Before adding P2P to the ledger, define
+canonical signed transactions, authorization rules and a locally scoped
+network configuration. Durable storage and production reward randomness
+are still open.

@@ -24,7 +24,7 @@ MAXSAVE is an experimental independent Layer-1 cryptocurrency research project e
 - `research/pow-benchmark/` — CPU PoW benchmark and tests.
 - `docs/CPU_POW_BENCHMARK.md` — Experiment 11 methods and measurements.
 - `docs/RANDOMX_BENCHMARK.md` — Experiment 12 native RandomX build and measurements.
-- `maxsave/` — local block validation and fork-choice prototype.
+- `maxsave/` — local block validation, fork choice, and branch ledger.
 - `docs/LOCAL_CORE.md` — local block format and validation scope.
 - `AGENTS.md` — Codex instructions and project boundaries.
 
