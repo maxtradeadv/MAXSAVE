@@ -25,15 +25,16 @@ Continue the existing MAXSAVE research project rather than generating a new coin
 8. `reward_withholding_simulation.py`: Rare-only publication versus always-publish in a one-tip race.
 9. `reward_reorg_simulation.py`: branch-local delayed payouts, rollback and replay.
 10. `capped_issuance.py`: atom rounding, capped settlement and near-cap reorg replay.
+11. `research/pow-benchmark/cpu_pow_benchmark.py`: SHA-256d and scrypt cost baseline on cloud x86-64.
 
 Check scripts instead of copying these observations as authoritative test data. Do not claim the lottery is fair or secured.
 
-## Next job: CPU PoW candidate research
+## Next job: native CPU PoW candidate benchmark
 
-Use `docs/CONSENSUS_DRAFT_v0.1.md` as the current draft. Compare established
-PoW candidates with reproducible CPU benchmarks and verification costs.
-Keep candidate selection, readiness and hardware-resistance claims tied
-to available evidence.
+Use `docs/CPU_POW_BENCHMARK.md` as the baseline. Compare a native CPU-oriented
+candidate, including its initialization, worker memory and verification costs.
+Keep candidate selection and hardware-resistance claims tied to available
+evidence. Record Catalina measurements if the platform is available.
 
 ## Rules
 

@@ -21,6 +21,8 @@ MAXSAVE is an experimental independent Layer-1 cryptocurrency research project e
 - `docs/REWARD_WITHHOLDING.md` — Experiment 8 publication and payout model.
 - `docs/REWARD_REORG.md` — Experiment 9 branch-local rewards and rollback.
 - `docs/CONSENSUS_DRAFT_v0.1.md` — proposed consensus rules and Experiment 10 capped issuance.
+- `research/pow-benchmark/` — CPU PoW benchmark and tests.
+- `docs/CPU_POW_BENCHMARK.md` — Experiment 11 methods and measurements.
 - `AGENTS.md` — Codex instructions and project boundaries.
 
 ## Run the research
@@ -41,3 +43,11 @@ python3 -B -m unittest -v
 ```
 
 These are **toy simulations**, not cryptographic implementations, anti-ASIC benchmarks or consensus tests. Read `AGENTS.md` before any new work.
+
+Run the CPU benchmark and its tests from the repository root:
+
+```bash
+cd research/pow-benchmark
+python3 -B cpu_pow_benchmark.py --workers 2
+python3 -B -m unittest -v
+```
