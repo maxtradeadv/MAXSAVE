@@ -23,6 +23,7 @@ MAXSAVE is an experimental independent Layer-1 cryptocurrency research project e
 - `docs/CONSENSUS_DRAFT_v0.1.md` — proposed consensus rules and Experiment 10 capped issuance.
 - `research/pow-benchmark/` — CPU PoW benchmark and tests.
 - `docs/CPU_POW_BENCHMARK.md` — Experiment 11 methods and measurements.
+- `docs/RANDOMX_BENCHMARK.md` — Experiment 12 native RandomX build and measurements.
 - `AGENTS.md` — Codex instructions and project boundaries.
 
 ## Run the research

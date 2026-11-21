@@ -26,15 +26,16 @@ Continue the existing MAXSAVE research project rather than generating a new coin
 9. `reward_reorg_simulation.py`: branch-local delayed payouts, rollback and replay.
 10. `capped_issuance.py`: atom rounding, capped settlement and near-cap reorg replay.
 11. `research/pow-benchmark/cpu_pow_benchmark.py`: SHA-256d and scrypt cost baseline on cloud x86-64.
+12. `research/pow-benchmark/randomx_benchmark.py`: native RandomX v2 benchmark with digest checks.
 
 Check scripts instead of copying these observations as authoritative test data. Do not claim the lottery is fair or secured.
 
-## Next job: native CPU PoW candidate benchmark
+## Next job: local blockchain core and PoW follow-up
 
-Use `docs/CPU_POW_BENCHMARK.md` as the baseline. Compare a native CPU-oriented
-candidate, including its initialization, worker memory and verification costs.
-Keep candidate selection and hardware-resistance claims tied to available
-evidence. Record Catalina measurements if the platform is available.
+Use the draft consensus and capped issuance model to start local block
+encoding, validation and cumulative-work fork selection. Keep a local
+test PoW configurable and measure RandomX on Catalina when available.
+The production randomness and PoW rules still require review.
 
 ## Rules
 
