@@ -25,6 +25,7 @@ no production difficulty implications.
 Run from the repository root using Python 3.8 or later.
 
 ```bash
+python3 -m pip install --only-binary=:all: -r requirements-local.txt
 python3 -B -m unittest discover -s tests -v
 ```
 
@@ -33,7 +34,15 @@ python3 -B -m unittest discover -s tests -v
 `LedgerChain` adds branch-local validation to the opaque block layer.
 Its payload is the compact canonical JSON array
 `[miner,source_tier,transactions]`. A transaction has one input ID and
-one or more `[owner,atoms]` outputs. Owner labels are local fixture names.
+one or more `[owner,atoms]` outputs and an Ed25519 signature, encoded as
+`[input_id,outputs,signature]`. Owners, including the miner field, are
+32-byte raw public keys encoded as lowercase hex. Signatures are 64 bytes
+encoded as lowercase hex. The signed bytes are the literal ASCII
+`MSVLOCAL-SIGNED-SPEND-v1`, one zero byte, the 32-byte local genesis ID
+and the compact ASCII JSON encoding of `[input_id,outputs]`. The verifier
+uses the public key stored on the spent coin. The transaction ID is the
+double SHA-256 of the signed message bytes, excluding the signature. The
+output IDs append a colon and the zero-based output index.
 Amounts are integer atoms, and outputs must sum exactly to the consumed
 input. Earlier transactions in the same block can create inputs for
 later ones. Missing, spent or immature inputs invalidate the entire block.
@@ -52,8 +61,13 @@ and contribute no work. Tests compare reorg state and clean replay and
 cover maturity, double-spend rejection, and one-atom cap clipping.
 Snapshots copy the UTXO set and are suitable only for small local runs.
 
-Transactions are unsigned and the miner can pick the test tier. The
-ledger is for local fixtures. Before adding P2P to the ledger, define
-canonical signed transactions, authorization rules and a locally scoped
-network configuration. Durable storage and production reward randomness
-are still open.
+Signatures bind the input and ordered outputs. Spending the same signed
+transaction twice on one branch fails once its input has been consumed.
+A transaction may still be valid on a competing branch where that same
+input exists and remains unspent. Signatures from other domains fail.
+
+This profile changes the previous unsigned fixture format. Existing
+unsigned payloads are rejected. The miner still chooses the test tier.
+Durable storage, production reward randomness and network-specific
+identity for future independent networks are open. The next step is a
+locally scoped P2P prototype that uses the signed ledger for validation.

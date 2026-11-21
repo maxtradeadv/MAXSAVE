@@ -55,8 +55,10 @@ python3 -B cpu_pow_benchmark.py --workers 2
 python3 -B -m unittest -v
 ```
 
-Run the local core tests from the repository root.
+Run the signed local core tests from the repository root. The ledger uses
+Ed25519 from the `cryptography` package.
 
 ```bash
+python3 -m pip install --only-binary=:all: -r requirements-local.txt
 python3 -B -m unittest discover -s tests -v
 ```

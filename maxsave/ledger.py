@@ -1,10 +1,11 @@
-"""Branch-local accounting for the local prototype. Transactions are unsigned."""
+"""Branch-local accounting for the local prototype. Spends require Ed25519 authorization."""
 from dataclasses import dataclass
 import json
 from types import MappingProxyType
 from typing import Mapping
 
 from .core import Chain, sha256d
+from .signing import decode_hex, signing_message, verify_spend
 
 
 CAP = 99_000_000 * 100_000_000
@@ -21,12 +22,8 @@ def _encode(value):
     return json.dumps(value, ensure_ascii=True, separators=(",", ":")).encode("ascii")
 
 
-def _owner(value):
-    if not isinstance(value, str) or not 1 <= len(value) <= 32 or not value.isascii():
-        raise ValueError("invalid local owner label")
-    if not value.isalnum():
-        raise ValueError("invalid local owner label")
-    return value
+def spend_message(input_id, outputs):
+    return signing_message(_encode([input_id, outputs]))
 
 
 def _payload(data):
@@ -39,7 +36,7 @@ def _payload(data):
     if not isinstance(value, list) or len(value) != 3:
         raise ValueError("expected miner, tier and transactions")
     miner, tier, transactions = value
-    _owner(miner)
+    decode_hex(miner, 32)
     if type(tier) is not int or not 0 <= tier < len(RAW_TENTHS):
         raise ValueError("invalid reward tier")
     if not isinstance(transactions, list):
@@ -62,9 +59,9 @@ class LedgerState:
 
 
 def _apply_transaction(coins, transaction, height):
-    if not isinstance(transaction, list) or len(transaction) != 2:
-        raise ValueError("expected an input ID and outputs")
-    input_id, outputs = transaction
+    if not isinstance(transaction, list) or len(transaction) != 3:
+        raise ValueError("expected a signed transaction")
+    input_id, outputs, signature = transaction
     if not isinstance(input_id, str) or input_id not in coins:
         raise ValueError("unknown or spent input")
     coin = coins[input_id]
@@ -73,13 +70,14 @@ def _apply_transaction(coins, transaction, height):
     if not isinstance(outputs, list) or not outputs:
         raise ValueError("transaction must have outputs")
     created = {}
-    tx_id = sha256d(b"MSVLOCAL-TX" + _encode(transaction)).hex()
+    unsigned = _encode([input_id, outputs])
+    tx_id = sha256d(signing_message(unsigned)).hex()
     total = 0
     for index, output in enumerate(outputs):
         if not isinstance(output, list) or len(output) != 2:
             raise ValueError("expected an owner and amount")
         owner, amount = output
-        _owner(owner)
+        decode_hex(owner, 32)
         if type(amount) is not int or not 0 < amount <= CAP:
             raise ValueError("invalid output amount")
         output_id = f"{tx_id}:{index}"
@@ -89,6 +87,7 @@ def _apply_transaction(coins, transaction, height):
         total += amount
     if total != coin.atoms:
         raise ValueError("outputs must equal the input amount")
+    verify_spend(coin.owner, signature, unsigned)
     del coins[input_id]
     coins.update(created)
 
