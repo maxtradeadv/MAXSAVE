@@ -1,10 +1,10 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Jalankan dari checkout branch `prototype/first-mining-guide` atau branch
+Jalankan dari checkout branch `prototype/automatic-local-wallet` atau branch
 yang sudah memuatnya. Gunakan Git dan Python 3.8 atau lebih baru.
 
 ```bash
-git clone --branch prototype/first-mining-guide https://github.com/maxtradeadv/MAXSAVE.git
+git clone --branch prototype/automatic-local-wallet https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --only-binary=:all: -r requirements-local.txt
@@ -13,13 +13,14 @@ python3 -m venv .venv
 
 Di PowerShell, buat virtual environment dengan `py -3 -m venv .venv`
 dan ganti `.venv/bin/python` dengan `.\.venv\Scripts\python.exe`.
-Masukkan kata sandi di terminal dan salin alamat publik yang dicetak.
-Ganti `ALAMAT_WALLET` dengan alamat tersebut pada perintah berikut.
+Masukkan kata sandi di terminal. Setelah membuat wallet, miner dan saldo
+menggunakan alamat publik yang sama secara otomatis. Wallet yang dibuat
+dengan versi lama perlu dibuka sekali dengan `wallet-open`.
 
 ```bash
-.venv/bin/python -m maxsave.local mine ALAMAT_WALLET
-.venv/bin/python -m maxsave.local mine ALAMAT_WALLET --blocks 3
-.venv/bin/python -m maxsave.local balance ALAMAT_WALLET
+.venv/bin/python -m maxsave.local mine
+.venv/bin/python -m maxsave.local mine --blocks 3
+.venv/bin/python -m maxsave.local balance
 ```
 
 Perintah pertama menambang satu blok. Blok kedua menjadi sumber reward
@@ -30,7 +31,10 @@ sebagai fixture testnet lokal. Semua reward hanya untuk pengujian.
 
 `wallet-open` membuka wallet dan mencetak ulang alamat publiknya.
 `send ALAMAT_PENERIMA JUMLAH_ATOM` meminta kata sandi, lalu menandatangani
-dan memasukkan transfer ke blok lokal berikutnya. Transaksi mendukung
+dan memasukkan transfer ke blok lokal berikutnya. Cek hasil dengan
+`balance ALAMAT_PENERIMA` pada direktori data rantai yang sama.
+CLI menyimpan metadata alamat publik terpisah agar mining tidak perlu
+membuka kunci privat. Transaksi mendukung
 satu input dan kembalian. Gunakan satu proses per direktori data.
 Simpan cadangan `wallet.pem` terenkripsi beserta kata sandi secara
 terpisah dari database blok. Pemulihan wallet memerlukan berkas kunci dan kata sandi. Default direktori data adalah
@@ -53,5 +57,4 @@ gunakan tombol **Pasang panduan** atau menu instalasi browser.
 
 Untuk hosting, sajikan isi folder lewat HTTPS, baik dari root maupun
 subfolder. Manifest dan service worker memakai URL relatif. Panduan
-menyiapkan perintah untuk terminal, dan hanya menerima alamat publik
-opsional di browser. Lokasi produksi panduan menyusul keputusan pemilik.
+menyiapkan perintah untuk terminal, dan tidak membutuhkan input wallet di browser. Lokasi produksi panduan menyusul keputusan pemilik.

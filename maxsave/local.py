@@ -1,6 +1,7 @@
 """MAXSAVE local mining and encrypted test wallet commands."""
 import argparse
 from getpass import getpass
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -43,6 +44,37 @@ def open_wallet(path, password):
     return Wallet(key)
 
 
+def _address_metadata(wallet_path, address):
+    return {"address": address, "wallet_sha256": sha256(wallet_path.read_bytes()).hexdigest()}
+
+
+def _save_address(wallet_path, address):
+    metadata = _address_metadata(wallet_path, address)
+    with NamedTemporaryFile(dir=wallet_path.parent, mode="w", encoding="utf-8",
+                            delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            json.dump(metadata, stream)
+            stream.close()
+            temporary.replace(wallet_path.with_name("wallet-public.json"))
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def _default_address(wallet_path):
+    if not wallet_path.is_file():
+        raise ValueError("buat wallet dahulu dengan wallet-create")
+    try:
+        metadata = json.loads(wallet_path.with_name("wallet-public.json").read_text(encoding="utf-8"))
+        address = metadata["address"]
+        decode_hex(address, 32)
+        if metadata == _address_metadata(wallet_path, address):
+            return address
+    except (FileNotFoundError, ValueError, KeyError, TypeError):
+        pass
+    raise ValueError("jalankan wallet-open sekali untuk memperbarui alamat otomatis")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=Path.home() / ".maxsave-local")
@@ -50,10 +82,10 @@ def main(argv=None):
     commands.add_parser("wallet-create")
     commands.add_parser("wallet-open")
     mine = commands.add_parser("mine")
-    mine.add_argument("address")
+    mine.add_argument("address", nargs="?")
     mine.add_argument("--blocks", type=int, default=1)
     balance = commands.add_parser("balance")
-    balance.add_argument("address")
+    balance.add_argument("address", nargs="?")
     send = commands.add_parser("send")
     send.add_argument("recipient")
     send.add_argument("atoms", type=int)
@@ -68,14 +100,17 @@ def main(argv=None):
             password = getpass("Kata sandi wallet: ")
             if password != getpass("Ulangi kata sandi: "):
                 raise ValueError("wallet passwords differ")
-            print(create_wallet(wallet_path, password.encode()).address)
+            wallet = create_wallet(wallet_path, password.encode())
+            _save_address(wallet_path, wallet.address)
+            print(wallet.address)
             return
         if args.command in ("wallet-open", "send"):
             wallet = open_wallet(wallet_path, getpass("Kata sandi wallet: ").encode())
             if args.command == "wallet-open":
+                _save_address(wallet_path, wallet.address)
                 print(wallet.address)
                 return
-        address = wallet.address if args.command == "send" else args.address
+        address = wallet.address if args.command == "send" else (args.address or _default_address(wallet_path))
         decode_hex(address, 32)
         store_path = args.data_dir / "blocks.sqlite3"
         if args.command == "mine":

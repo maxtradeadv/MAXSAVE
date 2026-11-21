@@ -13,7 +13,7 @@
   <script src="./guide.js" defer></script>
 </head>
 <body>
-  <header><a href="./" class="brand">MAXSAVE<span> / MSV</span></a><nav aria-label="Panduan"><a href="#install">Instalasi</a><a href="#wallet">Wallet</a><a href="#mining">Mining</a></nav></header>
+  <header><a href="./" class="brand">MAXSAVE<span> / MSV</span></a><nav aria-label="Panduan"><a href="#install">Instalasi</a><a href="#wallet">Wallet</a><a href="#mining">Mining</a><a href="#transfer">Transfer</a></nav></header>
   <main>
     <section class="intro">
       <p class="label">TESTNET LOKAL</p>
@@ -25,27 +25,31 @@
       <h2>Instal miner dan wallet</h2>
       <p>Siapkan Git dan Python 3.8 atau lebih baru. Gunakan Terminal di macOS/Linux atau PowerShell di Windows. Akses GitHub mungkin diperlukan untuk checkout.</p>
       <div class="switch" role="group" aria-label="Sistem operasi"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div>
-      <div class="code"><pre><code id="install-command">git clone --branch prototype/first-mining-guide https://github.com/maxtradeadv/MAXSAVE.git
+      <div class="code"><pre><code id="install-command">git clone --branch prototype/automatic-local-wallet https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --only-binary=:all: -r requirements-local.txt</code></pre><button type="button" data-copy="install-command">Salin</button></div>
     </section>
     <section id="wallet">
       <h2>Buat wallet uji</h2>
-      <p>Masukkan kata sandi dua kali di terminal. Salin alamat publik yang dicetak. Simpan salinan <code>wallet.pem</code> terenkripsi dan ingat kata sandinya. Untuk membuka kembali, jalankan <code>wallet-open</code> sebagai pengganti <code>wallet-create</code>.</p>
+      <p>Masukkan kata sandi dua kali di terminal. Alamat publik dicetak untuk dibagikan ke pengirim. Miner dan pengecekan saldo memakai alamat itu otomatis. Simpan salinan <code>wallet.pem</code> terenkripsi dan ingat kata sandinya. Untuk membuka kembali, jalankan <code>wallet-open</code> sebagai pengganti <code>wallet-create</code>.</p>
       <div class="code"><pre><code id="wallet-command">.venv/bin/python -m maxsave.local wallet-create</code></pre><button type="button" data-copy="wallet-command">Salin</button></div>
       <p>Data lokal disimpan di <code>~/.maxsave-local</code>. Panduan ini tidak meminta kata sandi atau kunci privat.</p>
     </section>
     <section id="mining">
       <h2>Tambang blok pertama</h2>
-      <label for="address">Alamat publik wallet (opsional)</label>
-      <input id="address" autocomplete="off" spellcheck="false" placeholder="64 karakter heksadesimal">
-      <p id="address-help">Isi alamat untuk menyisipkannya ke perintah, atau ganti <code>ALAMAT_WALLET</code> di terminal.</p>
-      <div class="code"><pre><code id="mine-command">.venv/bin/python -m maxsave.local mine ALAMAT_WALLET
-.venv/bin/python -m maxsave.local mine ALAMAT_WALLET --blocks 3
-.venv/bin/python -m maxsave.local balance ALAMAT_WALLET</code></pre><button type="button" data-copy="mine-command">Salin</button></div>
+      <div class="code"><pre><code id="mine-command">.venv/bin/python -m maxsave.local mine
+.venv/bin/python -m maxsave.local mine --blocks 3
+.venv/bin/python -m maxsave.local balance</code></pre><button type="button" data-copy="mine-command">Salin</button></div>
       <p>Perintah pertama menambang satu blok. Tiga blok tambahan memberi waktu agar reward pertama bisa dibelanjakan. <code>spendable_next_block_atoms</code> adalah saldo yang dapat dipakai pada blok berikutnya.</p>
       <p>Gunakan direktori data ini dari satu proses pada satu waktu. Semua blok dan reward dalam panduan ini hanya untuk uji lokal.</p>
+    </section>
+    <section id="transfer">
+      <h2>Transfer antar wallet</h2>
+      <p>Minta alamat publik wallet penerima. Ganti <code>ALAMAT_PENERIMA</code> dan jumlah atom, lalu masukkan kata sandi wallet pengirim di terminal.</p>
+      <div class="code"><pre><code id="send-command">.venv/bin/python -m maxsave.local send ALAMAT_PENERIMA 1
+.venv/bin/python -m maxsave.local balance ALAMAT_PENERIMA</code></pre><button type="button" data-copy="send-command">Salin</button></div>
+      <p>CLI menandatangani transfer dan memasukkannya ke blok lokal berikutnya. Periksa saldo penerima pada rantai lokal yang sama. Untuk wallet lama, jalankan <code>wallet-open</code> sekali agar alamat otomatis tersedia.</p>
     </section>
     <p id="status" class="status" role="status"></p>
   </main>

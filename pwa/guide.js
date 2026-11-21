@@ -2,30 +2,26 @@
 
 const platformButtons = document.querySelectorAll("[data-platform]");
 const status = document.querySelector("#status");
-const addressField = document.querySelector("#address");
 let platform = "posix";
 
 function render() {
   const python = platform === "windows" ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
   const create = platform === "windows" ? "py -3" : "python3";
-  const candidate = addressField.value.trim();
-  const valid = /^[a-f0-9]{64}$/.test(candidate);
-  const address = valid ? candidate : "ALAMAT_WALLET";
-  addressField.setAttribute("aria-invalid", String(Boolean(candidate) && !valid));
-  document.querySelector("#address-help").textContent = candidate && !valid
-    ? "Gunakan 64 karakter heksadesimal huruf kecil."
-    : "Isi alamat untuk menyisipkannya ke perintah, atau ganti ALAMAT_WALLET di terminal.";
   document.querySelector("#install-command").textContent = [
-    "git clone --branch prototype/first-mining-guide https://github.com/maxtradeadv/MAXSAVE.git",
+    "git clone --branch prototype/automatic-local-wallet https://github.com/maxtradeadv/MAXSAVE.git",
     "cd MAXSAVE",
     create + " -m venv .venv",
     python + " -m pip install --only-binary=:all: -r requirements-local.txt"
   ].join("\n");
   document.querySelector("#wallet-command").textContent = python + " -m maxsave.local wallet-create";
   document.querySelector("#mine-command").textContent = [
-    python + " -m maxsave.local mine " + address,
-    python + " -m maxsave.local mine " + address + " --blocks 3",
-    python + " -m maxsave.local balance " + address
+    python + " -m maxsave.local mine",
+    python + " -m maxsave.local mine --blocks 3",
+    python + " -m maxsave.local balance"
+  ].join("\n");
+  document.querySelector("#send-command").textContent = [
+    python + " -m maxsave.local send ALAMAT_PENERIMA 1",
+    python + " -m maxsave.local balance ALAMAT_PENERIMA"
   ].join("\n");
 }
 
@@ -38,7 +34,6 @@ for (const button of platformButtons) {
     render();
   });
 }
-addressField.addEventListener("input", render);
 
 for (const button of document.querySelectorAll("[data-copy]")) {
   button.addEventListener("click", async () => {
