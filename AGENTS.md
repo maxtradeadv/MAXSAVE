@@ -30,12 +30,12 @@ Continue the existing MAXSAVE research project rather than generating a new coin
 
 Check scripts instead of copying these observations as authoritative test data. Do not claim the lottery is fair or secured.
 
-## Next job: signed local transactions
+## Next job: local P2P block exchange
 
-Use `docs/LOCAL_CORE.md` to add authorization to the branch ledger before
-connecting it to P2P. Keep unsigned fixtures local. Test canonical signed
-payloads, invalid signatures and replay rules. Production reward randomness
-and PoW remain open.
+Use `docs/LOCAL_CORE.md` to connect two local peers to the signed ledger.
+Scope the first transport to a local test network and test malformed
+frames, invalid block rejection and branch convergence. Production reward
+randomness and PoW remain open.
 
 ## Rules
 
