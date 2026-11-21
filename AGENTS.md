@@ -24,15 +24,16 @@ Continue the existing MAXSAVE research project rather than generating a new coin
 7. `randomness_architecture_comparison.py`: selectable header candidates versus ideal delayed and fixed VRF-like baselines.
 8. `reward_withholding_simulation.py`: Rare-only publication versus always-publish in a one-tip race.
 9. `reward_reorg_simulation.py`: branch-local delayed payouts, rollback and replay.
+10. `capped_issuance.py`: atom rounding, capped settlement and near-cap reorg replay.
 
 Check scripts instead of copying these observations as authoritative test data. Do not claim the lottery is fair or secured.
 
-## Next job: draft consensus and capped issuance
+## Next job: CPU PoW candidate research
 
-Use the limits in `docs/REWARD_REORG.md` to draft fork choice, reward source
-selection, maturity and rollback rules. Model integer-unit issuance near
-the cap, including rounding and reorgs. Keep randomness selection and PoW
-parameters open until there is evidence to support a decision.
+Use `docs/CONSENSUS_DRAFT_v0.1.md` as the current draft. Compare established
+PoW candidates with reproducible CPU benchmarks and verification costs.
+Keep candidate selection, readiness and hardware-resistance claims tied
+to available evidence.
 
 ## Rules
 
