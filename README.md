@@ -30,6 +30,7 @@ MAXSAVE is an experimental independent Layer-1 cryptocurrency research project e
 - `docs/LOCAL_MINER.md` — local CPU mining demo and maturity test.
 - `docs/LOCAL_WALLET.md` — ephemeral wallet and two-peer transfer demo.
 - `docs/LOCAL_TESTNET.md` — three-peer reorg demo and standalone loopback node.
+- `docs/SECURITY_SCOPE.md` — tested validation properties and open security assumptions.
 - `AGENTS.md` — Codex instructions and project boundaries.
 
 ## Run the research

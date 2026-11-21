@@ -40,3 +40,29 @@ not measure production PoW, transaction-heavy workloads, independent
 hosts, power loss, or Catalina. Restart still validates the full block
 history. The sender also walks its active branch before probing, even when
 the receiver already knows the tip.
+
+## Signed workload
+
+Add `--signed` to enable Dust-tier test rewards and one signed transfer
+per block starting at height four. Each transfer sends one atom to a
+second wallet and returns change. Both stores must replay to the same
+tip and state. The benchmark checks issued supply against the sum of
+unspent outputs and checks the recipient balance against the transfer
+count.
+
+```bash
+python3 -B -m maxsave.testnet_benchmark --blocks 1000 --rounds 5 --offline-blocks 100
+python3 -B -m maxsave.testnet_benchmark --blocks 1000 --rounds 5 --offline-blocks 100 --signed
+```
+
+| Workload at height 1,500 | Transfers | UTXOs | Initial sync | Median restart | Median 100-block catch-up |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Empty | 0 | 0 | 1.372 s | 0.064 s | 0.130 s |
+| Signed | 1,497 | 2,996 | 1.585 s | 0.363 s | 0.172 s |
+
+These are single cloud runs. The comparison measures the combined effect
+of signatures, larger payloads, reward processing and copying UTXO
+snapshots. It does not isolate the cost of signature verification. A
+separate regression test checks that conflicting signed spends on competing
+branches settle only on the winning branch, and that the losing spend
+cannot be replayed after its input is consumed there.

@@ -43,10 +43,17 @@ def _node(path):
                 process.wait(timeout=10)
 
 
-def _extend(peer, owner, count):
+def _extend(peer, wallet, count, recipient=None):
+    transfers = 0
     for _ in range(count):
-        if mine_on_tip(peer, owner) is None:
+        transactions = []
+        if recipient is not None and peer.tip.height >= 3:
+            transactions.append(wallet.transfer(peer.tip, recipient, 1))
+        tier = int(recipient is not None)
+        if mine_on_tip(peer, wallet.address, tier, transactions) is None:
             raise RuntimeError("local nonce search exhausted")
+        transfers += len(transactions)
+    return transfers
 
 
 def _sync(source, target, expected):
@@ -58,7 +65,7 @@ def _sync(source, target, expected):
     return {"blocks": sent, "seconds": elapsed}
 
 
-def benchmark(directory, initial, rounds, offline_blocks):
+def benchmark(directory, initial, rounds, offline_blocks, *, signed=False):
     if min(initial, rounds, offline_blocks) < 1:
         raise ValueError("benchmark counts must be positive")
     first = directory / "restarting.sqlite3"
@@ -67,8 +74,10 @@ def benchmark(directory, initial, rounds, offline_blocks):
         raise ValueError("benchmark requires fresh databases")
 
     source = LocalPeer()
-    owner = Wallet.generate().address
-    _extend(source, owner, initial)
+    wallet = Wallet.generate()
+    payee = Wallet.generate() if signed else None
+    recipient = payee.address if payee else None
+    transfers = _extend(source, wallet, initial, recipient)
     with _node(second) as (_, observer, _):
         with _node(first) as (process, receiver, startup):
             initial_sync = _sync(source, receiver, initial)
@@ -80,7 +89,7 @@ def benchmark(directory, initial, rounds, offline_blocks):
         reconnects = []
         for _ in range(rounds):
             expected_tip = source.tip
-            _extend(source, owner, offline_blocks)
+            transfers += _extend(source, wallet, offline_blocks, recipient)
             _sync(source, observer, offline_blocks)
             with _node(first) as (process, receiver, startup):
                 if (receiver["height"] != expected_tip.height
@@ -98,7 +107,12 @@ def benchmark(directory, initial, rounds, offline_blocks):
     for path in (first, second):
         if BlockStore(path).restore().tip != source.tip:
             raise RuntimeError("persisted ledger does not match the miner")
-    return {"initial_sync": initial_sync, "reconnects": reconnects,
+    state = source.tip.state
+    if sum(coin.atoms for coin in state.coins.values()) != state.issued:
+        raise RuntimeError("ledger balances do not match issuance")
+    if payee and payee.balance(source.tip).spendable_next_block != transfers:
+        raise RuntimeError("signed workload recipient balance does not match transfer count")
+    return {"transfers": transfers, "utxos": len(state.coins), "initial_sync": initial_sync, "reconnects": reconnects,
             "final_height": source.tip.height, "database_bytes": first.stat().st_size}
 
 
@@ -107,13 +121,15 @@ def main():
     parser.add_argument("--blocks", type=int, default=100)
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--offline-blocks", type=int, default=25)
+    parser.add_argument("--signed", action="store_true", help="include signed transfers and rewards")
     args = parser.parse_args()
     if os.name != "posix":
         parser.error("this benchmark requires POSIX subprocess pipes and signals")
     if min(args.blocks, args.rounds, args.offline_blocks) < 1:
         parser.error("benchmark counts must be positive")
     with TemporaryDirectory(prefix="maxsave-reconnect-") as directory:
-        result = benchmark(Path(directory), args.blocks, args.rounds, args.offline_blocks)
+        result = benchmark(Path(directory), args.blocks, args.rounds, args.offline_blocks,
+                           signed=args.signed)
     print(json.dumps(result, indent=2))
 
 

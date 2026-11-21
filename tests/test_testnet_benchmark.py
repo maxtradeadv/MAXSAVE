@@ -20,5 +20,14 @@ class ReconnectBenchmarkTests(unittest.TestCase):
         self.assertGreater(result["database_bytes"], 0)
 
 
+    def test_signed_workload_preserves_balances_across_restart(self):
+        with TemporaryDirectory() as directory:
+            result = benchmark(Path(directory), initial=5, rounds=1, offline_blocks=3,
+                               signed=True)
+        self.assertEqual(result["transfers"], 5)
+        self.assertEqual(result["utxos"], 12)
+        self.assertEqual(result["reconnects"][0]["catch_up"]["blocks"], 3)
+
+
 if __name__ == "__main__":
     unittest.main()

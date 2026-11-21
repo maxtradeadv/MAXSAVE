@@ -30,11 +30,11 @@ Continue the existing MAXSAVE research project rather than generating a new coin
 
 Check scripts instead of copying these observations as authoritative test data. Do not claim the lottery is fair or secured.
 
-## Next job: transaction-heavy local testnet runs
+## Next job: reduce testnet replay and UTXO snapshot costs
 
-Use `docs/TESTNET_RECONNECT_BENCHMARK.md` as the empty-block baseline.
-Measure signature verification, growing UTXO snapshots, replay and
-competing branches under a bounded local transaction workload.
+Use the signed-workload measurements in `docs/TESTNET_RECONNECT_BENCHMARK.md`.
+Prototype branch-aware state deltas and test conservation and clean replay.
+Track production security assumptions in `docs/SECURITY_SCOPE.md`.
 
 ## Rules
 
