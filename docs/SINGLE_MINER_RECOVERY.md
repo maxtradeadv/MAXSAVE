@@ -52,3 +52,29 @@ cd research/reward-simulation
 python3 -B single_miner_recovery.py
 python3 -B -m unittest test_single_miner_recovery -v
 ```
+
+## Staged candidate
+
+The second model compares the fixed 1,000× switch with a staged
+schedule: 10× at 30 minutes, 100× at one hour, and 1,000× at two hours.
+It integrates the expected arrival rate over each time window to compute
+the first-block quantile.
+
+| Surviving work | Fixed P95 | Staged P95 | Easing at staged P95 |
+| ---: | ---: | ---: | ---: |
+| 1% | 0.51 h | 1.04 h | 100× |
+| 0.1% | 0.60 h | 1.94 h | 100× |
+| 0.01% | 1.50 h | 2.89 h | 1,000× |
+| 0.001% | 10.49 h | 11.88 h | 1,000× |
+
+The staged schedule trades a longer wait for a higher-work recovery
+block at the P95 threshold in the two less severe scenarios. The severe
+cases reach the same maximum easing with additional waiting. The
+model still assumes a common reference clock and does not set difficulty
+after the first recovery block.
+
+```bash
+cd research/reward-simulation
+python3 -B staged_difficulty_recovery.py
+python3 -B -m unittest test_staged_difficulty_recovery -v
+```
