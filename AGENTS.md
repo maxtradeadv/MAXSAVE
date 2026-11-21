@@ -30,13 +30,12 @@ Continue the existing MAXSAVE research project rather than generating a new coin
 
 Check scripts instead of copying these observations as authoritative test data. Do not claim the lottery is fair or secured.
 
-## Next job: branch-local transaction and reward state
+## Next job: signed local transactions
 
-The in-memory prototype in `maxsave/core.py` validates the local block
-format and selects a tip by cumulative work. Use `docs/LOCAL_CORE.md`
-and the consensus draft to add transaction and reward validation, with
-rollback and clean-replay comparison. Local test PoW remains separate
-from production PoW selection. RandomX still needs Catalina measurements.
+Use `docs/LOCAL_CORE.md` to add authorization to the branch ledger before
+connecting it to P2P. Keep unsigned fixtures local. Test canonical signed
+payloads, invalid signatures and replay rules. Production reward randomness
+and PoW remain open.
 
 ## Rules
 

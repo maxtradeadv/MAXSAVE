@@ -1,0 +1,114 @@
+"""Branch-local accounting for the local prototype. Transactions are unsigned."""
+from dataclasses import dataclass
+import json
+from types import MappingProxyType
+from typing import Mapping
+
+from .core import Chain, sha256d
+
+
+CAP = 99_000_000 * 100_000_000
+TARGET_BLOCKS = 26_034_485
+RAW_TENTHS = (0, 2, 10, 100, 1000)
+MATURITY = 2
+
+
+def encode_payload(miner, tier, transactions):
+    return _encode([miner, tier, transactions])
+
+
+def _encode(value):
+    return json.dumps(value, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+
+
+def _owner(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 32 or not value.isascii():
+        raise ValueError("invalid local owner label")
+    if not value.isalnum():
+        raise ValueError("invalid local owner label")
+    return value
+
+
+def _payload(data):
+    try:
+        value = json.loads(data)
+        if _encode(value) != data:
+            raise ValueError("noncanonical ledger payload")
+    except (ValueError, RecursionError) as exc:
+        raise ValueError("invalid ledger payload") from exc
+    if not isinstance(value, list) or len(value) != 3:
+        raise ValueError("expected miner, tier and transactions")
+    miner, tier, transactions = value
+    _owner(miner)
+    if type(tier) is not int or not 0 <= tier < len(RAW_TENTHS):
+        raise ValueError("invalid reward tier")
+    if not isinstance(transactions, list):
+        raise ValueError("transactions must be a list")
+    return miner, tier, transactions
+
+
+@dataclass(frozen=True)
+class Coin:
+    owner: str
+    atoms: int
+    unlock_height: int
+
+
+@dataclass(frozen=True)
+class LedgerState:
+    issued: int
+    coins: Mapping[str, Coin]
+    pending_miner: str
+
+
+def _apply_transaction(coins, transaction, height):
+    if not isinstance(transaction, list) or len(transaction) != 2:
+        raise ValueError("expected an input ID and outputs")
+    input_id, outputs = transaction
+    if not isinstance(input_id, str) or input_id not in coins:
+        raise ValueError("unknown or spent input")
+    coin = coins[input_id]
+    if height < coin.unlock_height:
+        raise ValueError("input is immature")
+    if not isinstance(outputs, list) or not outputs:
+        raise ValueError("transaction must have outputs")
+    created = {}
+    tx_id = sha256d(b"MSVLOCAL-TX" + _encode(transaction)).hex()
+    total = 0
+    for index, output in enumerate(outputs):
+        if not isinstance(output, list) or len(output) != 2:
+            raise ValueError("expected an owner and amount")
+        owner, amount = output
+        _owner(owner)
+        if type(amount) is not int or not 0 < amount <= CAP:
+            raise ValueError("invalid output amount")
+        output_id = f"{tx_id}:{index}"
+        if output_id in coins:
+            raise ValueError("output ID collision")
+        created[output_id] = Coin(owner, amount, height)
+        total += amount
+    if total != coin.atoms:
+        raise ValueError("outputs must equal the input amount")
+    del coins[input_id]
+    coins.update(created)
+
+
+class LedgerChain(Chain):
+    """Validate branch accounting before a block can contribute work."""
+
+    def _next_state(self, parent, block, block_id):
+        miner, tier, transactions = _payload(block.payload)
+        previous = parent.state
+        issued = previous.issued if previous else 0
+        coins = dict(previous.coins) if previous else {}
+        height = parent.height + 1
+        for transaction in transactions:
+            _apply_transaction(coins, transaction, height)
+        if previous:
+            nominal = CAP * RAW_TENTHS[tier] * 50 // (TARGET_BLOCKS * 10 * 198)
+            amount = min(nominal, CAP - issued)
+            if amount:
+                reward_id = f"{block_id.hex()}:reward"
+                coins[reward_id] = Coin(previous.pending_miner, amount, height + MATURITY)
+                issued += amount
+        return LedgerState(issued, MappingProxyType(coins), miner)

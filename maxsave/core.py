@@ -75,6 +75,7 @@ class Entry:
     block: Block
     height: int
     total_work: int
+    state: object = None
 
 
 def fixed_target(parent):
@@ -98,6 +99,9 @@ class Chain:
     def tip(self):
         return self._entries[self._tip_id]
 
+    def _next_state(self, parent, block, block_id):
+        return None
+
     def add(self, block):
         header = block.header
         if type(block.payload) is not bytes or len(block.payload) > MAX_PAYLOAD:
@@ -115,7 +119,8 @@ class Chain:
         if int.from_bytes(block_id, "big") > header.target:
             raise ValueError("insufficient proof of work")
         work = (1 << 256) // (header.target + 1)
-        entry = Entry(block, parent.height + 1, parent.total_work + work)
+        state = self._next_state(parent, block, block_id)
+        entry = Entry(block, parent.height + 1, parent.total_work + work, state)
         self._entries[block_id] = entry
         if entry.total_work > self.tip.total_work:
             self._tip_id = block_id
