@@ -16,10 +16,11 @@ MAXSAVE is an experimental independent Layer-1 cryptocurrency research project e
 ## Project layout
 
 - `docs/WHITEPAPER_v0.1.md` — original research whitepaper draft.
-- `research/reward-simulation/` — experiments 1–9, Python standard library only.
+- `research/reward-simulation/` — experiments 1–10, Python standard library only.
 - `docs/RANDOMNESS_THREAT_MODEL.md` — Experiment 7 assumptions, results and open questions.
 - `docs/REWARD_WITHHOLDING.md` — Experiment 8 publication and payout model.
 - `docs/REWARD_REORG.md` — Experiment 9 branch-local rewards and rollback.
+- `docs/CONSENSUS_DRAFT_v0.1.md` — proposed consensus rules and Experiment 10 capped issuance.
 - `AGENTS.md` — Codex instructions and project boundaries.
 
 ## Run the research
@@ -35,6 +36,7 @@ python3 reward_grinding_simulation.py
 python3 -B randomness_architecture_comparison.py
 python3 -B reward_withholding_simulation.py
 python3 -B reward_reorg_simulation.py
+python3 -B capped_issuance.py
 python3 -B -m unittest -v
 ```
 
