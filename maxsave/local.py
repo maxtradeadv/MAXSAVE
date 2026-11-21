@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from .block_store import BlockStore
+from .checkpoint import load_checkpoint, save_checkpoint
 from .miner import mine_on_tip
 from .signing import decode_hex
 from .wallet import Wallet, balance_for
@@ -132,10 +133,28 @@ def main(argv=None):
     send = commands.add_parser("send")
     send.add_argument("recipient")
     send.add_argument("atoms", type=int)
+    for command in ("chain-export", "chain-import"):
+        commands.add_parser(command).add_argument("file", type=Path)
     args = parser.parse_args(argv)
 
     try:
         wallet_path = args.data_dir / "wallet.pem"
+        store_path = args.data_dir / "blocks.sqlite3"
+        if args.command == "chain-export":
+            if not store_path.is_file():
+                raise ValueError("Rantai lokal belum tersedia.")
+            peer = BlockStore(store_path).restore()
+            save_checkpoint(peer, args.file, replace=False)
+            print(json.dumps({"height": peer.tip.height, "network": "local-test"}))
+            return
+        if args.command == "chain-import":
+            imported = load_checkpoint(args.file)
+            args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            peer, added = BlockStore(store_path).import_branch(imported.active_blocks())
+            print(json.dumps({"height": peer.tip.height, "blocks_added": added,
+                              "imported_tip_active": imported.tip == peer.tip,
+                              "network": "local-test"}))
+            return
         if args.command == "wallet-create":
             args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
             if wallet_path.exists():
@@ -163,7 +182,6 @@ def main(argv=None):
                 return
         address = wallet.address if args.command == "send" else (args.address or _default_address(wallet_path))
         decode_hex(address, 32)
-        store_path = args.data_dir / "blocks.sqlite3"
         if args.command == "mine":
             if not 1 <= args.blocks <= 1000:
                 raise ValueError("--blocks must be between 1 and 1000")

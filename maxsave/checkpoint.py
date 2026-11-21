@@ -11,15 +11,15 @@ MARKER = b"MSVSNAPSHOT\x01" + GENESIS.header.block_id
 ALL_BLOCKS_MARKER = b"MSVSNAPSHOT\x02" + GENESIS.header.block_id
 
 
-def save_checkpoint(peer, path):
-    _write_checkpoint(path, MARKER, peer.active_blocks())
+def save_checkpoint(peer, path, *, replace=True):
+    _write_checkpoint(path, MARKER, peer.active_blocks(), replace=replace)
 
 
 def save_accepted_blocks(path, blocks):
     _write_checkpoint(path, ALL_BLOCKS_MARKER, blocks)
 
 
-def _write_checkpoint(path, marker, blocks):
+def _write_checkpoint(path, marker, blocks, *, replace=True):
     path = Path(path)
     with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         temporary = Path(stream.name)
@@ -33,7 +33,10 @@ def _write_checkpoint(path, marker, blocks):
             stream.flush()
             os.fsync(stream.fileno())
             stream.close()
-            temporary.replace(path)
+            if replace:
+                temporary.replace(path)
+            else:
+                os.link(temporary, path)
         finally:
             temporary.unlink(missing_ok=True)
 

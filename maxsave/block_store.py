@@ -18,11 +18,31 @@ class BlockStore:
             """)
 
     def restore(self):
-        peer = LocalPeer()
         with closing(sqlite3.connect(self.path)) as connection:
-            for data, in connection.execute("SELECT data FROM blocks ORDER BY sequence"):
-                peer.add(Block.decode(data))
+            return self._replay(connection)
+
+    @staticmethod
+    def _replay(connection):
+        peer = LocalPeer()
+        for data, in connection.execute("SELECT data FROM blocks ORDER BY sequence"):
+            peer.add(Block.decode(data))
         return peer
+
+    def import_branch(self, blocks):
+        """Validate and append a parent-first branch in a single transaction."""
+        with closing(sqlite3.connect(self.path, timeout=1)) as connection, connection:
+            connection.execute("PRAGMA synchronous = FULL")
+            connection.execute("BEGIN IMMEDIATE")
+            peer = self._replay(connection)
+            added = 0
+            for block in blocks:
+                block_id = block.header.block_id
+                if peer.knows(block_id):
+                    continue
+                peer.add(block)
+                connection.execute("INSERT INTO blocks(data) VALUES (?)", (block.encode(),))
+                added += 1
+        return peer, added
 
     def append(self, block):
         try:

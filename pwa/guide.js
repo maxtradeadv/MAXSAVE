@@ -8,7 +8,7 @@ function render() {
   const python = platform === "windows" ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
   const create = platform === "windows" ? "py -3" : "python3";
   document.querySelector("#install-command").textContent = [
-    "git clone --branch fix/wallet-msv-labels https://github.com/maxtradeadv/MAXSAVE.git",
+    "git clone --branch prototype/two-mac-trial https://github.com/maxtradeadv/MAXSAVE.git",
     "cd MAXSAVE",
     create + " -m venv .venv",
     python + " -m pip install --upgrade pip",
@@ -25,6 +25,10 @@ function render() {
     python + " -m maxsave.local send ALAMAT_PENERIMA 1",
     python + " -m maxsave.local balance ALAMAT_PENERIMA"
   ].join("\n");
+  const desktop = platform === "windows" ? "$env:USERPROFILE\\Desktop\\maxsave-trial.msv" : "~/Desktop/maxsave-trial.msv";
+  const downloads = platform === "windows" ? "$env:USERPROFILE\\Downloads\\maxsave-trial.msv" : "~/Downloads/maxsave-trial.msv";
+  document.querySelector("#export-command").textContent = python + " -m maxsave.local chain-export " + desktop;
+  document.querySelector("#import-command").textContent = python + " -m maxsave.local chain-import " + downloads;
 }
 
 for (const button of platformButtons) {

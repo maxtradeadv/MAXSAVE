@@ -1,10 +1,10 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Jalankan dari checkout branch `fix/wallet-msv-labels` atau branch
+Jalankan dari checkout branch `prototype/two-mac-trial` atau branch
 yang sudah memuatnya. Gunakan Git dan Python 3.8 atau lebih baru.
 
 ```bash
-git clone --branch fix/wallet-msv-labels https://github.com/maxtradeadv/MAXSAVE.git
+git clone --branch prototype/two-mac-trial https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -90,6 +90,35 @@ data baru, lalu jalankan `wallet-open` dengan `--data-dir` yang menunjuk
 ke direktori itu. Cocokkan alamat yang tercetak dengan catatan.
 Riwayat blok perlu dipulihkan atau disinkronkan tersendiri agar saldo
 terlihat. Tidak ada reset kata sandi atau seed recovery dalam prototipe.
+
+## Trial transfer antara iMac dan MacBook
+
+Buat wallet sendiri di MacBook. Catat label “Wallet MacBook” bersama
+alamat publiknya agar mudah mengenalinya. Gunakan alamat tersebut
+sebagai penerima transfer di iMac. Untuk percobaan awal, cukup iMac
+yang menambang. Keluar dari aplikasi wallet pada kedua komputer
+sebelum memakai direktori datanya lewat CLI.
+
+Dari folder repo di iMac, ekspor rantai aktif setelah transfer berhasil.
+
+```bash
+.venv/bin/python -m maxsave.local chain-export ~/Desktop/maxsave-trial.msv
+```
+
+Kirim berkas ke MacBook lewat AirDrop atau USB, lalu simpan di Downloads.
+Berkas ini berisi blok dan transaksi uji. Kunci dan kata sandi wallet
+tetap di komputer masing-masing.
+
+```bash
+.venv/bin/python -m maxsave.local chain-import ~/Downloads/maxsave-trial.msv
+.venv/bin/python -m maxsave.wallet_ui
+```
+
+Impor memvalidasi blok dan menambahkan blok baru secara atomik. Rantai
+dengan kerja paling besar tetap dipilih, dan tip lama dipertahankan saat
+kerjanya sama. Output `imported_tip_active` menunjukkan apakah tip
+yang dibawa berkas menjadi tip aktif. Gunakan nama berkas baru saat
+mengekspor lagi. Perintah ekspor menolak menimpa berkas yang sudah ada.
 
 ## PWA panduan
 
