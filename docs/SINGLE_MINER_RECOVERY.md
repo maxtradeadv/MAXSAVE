@@ -115,3 +115,44 @@ cd research/reward-simulation
 python3 -B difficulty_rebound.py
 python3 -B -m unittest test_recovery_clock test_difficulty_rebound -v
 ```
+
+## Repeated drops and returns
+
+The event simulation runs three identical 24-hour cycles. Each cycle
+has six hours of full hash rate, twelve hours at 0.01%, and six hours
+back at full rate. The blackout comparison sets the middle period to
+zero. Each policy runs on 200 fixed seeds. The model integrates the
+block-arrival hazard across rate and target changes. After each block,
+carried easing is divided by the hardening factor with integer flooring.
+While waiting, the larger of carried or scheduled easing applies.
+
+| Policy at 0.01% surviving work | Median blocks | Median work in normal-block units | Median longest gap | Scheduled MSV |
+| --- | ---: | ---: | ---: | ---: |
+| Constant target | 1,078.5 | 1,078.5 | 12.10 h | 25,396.61 |
+| Fixed, harden 10× | 1,129.5 | 1,076.4 | 1.86 h | 26,597.57 |
+| Staged, harden 10× | 1,101 | 1,078.0 | 2.94 h | 25,926.45 |
+| Staged, harden 2× | 1,123 | 1,077.9 | 2.87 h | 26,444.50 |
+
+The longest-gap statistic includes the gap up to the end of the run.
+Scheduled MSV uses the deterministic 25% reduction curve from
+[the four-year emission comparison](FOUR_YEAR_EMISSION.md), starting
+from height zero. It measures how greater chain height draws down the
+first-era allocation sooner. It does not model discovery payouts or
+forecast the duration of all 99 years.
+
+In the blackout scenario, no policy produces blocks before mining
+returns. The staged 10× and 2× policies both have a 12.06-hour median
+longest gap. They end at median heights 1,086 and 1,102 respectively.
+The slower hardening therefore emits more scheduled subsidy without
+shortening the outage in this scenario.
+
+These are single-chain comparisons under honest, perfectly observed
+time. They do not exercise real clocks, withheld branches or a live
+difficulty implementation. Use competing-chain and timestamp tests to
+bound incentives before choosing any candidate.
+
+```bash
+cd research/reward-simulation
+python3 -B repeated_recovery.py
+python3 -B -m unittest test_repeated_recovery -v
+```
