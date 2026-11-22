@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#141c17">
-  <meta name="description" content="Panduan instalasi, wallet, dan mining perdana MAXSAVE di testnet lokal.">
-  <title>MINING LOKAL — MAXSAVE</title>
+  <meta name="theme-color" content="#101916">
+  <meta name="description" content="Filosofi MAXSAVE, ikrar berbagi 2,5%, dan panduan mencoba mining serta wallet dengan MSV uji.">
+  <title>MAXSAVE (MSV) — Koin untuk semua</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
@@ -13,19 +13,50 @@
   <script src="./guide.js" defer></script>
 </head>
 <body>
-  <header><a href="./" class="brand">MAXSAVE<span> / MSV</span></a><nav aria-label="Panduan"><a href="#install">Instalasi</a><a href="#wallet">Wallet</a><a href="#mining">Mining</a><a href="#transfer">Transfer</a></nav></header>
+  <header>
+    <a href="./" class="brand"><img src="./icon-192.png" width="38" height="38" alt="">MAXSAVE<span>MSV</span></a>
+    <nav aria-label="Navigasi utama"><a href="#filosofi">Filosofi</a><a href="#ikrar">Ikrar 2,5%</a><a href="#install">Panduan uji</a></nav>
+  </header>
   <main>
-    <section class="intro">
-      <p class="label">TESTNET LOKAL</p>
-      <h1>Blok<br>pertama<span>.</span></h1>
-      <p>Siapkan miner CPU dan wallet MAXSAVE. Tambang blok pertama, lalu lihat reward uji masuk ke alamatmu.</p>
-      <a class="jump" href="#install">Mulai instalasi ↓</a>
+    <section class="intro" aria-labelledby="hero-title">
+      <div>
+        <p class="label">MAXSAVE · MSV</p>
+        <h1 id="hero-title">Koin untuk<br>semua<span>.</span></h1>
+        <p>MAXSAVE berangkat dari gagasan bahwa koin adalah anugerah. Setiap orang seharusnya punya kesempatan untuk mendapatkannya, termasuk mereka yang hanya punya komputer biasa.</p>
+        <a class="jump" href="#install">Coba mining dan wallet</a>
+        <p class="trial-note">Pratinjau publik · MSV uji tanpa nilai uang</p>
+      </div>
+      <img class="coin" src="./coin.png" width="512" height="512" alt="Logo MAXSAVE berbentuk koin emas dengan huruf M">
+    </section>
+    <section id="filosofi">
+      <h2>Filosofi MAXSAVE</h2>
+      <p>Siapa pun seharusnya bisa ikut. Kesempatan memiliki MSV seharusnya terbuka bagi mereka yang punya perangkat sederhana maupun canggih. Kami meneliti penambangan yang mengutamakan CPU dan merancang distribusi tanpa premine atau hak istimewa pendiri.</p>
+      <div class="principles">
+        <div><h3>Free gas for all</h3><p>Transfer MSV di prototipe bebas biaya transaksi jaringan. Menjaga transfer bebas gas untuk semua adalah prinsip MAXSAVE.</p></div>
+        <div><h3>Sekitar 99 tahun</h3><p>Distribusi dirancang berlangsung sekitar 99 tahun dengan target maksimum 99 juta MSV. Jadwal dan aturan produksi masih dikembangkan.</p></div>
+      </div>
+    </section>
+    <section id="ikrar">
+      <div class="pledge">
+        <span class="pledge-number" aria-hidden="true">2,5%</span>
+        <div>
+          <h2>Ikrar berbagi 2,5%</h2>
+          <p>Dalam ikrar MAXSAVE, setiap pemilik MSV berkewajiban secara moral menyisihkan <strong>2,5% dari nilai MSV yang dimilikinya</strong> untuk membantu orang miskin dan terlantar, terutama mereka yang sulit mengakses koin ini karena keterbatasan perangkat, internet, atau kesempatan.</p>
+          <p>Pemilik menyalurkan sendiri bagiannya. Protokol tidak memotong 2,5% secara otomatis. Dengan begitu, manfaat yang kita cita-citakan bisa menjangkau orang yang bahkan tidak punya wallet.</p>
+        </div>
+      </div>
+    </section>
+    <section id="pernyataan">
+      <h2>Pernyataan pendiri</h2>
+      <p>MAXSAVE dibuat dengan niat baik untuk membuka kesempatan dan mendorong kepedulian. Perjalanan sekitar 99 tahun bisa melampaui usia para pengembangnya. Sebagian dari kami mungkin sudah meninggal ketika penambangan masih berlangsung. Semoga manfaat MAXSAVE menjadi amal jariyah dan terus membawa kebaikan.</p>
+      <p>Penyalahgunaan koin bertentangan dengan niat pendiri. Kami tidak menghendaki perbuatan buruk itu menjadi keburukan jariyah dari pengembang. Pengembang tidak bertanggung jawab atas penyalahgunaan oleh pihak lain sejauh diizinkan hukum yang berlaku. Setiap orang bertanggung jawab atas tindakannya sendiri.</p>
     </section>
     <section id="install">
       <h2>Instal miner dan wallet</h2>
+      <p>Panduan ini memakai prototipe lokal. Reward dan transfer hanya menggunakan MSV uji.</p>
       <p>Siapkan Git dan Python 3.8 atau lebih baru. Gunakan Terminal di macOS/Linux atau PowerShell di Windows. Jalankan perintah berurutan. Jika clone dan pembuatan .venv sudah berhasil, lanjutkan dari pembaruan pip.</p>
       <div class="switch" role="group" aria-label="Sistem operasi"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div>
-      <div class="code"><pre><code id="install-command">git clone --branch fix/inspect-transfer-block https://github.com/maxtradeadv/MAXSAVE.git
+      <div class="code"><pre><code id="install-command">git clone --branch release/public-preview https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -97,6 +128,6 @@ python3 -m venv .venv
     </section>
     <p id="status" class="status" role="status"></p>
   </main>
-  <footer><span>MAXSAVE / Testnet lokal</span><button id="install-app" type="button" hidden>Pasang panduan</button></footer>
+  <footer><span>MAXSAVE / Pratinjau publik</span><button id="install-app" type="button" hidden>Pasang MAXSAVE</button></footer>
 </body>
 </html>
