@@ -66,9 +66,14 @@ class LocalCommandsTests(unittest.TestCase):
             self.assertIn("MAXSAVE · MSV", banner)
             self.assertIn("Filosofi.", banner)
             self.assertIn("Ikrar 2,5%", banner)
-            self.assertIn("_____________", banner)
+            self.assertIn("______________", banner)
+            self.assertIn(r".| \       / |.", banner)
+            self.assertIn(r"\/", banner)
+            self.assertIn("====", banner)
             heading = next(index for index, line in enumerate(lines) if "Hash gagal" in line)
-            self.assertRegex(lines[heading + 1], r"^DITEMUKAN +\| +1 \| [a-f0-9]{12} \| +[0-9]+")
+            self.assertTrue(lines[heading].startswith("Tanggal dan jam"))
+            self.assertRegex(lines[heading + 1],
+                             r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \| DITEMUKAN +\| +1 \| [a-f0-9]{12} \| +[0-9]+")
             self.assertNotIn("\033", banner)
 
         result = {"height": 10, "block": "1" * 64, "nonce": 27,

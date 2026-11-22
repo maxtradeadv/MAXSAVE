@@ -42,7 +42,8 @@ Open `http://127.0.0.1:8767/`. Create the Discovery test wallet if
 requested and copy the miner command displayed in the wallet. Run it in
 a separate terminal tab. An interactive terminal starts with the MAXSAVE coin silhouette and a short
 summary of the project, philosophy and 2.5% pledge. It then shows one row per
-block with the height, short hash, failed hash attempts, settled reward tier,
+block, starting with the local date and time to the second, followed by
+height, short hash, failed hash attempts, settled reward tier,
 and available balance. Each continuous search starts at nonce zero, so the
 winning nonce is the number of failed attempts for that block. JSON includes
 `failed_hashes` and `hash_attempts`; the total includes the winning hash. Color-capable terminals highlight blocks in green and Unique

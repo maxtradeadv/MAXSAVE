@@ -1,6 +1,7 @@
 """MAXSAVE local mining and encrypted test wallet commands."""
 import argparse
 from contextlib import closing, contextmanager
+from datetime import datetime
 from getpass import getpass
 from hashlib import sha256
 import json
@@ -204,16 +205,18 @@ def account_summary(address, tip, *, reward_cutoff=None, network="local-test"):
 
 MINER_LOGO = r"""
            .-==========-.
-        .-'  .  .  .    '-.
+        .-'   .    .    '-.
       .'  .       <>      . '.
-     /  .    o           o  .  \
-    |  .     |\         /|   .  |
-    |  :     | \       / |   :  |
-    |  :     |  \     /  |   :  |
-    |  .     |   \___/   |   .  |
-     \  .    o     -     o  .  /
-      '.  .    .  .  .    . .'
-        '-._____________.-'
+     /  .                     .  \
+    |  .     |\         /|     .  |
+    |       .| \       / |.       |
+    |  .     |  \     /  |     .  |
+    |  .     |   \   /   |     .  |
+    |  .     |    \/     |     .  |
+    |  .          ====         .  |
+     \  .                     .  /
+      '.  .   .      .   .  .'
+        '-.______________.-'
 """
 
 MINER_INTRO = """MAXSAVE · MSV
@@ -241,7 +244,8 @@ def _mining_line(result, balance, *, color=False):
         found = "\033[32mDITEMUKAN\033[0m"
         if tier == "Unique Nugget":
             tier_label = f"\033[1;33m{tier_label}\033[0m"
-    return (f"{found} | {result['height']:>7} | {result['block'][:12]} | {result['nonce']:>10} | "
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    return (f"{timestamp} | {found} | {result['height']:>7} | {result['block'][:12]} | {result['nonce']:>10} | "
             f"{tier_label} {amount:>10} | {_format_msv(balance['spendable_next_block_atoms'])} MSV")
 
 
@@ -257,7 +261,8 @@ def _mine_continuously(peer, store, address, network, output_format):
         print(MINER_INTRO)
     print(f"Miner CPU · {network} · {address} · Ctrl+C untuk berhenti", flush=True)
     if table:
-        print("Status    |   Tinggi | Hash blok    | Hash gagal | Tier          Reward (MSV) | Saldo tersedia", flush=True)
+        print("Tanggal dan jam     | Status    |   Tinggi | Hash blok    | "
+              "Hash gagal | Tier          Reward (MSV) | Saldo tersedia", flush=True)
     while True:
         result = mine_saved(peer, store, address, attempts=NONCE_SPACE)
         balance = account_summary(address, peer.tip, network=network)
