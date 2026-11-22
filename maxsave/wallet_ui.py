@@ -20,6 +20,7 @@ from .transfer_proof import recent_wallet_outputs
 ROOT = Path(__file__).with_name("wallet_web")
 FILES = {"/": ("index.html", "text/html; charset=utf-8"),
          "/wallet.css": ("wallet.css", "text/css; charset=utf-8"),
+         "/coin.png": (Path("../../pwa/coin.png"), "image/png"),
          "/wallet.js": ("wallet.js", "text/javascript; charset=utf-8")}
 
 

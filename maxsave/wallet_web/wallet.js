@@ -73,7 +73,7 @@ async function copyValue(value, message) {
 function show(data) {
   if (data.sync !== undefined) showRelay(data.sync);
   document.querySelector("#network-label").textContent =
-    data.network === "isolated-testnet" ? "TESTNET TERPISAH · MSV UJI" : "TESTNET LOKAL";
+    data.network === "isolated-testnet" ? "Testnet terpisah · MSV uji" : "Jaringan lokal · MSV uji";
   receiveOnly = data.receive_only === true;
   walletOpen = Boolean(data.address);
   const network = data.network === "isolated-testnet" ? " --network testnet" : "";

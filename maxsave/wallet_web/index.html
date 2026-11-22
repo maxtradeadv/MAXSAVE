@@ -4,16 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="maxsave-session" content="__SESSION_TOKEN__">
-  <title>Wallet Lokal — MAXSAVE</title>
+  <title>MAXSAVE Wallet</title>
+  <link rel="icon" href="/coin.png">
   <link rel="stylesheet" href="/wallet.css">
   <script src="/wallet.js" defer></script>
 </head>
 <body>
-  <header><strong>MAXSAVE <span>/ MSV</span></strong><span id="network-label">TESTNET LOKAL</span></header>
+  <header>
+    <div class="wallet-brand">
+      <img src="/coin.png" alt="" width="64" height="64">
+      <h1>MAXSAVE Wallet</h1>
+    </div>
+    <span id="network-label">MSV uji</span>
+  </header>
   <main>
-    <h1>Wallet lokal<span>.</span></h1>
-    <p>Kelola saldo uji, tambang blok, dan kirim reward ke wallet lain pada rantai lokal yang sama.</p>
-    <p id="receiver-mode" hidden>Penerima LAN aktif. Saldo diperbarui otomatis saat blok masuk.</p>
+    <p id="receiver-mode" hidden>Mode penerima. Saldo diperbarui saat blok masuk.</p>
     <p id="relay-status" role="status" hidden></p>
     <p id="status" role="status">Membaca wallet…</p>
     <section id="setup" hidden>
@@ -41,23 +46,9 @@
           <div><dt>Tinggi blok</dt><dd id="height">0</dd></div>
         </dl>
         <p>Saldo reward bisa dikirim. Reward yang menunggu konfirmasi masuk ke saldo ini setelah miner menambah blok dan reward memenuhi syarat kematangan.</p>
-        <p class="label">Alamat publik</p>
+        <p class="label">Alamat wallet</p>
         <code id="address"></code>
         <button id="copy" type="button">Salin alamat</button>
-      </section>
-      <section>
-        <h2>Riwayat transfer masuk</h2>
-        <p>Transfer dan kembalian yang tercatat ke alamat ini. Salin hash blok untuk mengecek bukti transfer.</p>
-        <p id="no-incoming">Belum ada transfer tercatat di rantai yang ditampilkan.</p>
-        <ul id="incoming"></ul>
-      </section>
-      <section data-local-writer>
-        <h2>Mining CPU</h2>
-        <p>Salin perintah yang sudah berisi alamat publik wallet ini. Tempel di Terminal dari folder MAXSAVE. CPU mencari blok otomatis sampai kamu menekan Ctrl+C.</p>
-        <p><code id="miner-command"></code></p>
-        <button id="copy-miner" type="button">Salin perintah miner</button>
-        <p>Jika wallet memakai direktori khusus, tambahkan <code>--data-dir</code> sebelum <code>mine-cpu</code>. Hentikan miner sebelum mengirim dari wallet yang sama.</p>
-        <p id="block" hidden></p>
       </section>
       <section data-local-writer>
         <h2>Kirim ke wallet lain</h2>
@@ -74,6 +65,12 @@
         </div>
         <p id="receipt" hidden></p>
       </section>
+      <section class="secondary">
+        <h2>Riwayat transaksi masuk</h2>
+        <p>Transfer masuk dan kembalian ke alamat wallet ini.</p>
+        <p id="no-incoming">Belum ada transfer tercatat di rantai yang ditampilkan.</p>
+        <ul id="incoming"></ul>
+      </section>
       <section>
         <h2>Ganti kata sandi</h2>
         <p>Alamat dan saldo tetap sama. Setelah berhasil, buat cadangan baru dari <code>wallet.pem</code>. Cadangan lama masih memakai kata sandi lamanya.</p>
@@ -83,6 +80,14 @@
           <label>Ulangi kata sandi baru <input name="confirmation" type="password" autocomplete="new-password" required></label>
           <button>Ganti kata sandi</button>
         </form>
+      </section>
+      <section class="secondary" data-local-writer>
+        <h2>Petunjuk mining CPU</h2>
+        <p>Salin perintah yang sudah berisi alamat wallet ini. Tempel di Terminal dari folder MAXSAVE. Tekan Ctrl+C untuk berhenti.</p>
+        <p><code id="miner-command"></code></p>
+        <button id="copy-miner" type="button">Salin perintah miner</button>
+        <p>Jika wallet memakai direktori khusus, tambahkan <code>--data-dir</code> sebelum <code>mine-cpu</code>. Hentikan miner sebelum mengirim dari wallet yang sama.</p>
+        <p id="block" hidden></p>
       </section>
     </div>
   </main>
