@@ -40,7 +40,7 @@
           <div><dt>Reward mining menunggu konfirmasi</dt><dd id="immature">0 MSV</dd></div>
           <div><dt>Tinggi blok</dt><dd id="height">0</dd></div>
         </dl>
-        <p>Saldo reward bisa dikirim. Reward yang menunggu konfirmasi masuk ke saldo ini setelah kamu menekan Tambang dan blok baru berhasil disimpan.</p>
+        <p>Saldo reward bisa dikirim. Reward yang menunggu konfirmasi masuk ke saldo ini setelah miner menambah blok dan reward memenuhi syarat kematangan.</p>
         <p class="label">Alamat publik</p>
         <code id="address"></code>
         <button id="copy" type="button">Salin alamat</button>
@@ -53,10 +53,9 @@
       </section>
       <section data-local-writer>
         <h2>Mining CPU</h2>
-        <form id="mine">
-          <label>Jumlah blok <input name="blocks" type="number" min="1" max="10" value="1" required></label>
-          <button>Tambang</button>
-        </form>
+        <p>Jalankan miner dari Terminal. CPU mencari blok otomatis sampai kamu menekan Ctrl+C. Saldo di halaman ini diperbarui otomatis.</p>
+        <p><code id="miner-command"></code></p>
+        <p>Jika wallet memakai direktori khusus, tambahkan <code>--data-dir</code> sebelum <code>mine-cpu</code>. Hentikan miner sebelum mengirim dari wallet yang sama.</p>
         <p id="block" hidden></p>
       </section>
       <section data-local-writer>

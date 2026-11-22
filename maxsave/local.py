@@ -1,5 +1,6 @@
 """MAXSAVE local mining and encrypted test wallet commands."""
 import argparse
+from contextlib import closing, contextmanager
 from getpass import getpass
 from hashlib import sha256
 import json
@@ -7,13 +8,14 @@ import os
 from pathlib import Path
 import sqlite3
 from tempfile import NamedTemporaryFile
+from time import sleep
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from .block_store import BlockStore
 from .checkpoint import load_checkpoint, save_checkpoint
-from .miner import mine_on_tip
+from .miner import DEFAULT_ATTEMPTS, NONCE_SPACE, mine_on_tip
 from .network import NETWORKS, default_data_dir
 from .peer import local_host
 from .signing import decode_hex
@@ -106,7 +108,20 @@ def _default_address(wallet_path):
     raise ValueError("jalankan wallet-open sekali untuk memperbarui alamat otomatis")
 
 
-def mine_saved(peer, store, address, *, transfer=None, reward_cutoff=None):
+@contextmanager
+def wallet_writer(directory):
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with closing(sqlite3.connect(directory / "wallet-writer.sqlite3", timeout=0)) as lock:
+        try:
+            lock.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as exc:
+            if "locked" in str(exc).lower():
+                raise ValueError("Direktori wallet sedang dipakai. Hentikan miner dengan Ctrl+C sebelum menulis.") from exc
+            raise
+        yield
+
+
+def mine_saved(peer, store, address, *, transfer=None, reward_cutoff=None, attempts=DEFAULT_ATTEMPTS):
     pending = store.pending()
     if transfer is not None and pending is not None:
         raise ValueError("Ada antrean dari versi lama. Tambang satu blok atau batalkan antrean.")
@@ -116,7 +131,8 @@ def mine_saved(peer, store, address, *, transfer=None, reward_cutoff=None):
         store.append(block, pending=pending, reward_cutoff=reward_cutoff)
 
     block = mine_on_tip(peer, address, tier=1,
-                        transactions=[transaction] if transaction else (), persist=persist)
+                        transactions=[transaction] if transaction else (), persist=persist,
+                        attempts=attempts)
     if block is None:
         raise ValueError("local nonce window exhausted; previous blocks remain saved")
     result = {"height": peer.tip.height, "block": block.header.block_id.hex(),
@@ -164,6 +180,7 @@ def main(argv=None):
     mine = commands.add_parser("mine")
     mine.add_argument("address", nargs="?")
     mine.add_argument("--blocks", type=int, default=1)
+    commands.add_parser("mine-cpu", help="mine continuously until Ctrl+C")
     balance = commands.add_parser("balance")
     balance.add_argument("address", nargs="?")
     send = commands.add_parser("send")
@@ -189,7 +206,8 @@ def main(argv=None):
         store_path = args.data_dir / "blocks.sqlite3"
         if args.command == "transfer-cancel":
             if store_path.is_file():
-                BlockStore(store_path, genesis=genesis).clear_pending()
+                with wallet_writer(args.data_dir):
+                    BlockStore(store_path, genesis=genesis).clear_pending()
             return
         if args.command == "chain-proof":
             if not store_path.is_file():
@@ -224,7 +242,8 @@ def main(argv=None):
         if args.command == "chain-import":
             imported = load_checkpoint(args.file, genesis=genesis)
             args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-            peer, added = BlockStore(store_path, genesis=genesis).import_branch(imported.active_blocks())
+            with wallet_writer(args.data_dir):
+                peer, added = BlockStore(store_path, genesis=genesis).import_branch(imported.active_blocks())
             print(json.dumps({"height": peer.tip.height, "blocks_added": added,
                               "imported_tip_active": imported.tip == peer.tip,
                               "network": network}))
@@ -254,25 +273,41 @@ def main(argv=None):
                 _save_address(wallet_path, wallet.address)
                 print(wallet.address)
                 return
-        address = wallet.address if args.command == "send" else (args.address or _default_address(wallet_path))
+        address = wallet.address if args.command == "send" else (getattr(args, "address", None) or _default_address(wallet_path))
         decode_hex(address, 32)
-        if args.command == "mine":
-            if not 1 <= args.blocks <= 1000:
-                raise ValueError("--blocks must be between 1 and 1000")
-            args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        elif not store_path.is_file():
-            raise ValueError("no local chain; mine a block first")
-        store = BlockStore(store_path, genesis=genesis)
-        peer = store.restore()
+        if args.command == "balance":
+            if not store_path.is_file():
+                raise ValueError("no local chain; mine a block first")
+            store = BlockStore(store_path, genesis=genesis)
+            peer = store.restore()
+            print(json.dumps(account_summary(address, peer.tip, reward_cutoff=store.reward_cutoff(),
+                                             network=network)))
+            return
 
-        if args.command == "send":
-            print(json.dumps({**send_saved(peer, store, wallet, args.recipient, args.atoms),
-                              "network": network}))
-        elif args.command == "mine":
-            for _ in range(args.blocks):
-                print(json.dumps({**mine_saved(peer, store, address), "network": network}))
-        print(json.dumps(account_summary(address, peer.tip, reward_cutoff=store.reward_cutoff(),
-                                         network=network)))
+        with wallet_writer(args.data_dir):
+            store = BlockStore(store_path, genesis=genesis)
+            peer = store.restore()
+            if args.command == "mine-cpu":
+                print(f"Miner CPU · {network} · {address} · Ctrl+C untuk berhenti", flush=True)
+                while True:
+                    result = mine_saved(peer, store, address, attempts=NONCE_SPACE)
+                    print(json.dumps({**result, "network": network,
+                                      "balance": account_summary(address, peer.tip, network=network)}),
+                          flush=True)
+                    # Pace the easy test chain so a demo does not rapidly fill its store.
+                    sleep(1)
+            if args.command == "send":
+                print(json.dumps({**send_saved(peer, store, wallet, args.recipient, args.atoms),
+                                  "network": network}))
+            elif args.command == "mine":
+                if not 1 <= args.blocks <= 1000:
+                    raise ValueError("--blocks must be between 1 and 1000")
+                for _ in range(args.blocks):
+                    print(json.dumps({**mine_saved(peer, store, address), "network": network}))
+            print(json.dumps(account_summary(address, peer.tip, reward_cutoff=store.reward_cutoff(),
+                                             network=network)))
+    except KeyboardInterrupt:
+        print("\nMAXSAVE dihentikan.", flush=True)
     except (OSError, ValueError, TypeError, sqlite3.Error) as exc:
         parser.exit(1, f"MAXSAVE lokal: {exc}\n")
 

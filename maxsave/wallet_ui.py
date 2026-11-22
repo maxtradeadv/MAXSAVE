@@ -10,7 +10,7 @@ import sqlite3
 from .block_store import BlockStore
 from .lan_sync import relay_lan
 from .local import (
-    _default_address, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet, pending_summary, send_saved,
+    _default_address, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet, pending_summary, send_saved, wallet_writer,
 )
 from .network import NETWORKS, default_data_dir
 from .peer import LocalPeer, local_host
@@ -40,6 +40,12 @@ class WalletSession:
         self.store_path = directory / "blocks.sqlite3"
 
     def call(self, action, data):
+        if action in ("mine", "send", "cancel") and not self.receive_only:
+            with wallet_writer(self.directory):
+                return self._call(action, data)
+        return self._call(action, data)
+
+    def _call(self, action, data):
         if self.receive_only and action in ("mine", "send"):
             raise ValueError("Mode penerima LAN hanya menerima blok.")
 
@@ -232,7 +238,7 @@ def main():
                                                       receive_only=bool(args.lan_receive), network=args.network))
             store_path = server.session.store_path
             if args.lan_receive:
-                args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+                stack.enter_context(wallet_writer(args.data_dir))
                 store = BlockStore(store_path, genesis=genesis)
                 peer = store.restore()
                 stack.enter_context(peer.listen(args.lan_port, host=host, persist=store.append,

@@ -19,6 +19,7 @@ function msvToAtoms(value) {
 }
 
 let receiveOnly = false;
+let walletOpen = false;
 let relaying = false;
 
 function showRelay(sync) {
@@ -74,6 +75,10 @@ function show(data) {
   document.querySelector("#network-label").textContent =
     data.network === "isolated-testnet" ? "TESTNET TERPISAH · MSV UJI" : "TESTNET LOKAL";
   receiveOnly = data.receive_only === true;
+  walletOpen = Boolean(data.address);
+  const network = data.network === "isolated-testnet" ? " --network testnet" : "";
+  const python = navigator.platform.startsWith("Win") ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
+  document.querySelector("#miner-command").textContent = python + " -m maxsave.local" + network + " mine-cpu";
   document.querySelector("#receiver-mode").hidden = !receiveOnly;
   for (const section of document.querySelectorAll("[data-local-writer]")) {
     section.hidden = receiveOnly;
@@ -97,7 +102,7 @@ function show(data) {
   document.querySelector("#send").hidden = Boolean(pending);
   if (pending) {
     document.querySelector("#pending-text").textContent =
-      "Transfer " + formatMsv(pending.atoms) + " menunggu blok. Tekan Tambang untuk mencatatnya.";
+      "Transfer " + formatMsv(pending.atoms) + " menunggu blok. Jalankan miner untuk mencatatnya.";
   }
   const receipt = document.querySelector("#receipt");
   if (pending) receipt.hidden = true;
@@ -154,7 +159,6 @@ for (const form of forms) {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(form));
-    if (data.blocks !== undefined) data.blocks = Number(data.blocks);
     if (form.id === "send") {
       try {
         data.atoms = msvToAtoms(data.msv);
@@ -174,13 +178,14 @@ document.querySelector("#copy").addEventListener("click", () => {
 });
 call("status", {});
 setInterval(async () => {
-  if ((!receiveOnly && !relaying) || busy || refreshing) return;
+  if ((!receiveOnly && !relaying && !walletOpen) || busy || refreshing) return;
   refreshing = true;
   const version = revision;
   try {
-    const data = await request(receiveOnly ? "status" : "sync", {});
+    const refreshWallet = receiveOnly || walletOpen;
+    const data = await request(refreshWallet ? "status" : "sync", {});
     if (version === revision && !busy) {
-      if (receiveOnly) show(data);
+      if (refreshWallet) show(data);
       else showRelay(data.sync);
     }
   } catch {

@@ -1,10 +1,10 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Jalankan dari checkout branch `fix/inspect-transfer-block` atau branch
+Jalankan dari checkout branch `feat/continuous-cpu-miner` atau branch
 yang sudah memuatnya. Gunakan Git dan Python 3.8 atau lebih baru.
 
 ```bash
-git clone --branch fix/inspect-transfer-block https://github.com/maxtradeadv/MAXSAVE.git
+git clone --branch feat/continuous-cpu-miner https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -23,16 +23,16 @@ menggunakan alamat publik yang sama secara otomatis. Wallet yang dibuat
 dengan versi lama perlu dibuka sekali dengan `wallet-open`.
 
 ```bash
-.venv/bin/python -m maxsave.local mine
-.venv/bin/python -m maxsave.local mine --blocks 3
-.venv/bin/python -m maxsave.local balance
+.venv/bin/python -m maxsave.local mine-cpu
 ```
 
-Perintah pertama menambang satu blok. Blok kedua menjadi sumber reward
-untuk blok pertama. Setelah tiga blok tambahan, saldo yang bisa
-dibelanjakan pada blok berikutnya akan tercantum sebagai
-`spendable_next_block_atoms`. Miner memakai SHA-256d dan tier Dust
-sebagai fixture testnet lokal. Semua reward hanya untuk pengujian.
+Miner mencari blok terus menerus dan menampilkan hash, tinggi, dan saldo
+sesudah setiap blok disimpan. Tekan Ctrl+C untuk berhenti. Wallet yang
+terbuka pada profil dan direktori yang sama menampilkan perubahan saldo
+secara otomatis. Hentikan miner sebelum mengirim dari wallet tersebut.
+Untuk profil terpisah, tempatkan `--network testnet` sebelum `mine-cpu`.
+Miner memakai SHA-256d dan tier Dust sebagai fixture testnet lokal.
+Semua reward hanya untuk pengujian.
 
 `wallet-open` membuka wallet dan mencetak ulang alamat publiknya.
 `send ALAMAT_PENERIMA JUMLAH_ATOM` meminta kata sandi dan langsung
@@ -40,7 +40,7 @@ mencatat transfer dalam blok baru. Di aplikasi, klik **Tandatangani dan
 kirim**. Saldo reward pengirim berkurang sebesar nominal transfer.
 Wallet lokal menahan reward yang belum siap beserta reward baru dari
 blok transfer di bagian **Reward mining menunggu konfirmasi**. Saat
-pengguna menjalankan `mine` atau klik **Tambang**, wallet melepas penundaan
+pengguna menjalankan miner, wallet melepas penundaan
 dan menghitung saldo dengan aturan kematangan rantai biasa. Ini kebijakan
 wallet lokal dan tidak mengubah validasi blok. Cek hasil transfer dengan
 `balance ALAMAT_PENERIMA` pada rantai yang sama. Jika ada antrean dari

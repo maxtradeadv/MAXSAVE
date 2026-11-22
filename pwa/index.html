@@ -56,7 +56,7 @@
       <p>Panduan ini memakai prototipe lokal. Reward dan transfer hanya menggunakan MSV uji.</p>
       <p>Siapkan Git dan Python 3.8 atau lebih baru. Gunakan Terminal di macOS/Linux atau PowerShell di Windows. Jalankan perintah berurutan. Jika clone dan pembuatan .venv sudah berhasil, lanjutkan dari pembaruan pip.</p>
       <div class="switch" role="group" aria-label="Sistem operasi"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div>
-      <div class="code"><pre><code id="install-command">git clone --branch release/public-preview https://github.com/maxtradeadv/MAXSAVE.git
+      <div class="code"><pre><code id="install-command">git clone --branch feat/continuous-cpu-miner https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -80,12 +80,10 @@ python3 -m venv .venv
       <p>Gunakan menu <strong>Ganti kata sandi</strong> di aplikasi lokal. Alamat dan saldo tetap sama. Buat cadangan baru setelah mengganti kata sandi. Cadangan lama tetap memakai kata sandi yang berlaku saat cadangan dibuat. Jika kata sandi hilang, prototipe ini tidak bisa meresetnya.</p>
     </section>
     <section id="mining">
-      <h2>Tambang blok pertama</h2>
-      <div class="code"><pre><code id="mine-command">.venv/bin/python -m maxsave.local mine
-.venv/bin/python -m maxsave.local mine --blocks 3
-.venv/bin/python -m maxsave.local balance</code></pre><button type="button" data-copy="mine-command">Salin</button></div>
-      <p>Perintah pertama menambang satu blok. Tiga blok tambahan memberi waktu agar reward pertama bisa dibelanjakan. <code>spendable_next_block_atoms</code> adalah saldo yang dapat dipakai pada blok berikutnya.</p>
-      <p>Gunakan direktori data ini dari satu proses pada satu waktu. Semua blok dan reward dalam panduan ini hanya untuk uji lokal.</p>
+      <h2>Jalankan miner CPU otomatis</h2>
+      <div class="code"><pre><code id="mine-command">.venv/bin/python -m maxsave.local mine-cpu</code></pre><button type="button" data-copy="mine-command">Salin</button></div>
+      <p>Jalankan perintah dari folder MAXSAVE. Miner membaca alamat wallet, mencari nonce dengan CPU, dan mencetak setiap blok yang tersimpan. Reward masuk ke wallet ketika memenuhi aturan kematangan. Halaman wallet bisa tetap dibuka untuk melihat saldo.</p>
+      <p>Tekan Ctrl+C saat ingin berhenti atau sebelum mengirim dari wallet yang sama. Semua reward dalam panduan ini adalah MSV uji.</p>
     </section>
     <section id="transfer">
       <h2>Transfer antar wallet</h2>

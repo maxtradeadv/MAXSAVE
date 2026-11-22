@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from maxsave.block_store import BlockStore
-from maxsave.local import change_wallet_password, create_wallet, main, open_wallet
+from maxsave.local import change_wallet_password, create_wallet, main, open_wallet, wallet_writer
 from maxsave.wallet import Wallet
 
 
@@ -20,6 +20,27 @@ def run(data_dir, *args):
 
 
 class LocalCommandsTests(unittest.TestCase):
+    def test_continuous_miner_records_rewards_and_releases_writer_on_interrupt(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory)
+            with patch("maxsave.local.getpass", return_value=Wallet.generate().address):
+                address, = run(path, "wallet-create")
+
+            def check_writer_blocked():
+                with self.assertRaisesRegex(ValueError, "Hentikan miner"):
+                    with wallet_writer(path):
+                        self.fail("a second writer acquired the directory")
+
+            with patch("maxsave.local.sleep", side_effect=[None, None, None, KeyboardInterrupt]):
+                lines = run(path, "mine-cpu")
+            blocks = [json.loads(line) for line in lines if line.startswith("{")]
+            self.assertEqual([block["height"] for block in blocks], [1, 2, 3, 4])
+            self.assertEqual(blocks[-1]["balance"]["address"], address)
+            self.assertGreater(blocks[-1]["balance"]["spendable_next_block_atoms"], 0)
+            self.assertEqual(BlockStore(path / "blocks.sqlite3").restore().tip.height, 4)
+            with wallet_writer(path):
+                check_writer_blocked()
+
     def test_wallet_persistence_never_overwrites_existing_file(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "wallet.pem"
