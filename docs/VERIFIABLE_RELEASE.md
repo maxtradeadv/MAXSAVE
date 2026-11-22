@@ -80,3 +80,23 @@ A permanent release key and key succession procedure remain open.
    Recreate the source archive from the same commit and compare checksums.
    Mirrors may distribute it from any host. Public-network continuity
    still depends on independent operators running compatible nodes.
+
+## Rehearsal results
+
+On 22 November 2026, Linux x86-64 with Python 3.12 produced these results:
+
+- The fixture reproduced both block IDs, 32 units of cumulative work,
+  and 19,205,296 atoms issued to the first miner.
+- Source commit `aec36fc` produced byte-identical archives from the
+  working repo and a local Git bundle clone. A disposable RSA signature
+  verified the original manifest. Changing the manifest invalidated the
+  signature, and changing the archive invalidated the checksum.
+- Commits `f8dcd36` and `aec36fc` relayed six blocks containing three
+  signed payments in each direction. Each receiving node replayed the
+  correct tip and recipient balance and rejected blocks from the other
+  genesis profile. Both versions share the same consensus rules.
+- The bundled clone ran all 119 tests and demos after installing
+  dependencies with `--no-index` from a local Linux wheelhouse. The clone
+  had no Git remote during the test. Catalina-specific wheels, recovery
+  with independent operators, and a future consensus activation were
+  outside this rehearsal.
