@@ -6,11 +6,50 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
 
+from maxsave.block_store import BlockStore
+from maxsave.miner import mine_on_tip
+from maxsave.transfer_proof import inspect_block
 from maxsave.wallet import Wallet
-from maxsave.wallet_ui import make_server
+from maxsave.wallet_ui import WalletSession, make_server
 
 
 class WalletUiTests(unittest.TestCase):
+    def test_full_fragmented_balance_is_sendable_but_one_atom_more_is_not(self):
+        with TemporaryDirectory() as directory:
+            wallet = WalletSession(Path(directory), network="testnet")
+            password = Wallet.generate().address
+            recipient = Wallet.generate().address
+            address = wallet.call("create", {"password": password, "confirmation": password})["address"]
+            store = BlockStore(wallet.store_path, genesis=wallet.genesis)
+            peer = store.restore()
+            blocks = [mine_on_tip(peer, address, tier=1) for _ in range(350)]
+            store.append_batch(blocks)
+
+            before = wallet.call("status", {})
+            available = int(before["spendable_next_block_atoms"])
+            self.assertGreater(available, 0)
+            self.assertGreater(int(before["immature_atoms"]), 0)
+            self.assertGreater(len(peer.tip.state.coins), 256)
+            fields = {"password": password, "recipient": recipient}
+            with self.assertRaisesRegex(ValueError, "tidak cukup"):
+                wallet.call("send", {**fields, "atoms": str(available + 1)})
+            self.assertEqual(wallet.call("status", {}), before)
+            self.assertEqual(store.restore().tip, peer.tip)
+
+            result = wallet.call("send", {**fields, "atoms": str(available)})
+            self.assertEqual(result["confirmed_transfer"]["atoms"], str(available))
+            self.assertEqual(result["spendable_next_block_atoms"], "0")
+            self.assertEqual(result["recipient_balance"]["spendable_next_block_atoms"], str(available))
+            self.assertGreater(int(result["immature_atoms"]), 0)
+            restored = store.restore()
+            receipt = inspect_block(restored, result["last_block"])
+            self.assertEqual([(row["recipient"], row["atoms"]) for row in receipt["outputs"]],
+                             [(recipient, available)])
+
+            with self.assertRaisesRegex(ValueError, "tidak cukup"):
+                wallet.call("send", {**fields, "atoms": "1"})
+            self.assertEqual(store.restore().tip, restored.tip)
+
     def test_http_wallet_flow_and_cross_origin_rejection(self):
         with TemporaryDirectory() as directory, make_server(Path(directory), 0) as server:
             thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
