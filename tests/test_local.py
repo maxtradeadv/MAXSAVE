@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from maxsave.block_store import BlockStore
+from maxsave.core import sha256d
 from maxsave.local import _mining_line, change_wallet_password, create_wallet, main, open_wallet, wallet_writer
 from maxsave.wallet import Wallet
 
@@ -31,10 +32,14 @@ class LocalCommandsTests(unittest.TestCase):
                     with wallet_writer(path):
                         self.fail("a second writer acquired the directory")
 
-            with patch("maxsave.local.sleep", side_effect=[None, None, None, KeyboardInterrupt]):
+            with patch("maxsave.local.sleep", side_effect=[None, None, None, KeyboardInterrupt]), \
+                    patch("maxsave.miner.sha256d", wraps=sha256d) as digest:
                 lines = run(path, "mine-cpu")
             blocks = [json.loads(line) for line in lines if line.startswith("{")]
             self.assertEqual([block["height"] for block in blocks], [1, 2, 3, 4])
+            self.assertEqual(sum(block["hash_attempts"] for block in blocks), digest.call_count - len(blocks))
+            self.assertEqual(sum(block["failed_hashes"] for block in blocks),
+                             digest.call_count - 2 * len(blocks))
             self.assertEqual(blocks[-1]["balance"]["address"], address)
             self.assertGreater(blocks[-1]["balance"]["spendable_next_block_atoms"], 0)
             self.assertEqual(BlockStore(path / "blocks.sqlite3").restore().tip.height, 4)
@@ -57,15 +62,16 @@ class LocalCommandsTests(unittest.TestCase):
             address = Wallet.generate().address
             with patch("maxsave.local.sleep", side_effect=KeyboardInterrupt):
                 lines = run(path, "mine-cpu", "--format", "table", address)
-            self.assertIn("Hash blok", lines[1])
-            self.assertRegex(lines[2], r"^DITEMUKAN +\| +1 \| [a-f0-9]{12}")
+            self.assertIn("Hash gagal", lines[1])
+            self.assertRegex(lines[2], r"^DITEMUKAN +\| +1 \| [a-f0-9]{12} \| +[0-9]+")
             self.assertNotIn("\033", lines[2])
 
-        result = {"height": 10, "block": "1" * 64,
+        result = {"height": 10, "block": "1" * 64, "nonce": 27,
                   "settled_reward": {"tier": "Unique Nugget", "atoms": 700_000_000}}
         line = _mining_line(result, {"spendable_next_block_atoms": 123}, color=True)
         self.assertIn("\033[32mDITEMUKAN\033[0m", line)
         self.assertIn("\033[1;33mUnique Nugget\033[0m", line)
+        self.assertIn("111111111111 |         27 |", line)
         self.assertIn("7.00000000 | 0.00000123 MSV", line)
 
     def test_large_transfer_combines_rewards_in_one_wallet_action(self):

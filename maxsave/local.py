@@ -217,7 +217,7 @@ def _mining_line(result, balance, *, color=False):
         found = "\033[32mDITEMUKAN\033[0m"
         if tier == "Unique Nugget":
             tier_label = f"\033[1;33m{tier_label}\033[0m"
-    return (f"{found} | {result['height']:>7} | {result['block'][:12]} | "
+    return (f"{found} | {result['height']:>7} | {result['block'][:12]} | {result['nonce']:>10} | "
             f"{tier_label} {amount:>10} | {_format_msv(balance['spendable_next_block_atoms'])} MSV")
 
 
@@ -229,12 +229,14 @@ def _mine_continuously(peer, store, address, network, output_format):
 
     print(f"Miner CPU · {network} · {address} · Ctrl+C untuk berhenti", flush=True)
     if table:
-        print("Status    |   Tinggi | Hash blok    | Tier          Reward (MSV) | Saldo tersedia", flush=True)
+        print("Status    |   Tinggi | Hash blok    | Hash gagal | Tier          Reward (MSV) | Saldo tersedia", flush=True)
     while True:
         result = mine_saved(peer, store, address, attempts=NONCE_SPACE)
         balance = account_summary(address, peer.tip, network=network)
+        # Current continuous searches start at zero and stop at the first valid nonce.
         line = _mining_line(result, balance, color=color) if table else json.dumps(
-            {**result, "network": network, "balance": balance}
+            {**result, "network": network, "balance": balance,
+             "failed_hashes": result["nonce"], "hash_attempts": result["nonce"] + 1}
         )
         print(line, flush=True)
         # Pace the easy test chain so a demo does not rapidly fill its store.

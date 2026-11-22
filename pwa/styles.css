@@ -59,3 +59,8 @@ h1 {
 .language select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); padding: .35rem; }
 .code pre { text-align: left; }
 html[dir="rtl"] h1 { letter-spacing: 0; }
+.intro h2 { margin: 1rem 0 .45rem; font-size: 1.15rem; letter-spacing: 0; }
+.intro-points { margin: 0 0 1rem; padding-inline-start: 1.2rem; color: var(--muted); }
+.intro-points li + li { margin-top: .25rem; }
+.intro-points li::marker { color: var(--accent); }
+.principles { margin-block-end: 2rem; }

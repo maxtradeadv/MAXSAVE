@@ -9,9 +9,9 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css">
-  <script src="./languages-v24.js" defer></script>
-  <script src="./guide-v24.js" defer></script>
+  <link rel="stylesheet" href="./styles.css?v=25">
+  <script src="./languages-v25.js" defer></script>
+  <script src="./guide-v25.js" defer></script>
 </head>
 <body>
   <header>
@@ -38,20 +38,21 @@
       <div>
         <p class="label">MAXSAVE · MSV</p>
         <h1 id="hero-title" data-message="title">Koin untuk<br>semua<span>.</span></h1>
-        <p data-message="intro">MAXSAVE berangkat dari gagasan bahwa koin adalah anugerah. Setiap orang seharusnya punya kesempatan untuk mendapatkannya, termasuk mereka yang hanya punya komputer biasa.</p>
+        <h2 id="filosofi" data-message="philosophyTitle">Filosofi MAXSAVE</h2>
+        <ul class="intro-points">
+          <li data-message="intro">Koin adalah anugerah. Semua orang berhak punya kesempatan mendapatkannya.</li>
+          <li data-message="access">Komputer biasa pun bisa ikut. Riset mining MAXSAVE mengutamakan CPU.</li>
+          <li data-message="fairStart">Tanpa premine atau hak istimewa pendiri.</li>
+        </ul>
         <a class="jump" data-message="start" href="#install">Coba mining dan wallet</a>
         <p class="trial-note" data-message="preview">Pratinjau publik · MSV uji tanpa nilai uang</p>
       </div>
       <img class="coin" src="./coin.png" width="512" height="512" alt="Logo MAXSAVE berbentuk koin emas dengan huruf M">
     </section>
-    <section id="filosofi">
-      <h2 data-message="philosophyTitle">Filosofi MAXSAVE</h2>
-      <p data-message="access">Siapa pun seharusnya bisa ikut. Kesempatan memiliki MSV seharusnya terbuka bagi mereka yang punya perangkat sederhana maupun canggih. Kami meneliti penambangan yang mengutamakan CPU dan merancang distribusi tanpa premine atau hak istimewa pendiri.</p>
-      <div class="principles">
-        <div><h3 data-message="feesTitle">Free gas for all</h3><p data-message="fees">Transfer MSV di prototipe bebas biaya transaksi jaringan. Menjaga transfer bebas gas untuk semua adalah prinsip MAXSAVE.</p></div>
-        <div><h3 data-message="yearsTitle">Sekitar 99 tahun</h3><p data-message="years">Distribusi dirancang berlangsung sekitar 99 tahun dengan target maksimum 99 juta MSV. Jadwal dan aturan produksi masih dikembangkan.</p></div>
-      </div>
-    </section>
+    <div class="principles">
+      <div><h3 data-message="feesTitle">Free gas for all</h3><p data-message="fees">Transfer MSV di prototipe bebas biaya transaksi jaringan. Menjaga transfer bebas gas untuk semua adalah prinsip MAXSAVE.</p></div>
+      <div><h3 data-message="yearsTitle">Sekitar 99 tahun</h3><p data-message="years">Distribusi dirancang berlangsung sekitar 99 tahun dengan target maksimum 99 juta MSV. Jadwal dan aturan produksi masih dikembangkan.</p></div>
+    </div>
     <section id="ikrar">
       <div class="pledge">
         <span class="pledge-number" aria-hidden="true">2,5%</span>
@@ -72,7 +73,7 @@
       <p data-message="testOnly">Panduan ini memakai prototipe lokal. Reward dan transfer hanya menggunakan MSV uji.</p>
       <p data-message="requirements">Siapkan Git dan Python 3.8 atau lebih baru. Gunakan Terminal di macOS/Linux atau PowerShell di Windows. Jalankan perintah berurutan. Jika clone dan pembuatan .venv sudah berhasil, lanjutkan dari pembaruan pip.</p>
       <div class="switch" role="group" aria-label="Sistem operasi"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div>
-      <div class="code"><pre dir="ltr" translate="no"><code id="install-command">git clone --branch feat/wallet-global-languages https://github.com/maxtradeadv/MAXSAVE.git
+      <div class="code"><pre dir="ltr" translate="no"><code id="install-command">git clone --branch feat/miner-work-and-pwa-intro https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -109,7 +110,7 @@ python3 -m venv .venv
     <section id="network">
       <h2 data-message="sync">Status sinkronisasi</h2>
       <p data-message="syncDetail">Sinkronisasi otomatis lewat internet umum masih dalam pengembangan. Tujuannya agar wallet menemukan node, mengejar blok yang tertinggal, dan memperbarui saldo ketika koneksi kembali. Panduan ini bisa dipakai untuk mencoba mining dan transfer pada rantai uji lokal.</p>
-      <p><a href="https://github.com/maxtradeadv/MAXSAVE/blob/feat/wallet-global-languages/docs/FIRST_MINING.md#trial-transfer-otomatis-lewat-wi-fi-privat" data-message="technical">Dokumentasi teknis uji antarperangkat</a></p>
+      <p><a href="https://github.com/maxtradeadv/MAXSAVE/blob/feat/miner-work-and-pwa-intro/docs/FIRST_MINING.md#trial-transfer-otomatis-lewat-wi-fi-privat" data-message="technical">Dokumentasi teknis uji antarperangkat</a></p>
     </section>
     <p id="status" class="status" role="status"></p>
   </main>
