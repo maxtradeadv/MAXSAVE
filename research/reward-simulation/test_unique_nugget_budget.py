@@ -4,7 +4,7 @@ import unittest
 from capped_issuance import ATOMS_PER_MSV, MAX_SUPPLY, TARGET_BLOCKS
 from four_year_emission import schedule
 from unique_nugget_budget import (
-    NUGGET_ATOMS, OLD_PROBABILITY, TIERS, allocate, historical_mean_atoms,
+    NUGGET_ATOMS, OLD_PROBABILITY, TIERS, allocate, calibrated_tiers, historical_mean_atoms,
 )
 
 
@@ -42,3 +42,17 @@ class NuggetBudgetTests(unittest.TestCase):
         budget = allocate(schedule(1, 2)[0])
         self.assertGreater(budget.awards, budget.blocks)
         self.assertEqual(budget.max_award_rate, 1)
+
+    def test_higher_common_tiers_match_uniform_horizon_to_atom_precision(self):
+        tiers = calibrated_tiers()
+        atoms = [reward for _, reward in tiers]
+        self.assertEqual(atoms, [0, 574_449_559, 690_000_000, 699_000_000, NUGGET_ATOMS])
+        self.assertEqual(sorted(set(atoms)), atoms)
+        mean = historical_mean_atoms(tiers)
+        self.assertGreaterEqual(MAX_SUPPLY - mean * TARGET_BLOCKS, 0)
+        self.assertLess(MAX_SUPPLY - mean * TARGET_BLOCKS, Fraction(3, 10) * TARGET_BLOCKS)
+
+    def test_fixed_era_curves_exceed_seven_msv_per_block_in_first_era(self):
+        for reduction in ((3, 4), (1, 2)):
+            first = schedule(*reduction)[0]
+            self.assertGreater(first.budget_atoms, first.blocks * NUGGET_ATOMS)

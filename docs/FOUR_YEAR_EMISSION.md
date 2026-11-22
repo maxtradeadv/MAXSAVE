@@ -184,3 +184,30 @@ cd research/reward-simulation
 python3 -B unique_nugget_budget.py
 python3 -B -m unittest test_unique_nugget_budget -v
 ```
+
+### Raising the other tiers with the nugget fixed at 7 MSV
+
+For a uniform-horizon comparison, preserve the historical probabilities
+of 40%, 30%, 20%, 7%, and 3%. Fix the Small and Large rewards at 6.90
+and 6.99 MSV, respectively, then solve for Dust using the lifetime
+target mean. Floor Dust once to an integer number of atoms.
+
+| Tier | Probability | MSV |
+| --- | ---: | ---: |
+| Empty | 40% | 0 |
+| Dust | 30% | 5.74449559 |
+| Small | 20% | 6.90 |
+| Large | 7% | 6.99 |
+| Unique Nugget | 3% | 7 |
+
+The expected reward is 3.802648677 MSV per block, or
+98,999,999.941626345 MSV over 26,034,485 blocks before enforcing the
+hard cap. Lottery variance still affects actual issuance. The gap
+between Large and the Unique Nugget is only 0.01 MSV.
+
+The existing four-year geometric curves cannot use this table while
+keeping the current block interval and at most one reward per block.
+Their first-era means are 23.5480885535 MSV (25% reduction) and
+47.0577891146 MSV (50% reduction), both above 7 MSV even if every block
+paid a nugget. A different era curve, block interval, or payout model
+is required to combine the lifetime target with declining eras.

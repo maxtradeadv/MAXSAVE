@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from fractions import Fraction
 
-from capped_issuance import ATOMS_PER_MSV, TARGET_BLOCKS
+from capped_issuance import ATOMS_PER_MSV, MAX_SUPPLY, TARGET_BLOCKS
 from four_year_emission import schedule
 
 
@@ -14,8 +14,23 @@ OLD_WEIGHTS = (40, 30, 20, 7, 3)
 OLD_PROBABILITY = Fraction(OLD_WEIGHTS[-1], sum(OLD_WEIGHTS))
 
 
-def historical_mean_atoms():
-    return Fraction(sum(atoms * weight for (_, atoms), weight in zip(TIERS, OLD_WEIGHTS)),
+# Comparison candidate with the original probabilities and a uniform horizon.
+CALIBRATED_SMALL = 690_000_000
+CALIBRATED_LARGE = 699_000_000
+
+
+def calibrated_tiers():
+    target = Fraction(MAX_SUPPLY, TARGET_BLOCKS)
+    other_weighted_atoms = sum(atoms * weight for atoms, weight in
+                               zip((CALIBRATED_SMALL, CALIBRATED_LARGE, NUGGET_ATOMS),
+                                   OLD_WEIGHTS[2:]))
+    dust = (target * sum(OLD_WEIGHTS) - other_weighted_atoms) // OLD_WEIGHTS[1]
+    return (("Empty", 0), ("Dust", dust), ("Small", CALIBRATED_SMALL),
+            ("Large", CALIBRATED_LARGE), ("Unique Nugget", NUGGET_ATOMS))
+
+
+def historical_mean_atoms(tiers=TIERS):
+    return Fraction(sum(atoms * weight for (_, atoms), weight in zip(tiers, OLD_WEIGHTS)),
                     sum(OLD_WEIGHTS))
 
 
@@ -45,6 +60,12 @@ def main():
     print(f"Old 3% rate, expected nugget cost alone: {float(old_cost_msv):,.2f} MSV")
     print(f"Old tier weights, expected total: "
           f"{float(historical_mean_atoms() * TARGET_BLOCKS / ATOMS_PER_MSV):,.2f} MSV")
+    print("Calibrated uniform-horizon comparison:")
+    for name, atoms in calibrated_tiers():
+        print(f"  {name}: {atoms / ATOMS_PER_MSV:.8f} MSV")
+    mean = historical_mean_atoms(calibrated_tiers())
+    print(f"  Mean per block: {float(mean / ATOMS_PER_MSV):.9f} MSV")
+    print(f"  Expected total: {float(mean * TARGET_BLOCKS / ATOMS_PER_MSV):,.8f} MSV")
     for label, ratio in (("25% reduction", (3, 4)), ("50% reduction", (1, 2))):
         print(label)
         eras = schedule(*ratio)
