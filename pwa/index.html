@@ -10,7 +10,7 @@
   <link rel="icon" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="stylesheet" href="./styles.css">
-  <script src="./guide.js" defer></script>
+  <script src="./guide-v22.js" defer></script>
 </head>
 <body>
   <header>
@@ -69,7 +69,7 @@ python3 -m venv .venv
     </section>
     <section id="mining">
       <h2>3. Tambang ke alamat wallet</h2>
-      <p>Buka tab Terminal baru dari folder MAXSAVE. Tempel perintah dari wallet atau ganti <code>ALAMAT_WALLET</code> di bawah dengan alamat publik yang disalin.</p>
+      <p>Buka aplikasi wallet lokal dan lihat <strong>Saldo uji → Alamat publik</strong>. Klik <strong>Salin perintah miner</strong> agar alamat dan profil jaringan terisi otomatis. Untuk mengisinya sendiri, klik <strong>Salin alamat</strong> dan ganti <code>ALAMAT_WALLET</code> pada perintah ini. Jalankan di tab Terminal baru dari folder MAXSAVE.</p>
       <div class="code"><pre><code id="mine-command">.venv/bin/python -m maxsave.local mine-cpu ALAMAT_WALLET</code></pre><button type="button" data-copy="mine-command">Salin</button></div>
       <p>Miner mencetak blok yang tersimpan. Saldo wallet diperbarui otomatis dan reward bisa dikirim setelah matang. Jika wallet dibuka dengan <code>--network testnet</code>, gunakan opsi yang sama sebelum <code>mine-cpu</code>. Tekan Ctrl+C untuk berhenti atau sebelum mengirim dari wallet yang sama. Reward berupa MSV uji.</p>
     </section>
