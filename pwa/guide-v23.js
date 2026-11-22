@@ -21,18 +21,6 @@ function render() {
     python + " -m maxsave.local send ALAMAT_PENERIMA 1",
     python + " -m maxsave.local balance ALAMAT_PENERIMA"
   ].join("\n");
-  document.querySelector("#lan-receive").textContent = python + " -m maxsave.wallet_ui --lan-receive IP_MACBOOK";
-  document.querySelector("#lan-send").textContent = python + " -m maxsave.wallet_ui --lan-peer IP_MACBOOK";
-  document.querySelector("#vpn-receive").textContent = python +
-    " -m maxsave.wallet_ui --network testnet --vpn --lan-receive IP_VPN_MACBOOK --allow-peer IP_VPN_IMAC";
-  document.querySelector("#vpn-send").textContent = python +
-    " -m maxsave.wallet_ui --network testnet --vpn --lan-peer IP_VPN_MACBOOK";
-  document.querySelector("#vpn-proof").textContent = python +
-    " -m maxsave.local --network testnet chain-proof HASH_BLOK";
-  const desktop = platform === "windows" ? "$env:USERPROFILE\\Desktop\\maxsave-trial.msv" : "~/Desktop/maxsave-trial.msv";
-  const downloads = platform === "windows" ? "$env:USERPROFILE\\Downloads\\maxsave-trial.msv" : "~/Downloads/maxsave-trial.msv";
-  document.querySelector("#export-command").textContent = python + " -m maxsave.local chain-export " + desktop;
-  document.querySelector("#import-command").textContent = python + " -m maxsave.local chain-import " + downloads;
 }
 
 for (const button of platformButtons) {
