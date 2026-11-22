@@ -28,9 +28,10 @@ def search(parent, payload, target=LOCAL_TARGET, *, start=0, attempts=DEFAULT_AT
     return None
 
 
-def mine_on_tip(peer, miner, tier=0, transactions=(), *, start=0, attempts=DEFAULT_ATTEMPTS, persist=None):
+def mine_on_tip(peer, miner, tier=0, transactions=(), *, start=0, attempts=DEFAULT_ATTEMPTS, persist=None, parent=None):
     """Mine and submit one block against the loopback peer's fixed local target."""
-    parent = peer.tip.block.header.block_id
+    if parent is None:
+        parent = peer.tip.block.header.block_id
     payload = encode_payload(miner, tier, transactions)
     block = search(parent, payload, start=start, attempts=attempts)
     if block is not None:

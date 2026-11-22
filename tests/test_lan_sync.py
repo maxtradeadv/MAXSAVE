@@ -6,6 +6,7 @@ import unittest
 
 from maxsave.block_store import BlockStore
 from maxsave.lan_sync import relay_lan, relay_peer
+from maxsave.local import mine_saved, receive_transaction, wallet_writer
 from maxsave.miner import mine_on_tip
 from maxsave.network import TESTNET_GENESIS
 from maxsave.peer import HOST, LocalPeer
@@ -102,6 +103,79 @@ class LanSyncTests(unittest.TestCase):
             self.assertTrue(second_delivery.wait(5))
             self.assertEqual(first.tip.block, block)
             self.assertEqual(stores[0].restore().tip, stores[1].restore().tip)
+
+    def test_wallets_queue_transfers_while_miners_hold_the_writer_locks(self):
+        genesis = TESTNET_GENESIS
+        with TemporaryDirectory() as directory, ExitStack() as stack:
+            paths = [Path(directory) / name for name in ("first", "second")]
+            wallets = [WalletSession(path, network="testnet") for path in paths]
+            credentials = {"password": "test-password", "confirmation": "test-password"}
+            addresses = [wallet.call("create", credentials)["address"] for wallet in wallets]
+            stores = [BlockStore(path / "blocks.sqlite3", genesis=genesis) for path in paths]
+            peers = [store.restore() for store in stores]
+
+            for address in addresses:
+                for _ in range(4):
+                    block = mine_on_tip(peers[0], address, tier=1, persist=stores[0].append)
+                    peers[1].add(block, persist=stores[1].append)
+
+            for path in paths:
+                stack.enter_context(wallet_writer(path))
+
+            ports = [stack.enter_context(peer.listen(
+                persist=store.append, allowed_source=HOST,
+                receive_transaction=lambda data, peer=peer, store=store:
+                    receive_transaction(peer, store, data),
+            )) for peer, store in zip(peers, stores)]
+
+            for sender, receiver in ((0, 1), (1, 0)):
+                response = wallets[sender].call("send", {
+                    **credentials, "recipient": addresses[receiver], "atoms": "1",
+                })
+                self.assertTrue(response["queued"])
+                self.assertEqual(response["pending_transfer"]["recipient"], addresses[receiver])
+                pending, = stores[sender].queued_transactions()
+                with self.assertRaisesRegex(ValueError, "menunggu blok"):
+                    wallets[sender].call("send", {
+                        **credentials, "recipient": addresses[receiver], "atoms": "2",
+                    })
+
+                relayed = Event()
+
+                def transactions():
+                    if stores[receiver].queued_transactions() == [pending]:
+                        relayed.set()
+                    return stores[sender].queued_transactions()
+
+                with relay_peer(lambda: peers[sender], HOST, ports[receiver],
+                                interval=0.02, transactions=transactions, transactions_only=True):
+                    self.assertTrue(relayed.wait(5))
+                self.assertEqual(stores[receiver].queued_transactions(), [pending])
+                result = mine_saved(peers[receiver], stores[receiver], addresses[receiver])
+                self.assertEqual(result["confirmed_transfer"]["recipient"], addresses[receiver])
+                self.assertEqual(peers[receiver].send_active_branch(ports[sender]), 1)
+                mine_saved(peers[sender], stores[sender], addresses[sender])
+                self.assertFalse(stores[sender].queued_transactions())
+                self.assertEqual(peers[sender].send_active_branch(ports[receiver]), 1)
+
+    def test_wallet_only_peer_can_queue_without_mining(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory)
+            wallet = WalletSession(path, receive_only=True, network="testnet", submit_to_peer=True)
+            credentials = {"password": "test-password", "confirmation": "test-password"}
+            address = wallet.call("create", credentials)["address"]
+            store = BlockStore(path / "blocks.sqlite3", genesis=TESTNET_GENESIS)
+            peer = store.restore()
+            for _ in range(4):
+                mine_on_tip(peer, address, tier=1, persist=store.append)
+
+            with wallet_writer(path):
+                response = wallet.call("send", {
+                    **credentials, "recipient": Wallet.generate().address, "atoms": "1",
+                })
+                self.assertTrue(response["queued"])
+                self.assertEqual(store.restore().tip, peer.tip)
+                self.assertEqual(len(store.queued_transactions(address)), 1)
 
     def test_receive_only_wallet_rejects_chain_writes(self):
         with TemporaryDirectory() as directory:

@@ -110,6 +110,12 @@ def _apply_transaction(coins, transaction, height, genesis_id):
     coins.update(created)
 
 
+def validate_pending(transaction, tip, genesis_id):
+    """Validate a signed transaction against the inputs of the next block."""
+    coins = dict(tip.state.coins) if tip.state else {}
+    _apply_transaction(coins, transaction, tip.height + 1, genesis_id)
+
+
 class LedgerChain(Chain):
     """Validate branch accounting before a block can contribute work."""
 

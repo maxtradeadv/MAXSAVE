@@ -123,7 +123,7 @@ function show(data) {
   const python = navigator.platform.startsWith("Win") ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
   document.querySelector("#receiver-mode").hidden = !receiveOnly;
   for (const section of document.querySelectorAll("[data-local-writer]")) {
-    section.hidden = receiveOnly;
+    section.hidden = receiveOnly && !(data.submit_to_peer && section.id === "transfer-panel");
   }
   document.querySelector("#setup").hidden = data.wallet_exists;
   document.querySelector("#restore").hidden = !data.needs_open;
@@ -144,9 +144,10 @@ function show(data) {
   const pending = data.pending_transfer;
   document.querySelector("#pending").hidden = !pending;
   document.querySelector("#send").hidden = Boolean(pending);
+  document.querySelector("#cancel-transfer").hidden = Boolean(pending && pending.relayed);
   if (pending) {
     document.querySelector("#pending-text").textContent =
-      "Transfer " + formatMsv(pending.atoms) + t(" menunggu blok. Jalankan miner untuk mencatatnya.", " is waiting for a block. Run the miner to record it.");
+      "Transfer " + formatMsv(pending.atoms) + t(" menunggu dimasukkan ke blok.", " is waiting to be included in a block.");
   }
   const receipt = document.querySelector("#receipt");
   if (pending) receipt.hidden = true;
@@ -180,7 +181,9 @@ async function call(action, body) {
     if (action !== "password") show(data);
     status.textContent = {
       status: "", create: t("Wallet tersimpan.", "Wallet saved."), open: t("Alamat wallet dipulihkan.", "Wallet address restored."),
-      mine: data.blocks_mined + t(" blok tersimpan.", " blocks saved."), send: t("Transfer tersimpan pada rantai lokal.", "Transfer recorded on the local chain."),
+      mine: data.blocks_mined + t(" blok tersimpan.", " blocks saved."), send: data.queued
+        ? t("Transfer masuk antrean.", "Transfer queued.")
+        : t("Transfer tersimpan pada rantai lokal.", "Transfer recorded on the local chain."),
       cancel: t("Transfer dikeluarkan dari antrean.", "Transfer removed from the queue."),
       password: t("Kata sandi diganti. Buat cadangan wallet baru.", "Password changed. Create a new wallet backup.")
     }[action];

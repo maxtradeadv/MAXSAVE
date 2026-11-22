@@ -18,7 +18,8 @@ def relay_lan(store_path, host, port, *, genesis=GENESIS, interval=3, report=pri
 
 
 @contextmanager
-def relay_peer(load_peer, host, port, *, source=None, interval=3, report=print, vpn=False, update=lambda **status: None):
+def relay_peer(load_peer, host, port, *, source=None, interval=3, report=print, vpn=False, update=lambda **status: None,
+               transactions=None, transactions_only=False):
     """Periodically offer the active branch to a configured peer."""
     stopped = Event()
 
@@ -28,16 +29,24 @@ def relay_peer(load_peer, host, port, *, source=None, interval=3, report=print, 
             try:
                 peer = load_peer()
                 if peer is not None:
-                    sent = peer.send_active_branch(port, host=host, stopped=stopped.is_set,
-                                                   vpn=vpn, source=source)
+                    sent = 0
+                    height = peer.tip.height
+                    if not transactions_only:
+                        sent = peer.send_active_branch(port, host=host, stopped=stopped.is_set,
+                                                       vpn=vpn, source=source)
                     if stopped.is_set():
                         return
-                    if peer.tip.height:
-                        update(state="delivered", height=peer.tip.height)
+                    if height and not transactions_only:
+                        update(state="delivered", height=height)
                     if sent:
                         report(f"LAN: {sent} blok diterima peer.")
                     if last_error:
                         report("LAN: koneksi kembali.")
+                    if transactions is not None:
+                        for data in transactions():
+                            if stopped.is_set():
+                                return
+                            peer.send_transaction(data, port, host=host, source=source)
                     last_error = None
             except (OSError, ValueError, sqlite3.Error) as exc:
                 message = str(exc)

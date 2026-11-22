@@ -72,7 +72,7 @@
       <p data-message="testOnly">Panduan ini memakai prototipe lokal. Reward dan transfer hanya menggunakan MSV uji.</p>
       <p data-message="requirements">Siapkan Git dan Python 3.8 atau lebih baru. Gunakan Terminal di macOS/Linux atau PowerShell di Windows. Jalankan perintah berurutan. Jika clone dan pembuatan .venv sudah berhasil, lanjutkan dari pembaruan pip.</p>
       <div class="switch" role="group" aria-label="Sistem operasi"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div>
-      <div class="code"><pre dir="ltr" translate="no"><code id="install-command">git clone --branch fix/testnet-peer-mining https://github.com/maxtradeadv/MAXSAVE.git
+      <div class="code"><pre dir="ltr" translate="no"><code id="install-command">git clone --branch fix/testnet-transfer-queue https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -95,6 +95,8 @@ python3 -m venv .venv
       <div class="code"><pre dir="ltr" translate="no"><code id="shared-wallet-command">.venv/bin/python -m maxsave.wallet_ui --network testnet</code></pre><button type="button" data-copy="shared-wallet-command" data-message="copy">Salin</button></div>
       <p>Gunakan jaringan lokal yang sama. Di tiap perangkat, hentikan miner lama, lalu ganti <code>ALAMAT_WALLET</code> dengan alamat reward, <code>IP_SENDIRI</code> dengan IPv4 LAN perangkat itu, dan <code>IP_MINER_LAIN</code> dengan IPv4 LAN perangkat pasangannya. Kedua miner bertukar blok otomatis lewat TCP 18765.</p>
       <div class="code"><pre dir="ltr" translate="no"><code id="shared-mine-command">.venv/bin/python -m maxsave.local --network testnet mine-cpu ALAMAT_WALLET --bind IP_SENDIRI --peer IP_MINER_LAIN</code></pre><button type="button" data-copy="shared-mine-command" data-message="copy">Salin</button></div>
+      <p>Wallet di kedua miner bisa mengirim saat mining berjalan. Transfer masuk antrean sampai dimasukkan ke blok oleh salah satu miner. Untuk lebih dari dua perangkat, tambahkan satu opsi <code>--peer</code> untuk setiap tetangga dan atur koneksi di kedua arah.</p>
+      <p>Perangkat yang hanya menjalankan wallet bisa memakai <code>--lan-receive IP_WALLET --allow-peer IP_MINER --send-via-peer</code> pada perintah wallet testnet. Tambahkan <code>--peer IP_WALLET</code> pada miner yang menerima transfer.</p>
     </section>
     <section id="wallet">
       <h2 data-message="terminalWallet">Alternatif buat wallet lewat Terminal</h2>
@@ -116,7 +118,7 @@ python3 -m venv .venv
     <section id="network">
       <h2 data-message="sync">Status sinkronisasi</h2>
       <p data-message="syncDetail">Sinkronisasi otomatis lewat internet umum masih dalam pengembangan. Tujuannya agar wallet menemukan node, mengejar blok yang tertinggal, dan memperbarui saldo ketika koneksi kembali. Panduan ini bisa dipakai untuk mencoba mining dan transfer pada rantai uji lokal.</p>
-      <p><a href="https://github.com/maxtradeadv/MAXSAVE/blob/fix/testnet-peer-mining/docs/FIRST_MINING.md#trial-transfer-otomatis-lewat-wi-fi-privat" data-message="technical">Dokumentasi teknis uji antarperangkat</a></p>
+      <p><a href="https://github.com/maxtradeadv/MAXSAVE/blob/fix/testnet-transfer-queue/docs/FIRST_MINING.md#trial-transfer-otomatis-lewat-wi-fi-privat" data-message="technical">Dokumentasi teknis uji antarperangkat</a></p>
     </section>
     <p id="status" class="status" role="status"></p>
   </main>

@@ -17,6 +17,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from .block_store import BlockStore, BlockStoreBusy
 from .checkpoint import load_checkpoint, save_checkpoint
 from .lan_sync import relay_peer
+from .ledger import validate_pending
+from .core import MAX_PAYLOAD
 from .miner import DEFAULT_ATTEMPTS, NONCE_SPACE, mine_on_tip
 from .network import NETWORKS, default_data_dir
 from .peer import StaleMiningJob, local_host
@@ -110,6 +112,10 @@ def _default_address(wallet_path):
     raise ValueError("jalankan wallet-open sekali untuk memperbarui alamat otomatis")
 
 
+class WalletWriterBusy(ValueError):
+    """Another process holds the chain writer lock."""
+
+
 @contextmanager
 def wallet_writer(directory):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -118,9 +124,48 @@ def wallet_writer(directory):
             lock.execute("BEGIN IMMEDIATE")
         except sqlite3.OperationalError as exc:
             if "locked" in str(exc).lower():
-                raise ValueError("Direktori wallet sedang dipakai. Hentikan miner dengan Ctrl+C sebelum menulis.") from exc
+                raise WalletWriterBusy("Direktori wallet sedang dipakai. Hentikan miner dengan Ctrl+C sebelum menulis.") from exc
             raise
         yield
+
+
+def transaction_bytes(transaction):
+    data = json.dumps(transaction, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+    if len(data) > MAX_PAYLOAD - 128:
+        raise ValueError("Transfer terlalu besar.")
+    return data
+
+
+def enqueue_transfer(peer, store, wallet, recipient, atoms):
+    tip = peer.tip
+    cutoff = store.reward_cutoff()
+    transaction = wallet.transfer(tip, recipient, atoms, reward_cutoff=cutoff,
+                                  genesis_id=peer.genesis_id)
+    store.queue_transaction(transaction_bytes(transaction), owner=wallet.address)
+    return {"recipient": recipient, "atoms": str(atoms), "queued": True}
+
+
+def receive_transaction(peer, store, data):
+    transaction = json.loads(data)
+    if transaction_bytes(transaction) != data:
+        raise ValueError("Format transfer tidak valid.")
+    validate_pending(transaction, peer.tip, peer.genesis_id)
+    store.queue_transaction(data)
+
+
+def valid_queued_transactions(peer, store, tip):
+    valid, invalid = [], []
+    for data in store.queued_transactions():
+        try:
+            transaction = json.loads(data)
+            validate_pending(transaction, tip, peer.genesis_id)
+        except ValueError:
+            invalid.append(data)
+        else:
+            valid.append((data, transaction))
+    if invalid and peer.tip == tip:
+        store.discard_transactions(invalid)
+    return valid
 
 
 def mine_saved(peer, store, address, *, transfer=None, reward_cutoff=None, attempts=DEFAULT_ATTEMPTS):
@@ -129,15 +174,22 @@ def mine_saved(peer, store, address, *, transfer=None, reward_cutoff=None, attem
         raise ValueError("Ada antrean dari versi lama. Tambang satu blok atau batalkan antrean.")
     transaction = transfer if transfer is not None else (json.loads(pending) if pending else None)
 
+    tip = peer.tip
+    queued = None
+    if transaction is None:
+        candidates = valid_queued_transactions(peer, store, tip)
+        if candidates:
+            queued, transaction = candidates[0]
+
     def persist(block):
-        store.append(block, pending=pending, reward_cutoff=reward_cutoff)
+        store.append(block, pending=pending, queued=queued, reward_cutoff=reward_cutoff)
 
     block = mine_on_tip(peer, address, tier=1,
                         transactions=[transaction] if transaction else (), persist=persist,
-                        attempts=attempts)
+                        attempts=attempts, parent=tip.block.header.block_id)
     if block is None:
         raise ValueError("local nonce window exhausted; previous blocks remain saved")
-    result = {"height": peer.tip.height, "block": block.header.block_id.hex(),
+    result = {"height": tip.height + 1, "block": block.header.block_id.hex(),
               "nonce": block.header.nonce, "network": "local-test"}
     if transaction:
         recipient, atoms = transaction[1][0]
@@ -146,6 +198,8 @@ def mine_saved(peer, store, address, *, transfer=None, reward_cutoff=None, attem
 
 
 def send_saved(peer, store, wallet, recipient, atoms):
+    if store.queued_transactions(wallet.address):
+        raise ValueError("Wallet masih memiliki transfer menunggu blok.")
     cutoff = store.reward_cutoff()
     eligible_height = peer.tip.height + 1
     if cutoff is not None:
@@ -156,8 +210,13 @@ def send_saved(peer, store, wallet, recipient, atoms):
                       reward_cutoff=eligible_height)
 
 
-def pending_summary(store):
+def pending_summary(store, owner=None):
     pending = store.pending()
+    if pending is None and owner is not None:
+        queued = store.queued_transactions(owner)
+        if queued:
+            recipient, atoms = json.loads(queued[0])[1][0]
+            return {"recipient": recipient, "atoms": str(atoms), "relayed": True}
     if pending is None:
         return None
     recipient, atoms = json.loads(pending)[1][0]
@@ -185,7 +244,7 @@ def main(argv=None):
     continuous = commands.add_parser("mine-cpu", help="mine continuously until Ctrl+C")
     continuous.add_argument("address", nargs="?", help="alamat publik penerima reward")
     continuous.add_argument("--bind", help="IPv4 LAN perangkat ini")
-    continuous.add_argument("--peer", help="IPv4 LAN miner lain")
+    continuous.add_argument("--peer", action="append", help="IPv4 LAN miner lain; dapat diulang")
     continuous.add_argument("--peer-port", type=int, default=18765, help="port blok kedua miner")
     balance = commands.add_parser("balance")
     balance.add_argument("address", nargs="?")
@@ -203,17 +262,18 @@ def main(argv=None):
     proof.add_argument("recipient", nargs="?")
     proof.add_argument("atoms", type=int, nargs="?")
     args = parser.parse_args(argv)
-    bind = remote = None
+    bind, remotes = None, []
     if args.command == "mine-cpu" and (args.bind is not None or args.peer is not None):
         if args.network != "testnet" or not args.bind or not args.peer:
             parser.error("Mining bersama memerlukan --network testnet, --bind, dan --peer.")
         if not 1 <= args.peer_port <= 65535:
             parser.error("--peer-port harus antara 1 dan 65535.")
         try:
-            bind, remote = local_host(args.bind), local_host(args.peer)
+            bind = local_host(args.bind)
+            remotes = list(dict.fromkeys(local_host(remote) for remote in args.peer))
         except ValueError as exc:
             parser.error(str(exc))
-        if bind == remote:
+        if bind in remotes:
             parser.error("--bind dan --peer harus menunjuk ke perangkat yang berbeda.")
     genesis = NETWORKS[args.network]
     args.data_dir = args.data_dir or default_data_dir(args.network)
@@ -302,17 +362,30 @@ def main(argv=None):
                                              network=network)))
             return
 
-        with wallet_writer(args.data_dir):
+        with ExitStack() as writer:
+            try:
+                writer.enter_context(wallet_writer(args.data_dir))
+            except WalletWriterBusy:
+                if args.command != "send":
+                    raise
+                store = BlockStore(store_path, genesis=genesis)
+                result = enqueue_transfer(store.restore(), store, wallet, args.recipient, args.atoms)
+                print(json.dumps({**result, "network": network}))
+                return
             store = BlockStore(store_path, genesis=genesis)
             peer = store.restore()
             if args.command == "mine-cpu":
                 store.enable_concurrent_reads()
                 with ExitStack() as session:
-                    if remote is not None:
-                        session.enter_context(peer.listen(args.peer_port, host=bind,
-                                                          allowed_source=remote, persist=store.append))
+                    if remotes:
+                        session.enter_context(peer.listen(
+                            args.peer_port, host=bind, allowed_source=remotes, persist=store.append,
+                            receive_transaction=lambda data: receive_transaction(peer, store, data),
+                        ))
+                    for remote in remotes:
                         session.enter_context(relay_peer(lambda: peer, remote, args.peer_port,
                                                          source=bind, interval=0.25,
+                                                         transactions=store.queued_transactions,
                                                          report=lambda message: print(message, flush=True)))
                     print(f"Miner CPU · {network} · {address} · Ctrl+C untuk berhenti", flush=True)
                     waiting_for_store = False
@@ -333,7 +406,7 @@ def main(argv=None):
                                           "balance": account_summary(address, peer.tip, network=network)}),
                               flush=True)
                         # Stagger LAN miners to reduce simultaneous submissions.
-                        sleep(uniform(0.8, 1.2) if remote is not None else 1)
+                        sleep(uniform(0.8, 1.2) if remotes else 1)
             if args.command == "send":
                 print(json.dumps({**send_saved(peer, store, wallet, args.recipient, args.atoms),
                                   "network": network}))

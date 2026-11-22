@@ -8,9 +8,9 @@ from secrets import compare_digest, token_urlsafe
 import sqlite3
 
 from .block_store import BlockStore
-from .lan_sync import relay_lan
+from .lan_sync import relay_lan, relay_peer
 from .local import (
-    _default_address, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet, pending_summary, send_saved, wallet_writer,
+    WalletWriterBusy, enqueue_transfer, _default_address, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet, pending_summary, send_saved, valid_queued_transactions, wallet_writer,
 )
 from .network import NETWORKS, default_data_dir
 from .peer import LocalPeer, local_host
@@ -33,9 +33,10 @@ def _summary(address, tip, reward_cutoff=None):
 
 
 class WalletSession:
-    def __init__(self, directory, *, receive_only=False, network="local"):
+    def __init__(self, directory, *, receive_only=False, network="local", submit_to_peer=False):
         self.directory = directory
         self.receive_only = receive_only
+        self.submit_to_peer = submit_to_peer
         self.network = network
         self.genesis = NETWORKS[network]
         self.wallet_path = directory / "wallet.pem"
@@ -43,12 +44,18 @@ class WalletSession:
 
     def call(self, action, data):
         if action in ("mine", "send", "cancel") and not self.receive_only:
-            with wallet_writer(self.directory):
+            with ExitStack() as writer:
+                try:
+                    writer.enter_context(wallet_writer(self.directory))
+                except WalletWriterBusy:
+                    if action != "send":
+                        raise
+                    return self._call(action, data, enqueue=True)
                 return self._call(action, data)
-        return self._call(action, data)
+        return self._call(action, data, enqueue=self.submit_to_peer)
 
-    def _call(self, action, data):
-        if self.receive_only and action in ("mine", "send"):
+    def _call(self, action, data, *, enqueue=False):
+        if self.receive_only and (action == "mine" or (action == "send" and not self.submit_to_peer)):
             raise ValueError("Mode penerima LAN hanya menerima blok.")
 
         if action == "status":
@@ -61,7 +68,7 @@ class WalletSession:
             store = BlockStore(self.store_path, genesis=self.genesis) if self.store_path.is_file() else None
             peer = store.restore() if store else LocalPeer(genesis=self.genesis)
             return {"wallet_exists": True, **_summary(address, peer.tip, store.reward_cutoff() if store else None),
-                    "pending_transfer": pending_summary(store) if store else None,
+                    "pending_transfer": pending_summary(store, address) if store else None,
                     "recent_outputs": recent_wallet_outputs(peer, address)}
 
         if action == "cancel":
@@ -111,6 +118,9 @@ class WalletSession:
                 raise ValueError("Jumlah atom harus bilangan bulat positif.")
             if not atoms.isascii() or not atoms.isdecimal():
                 raise ValueError("Jumlah atom harus bilangan bulat positif.")
+            if enqueue:
+                enqueue_transfer(peer, store, wallet, data.get("recipient"), int(atoms))
+                return {**self.call("status", {}), "queued": True}
             result = send_saved(peer, store, wallet, data.get("recipient"), int(atoms))
             confirmation = {**result["confirmed_transfer"], "height": result["height"]}
         else:
@@ -121,7 +131,7 @@ class WalletSession:
                     confirmation = {**result["confirmed_transfer"], "height": result["height"]}
         summary = {"wallet_exists": True, **_summary(address, peer.tip, store.reward_cutoff()),
                    "last_block": result["block"], "blocks_mined": count,
-                   "pending_transfer": pending_summary(store),
+                   "pending_transfer": pending_summary(store, address),
                    "recent_outputs": recent_wallet_outputs(peer, address)}
         if confirmation:
             summary["confirmed_transfer"] = confirmation
@@ -191,17 +201,20 @@ class Handler(BaseHTTPRequestHandler):
                 result["sync"] = self.server.relay_status
             if self.server.session.receive_only:
                 result["receive_only"] = True
+            if self.server.session.submit_to_peer:
+                result["submit_to_peer"] = True
             if self.server.session.network == "testnet":
                 result["network"] = "isolated-testnet"
             self._json(200, result)
 
 
-def make_server(directory, port, *, receive_only=False, network="local"):
+def make_server(directory, port, *, receive_only=False, network="local", submit_to_peer=False):
     server = HTTPServer(("127.0.0.1", port), Handler)
     server.authority = f"127.0.0.1:{server.server_port}"
     server.token = token_urlsafe()
     server.relay_status = None
-    server.session = WalletSession(directory, receive_only=receive_only, network=network)
+    server.session = WalletSession(directory, receive_only=receive_only, network=network,
+                                   submit_to_peer=submit_to_peer)
     return server
 
 
@@ -215,6 +228,7 @@ def main():
     lan.add_argument("--lan-receive", help="receive blocks on this private IPv4 address")
     parser.add_argument("--vpn", action="store_true", help="use a preconfigured private VPN for testnet")
     parser.add_argument("--allow-peer", help="accept block connections only from this IPv4 address")
+    parser.add_argument("--send-via-peer", action="store_true", help="submit transfers to --allow-peer")
     parser.add_argument("--lan-port", type=int, default=18765)
     args = parser.parse_args()
     args.data_dir = args.data_dir or default_data_dir(args.network)
@@ -228,6 +242,9 @@ def main():
         parser.error("Penerima VPN memerlukan --allow-peer dengan alamat VPN pengirim.")
     if args.allow_peer and not args.lan_receive:
         parser.error("--allow-peer hanya berlaku pada penerima.")
+    if args.send_via_peer and (args.network != "testnet" or not args.lan_receive
+                               or not args.allow_peer or args.vpn):
+        parser.error("--send-via-peer memerlukan --network testnet, --lan-receive, dan --allow-peer di LAN.")
     try:
         host = local_host(endpoint, vpn=args.vpn) if endpoint else None
         source = local_host(args.allow_peer, vpn=args.vpn) if args.allow_peer else None
@@ -237,7 +254,8 @@ def main():
     try:
         with ExitStack() as stack:
             server = stack.enter_context(make_server(args.data_dir, args.port,
-                                                      receive_only=bool(args.lan_receive), network=args.network))
+                                                      receive_only=bool(args.lan_receive), network=args.network,
+                                                      submit_to_peer=args.send_via_peer))
             store_path = server.session.store_path
             if args.lan_receive:
                 stack.enter_context(wallet_writer(args.data_dir))
@@ -245,6 +263,14 @@ def main():
                 peer = store.restore()
                 stack.enter_context(peer.listen(args.lan_port, host=host, persist=store.append,
                                                 vpn=args.vpn, allowed_source=source))
+                if args.send_via_peer:
+                    stack.enter_context(relay_peer(
+                        lambda: peer, source, args.lan_port, source=host,
+                        transactions=lambda: [data for data, _ in
+                                              valid_queued_transactions(peer, store, peer.tip)],
+                        transactions_only=True,
+                        report=lambda message: print(message, flush=True),
+                    ))
                 print(f"Penerima blok LAN: {host}:{args.lan_port}", flush=True)
             elif args.lan_peer:
                 server.relay_status = {"state": "waiting"}

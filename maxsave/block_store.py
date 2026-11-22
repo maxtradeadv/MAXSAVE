@@ -51,6 +51,13 @@ class BlockStore:
                 )
             """)
 
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS queued_transactions (
+                    data BLOB PRIMARY KEY,
+                    owner TEXT
+                )
+            """)
+
             if row is None:
                 existing = connection.execute("SELECT 1 FROM blocks LIMIT 1").fetchone()
                 if existing and genesis_id != GENESIS.header.block_id:
@@ -72,6 +79,37 @@ class BlockStore:
         with closing(sqlite3.connect(self.path)) as connection:
             row = connection.execute("SELECT data FROM pending_transfer WHERE slot = 1").fetchone()
         return row[0] if row else None
+
+    def queued_transactions(self, owner=None):
+        with closing(sqlite3.connect(self.path)) as connection:
+            if owner is not None:
+                rows = connection.execute(
+                    "SELECT data FROM queued_transactions WHERE owner = ? ORDER BY rowid", (owner,)
+                )
+            else:
+                rows = connection.execute("SELECT data FROM queued_transactions ORDER BY rowid")
+            return [data for data, in rows]
+
+    def queue_transaction(self, data, owner=None):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            if owner is not None and connection.execute(
+                "SELECT 1 FROM queued_transactions WHERE owner = ?", (owner,)
+            ).fetchone():
+                raise ValueError("Wallet masih memiliki transfer menunggu blok.")
+            if connection.execute("SELECT 1 FROM queued_transactions WHERE data = ?", (data,)).fetchone():
+                if owner is not None:
+                    connection.execute("UPDATE queued_transactions SET owner = ? WHERE data = ?", (owner, data))
+                return
+            if connection.execute("SELECT COUNT(*) FROM queued_transactions").fetchone()[0] >= 64:
+                raise ValueError("Antrean transfer penuh.")
+            connection.execute("INSERT INTO queued_transactions(data, owner) VALUES (?, ?)", (data, owner))
+
+    def discard_transactions(self, transactions):
+        if transactions:
+            with closing(sqlite3.connect(self.path)) as connection, connection:
+                connection.executemany("DELETE FROM queued_transactions WHERE data = ?",
+                                       [(data,) for data in transactions])
 
     def clear_pending(self):
         with closing(sqlite3.connect(self.path, timeout=1)) as connection, connection:
@@ -105,7 +143,7 @@ class BlockStore:
                 added += 1
         return peer, added
 
-    def append(self, block, *, pending=None, reward_cutoff=_UNCHANGED):
+    def append(self, block, *, pending=None, queued=None, reward_cutoff=_UNCHANGED):
         try:
             with closing(sqlite3.connect(self.path, timeout=5)) as connection, connection:
                 connection.execute("PRAGMA synchronous = FULL")
@@ -115,6 +153,8 @@ class BlockStore:
                     )
                     if removed.rowcount != 1:
                         raise ValueError("Antrean transfer berubah. Coba tambang lagi.")
+                if queued is not None:
+                    connection.execute("DELETE FROM queued_transactions WHERE data = ?", (queued,))
                 if reward_cutoff is None:
                     connection.execute("DELETE FROM wallet_reward_policy WHERE slot = 1")
                 elif reward_cutoff is not _UNCHANGED:
