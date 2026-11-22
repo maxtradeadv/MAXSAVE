@@ -40,7 +40,12 @@ From the project root, start the Discovery wallet:
 
 Open `http://127.0.0.1:8767/`. Create the Discovery test wallet if
 requested and copy the miner command displayed in the wallet. Run it in
-a separate terminal tab. Each settled block prints `settled_reward` with
-the tier and amount in atoms. One MSV equals 100,000,000 atoms. Press
-Ctrl+C to stop. To view the original trial in parallel, use
+a separate terminal tab. An interactive terminal shows one row per
+block with the height, short hash, settled reward tier, and available
+balance. Color-capable terminals highlight blocks in green and Unique
+Nuggets in gold. Set `NO_COLOR=1` for plain text. The reward shown in
+the row belongs to the preceding block's miner and still follows the
+maturity rules. Use `mine-cpu --format json` to see the full hash and
+`settled_reward` in atoms. Redirected output keeps the legacy format.
+Press Ctrl+C to stop. To view the original trial in parallel, use
 `--network testnet --port 8766` in another terminal.

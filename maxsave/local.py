@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import sys
 from tempfile import NamedTemporaryFile
 from time import sleep
 
@@ -201,6 +202,45 @@ def account_summary(address, tip, *, reward_cutoff=None, network="local-test"):
             "immature_atoms": funds.immature, "network": network}
 
 
+def _format_msv(atoms):
+    whole, decimals = divmod(atoms, 100_000_000)
+    return f"{whole}.{decimals:08d}"
+
+
+def _mining_line(result, balance, *, color=False):
+    found = "DITEMUKAN"
+    reward = result.get("settled_reward")
+    tier = reward["tier"] if reward is not None else "-"
+    amount = _format_msv(reward["atoms"]) if reward is not None else "-"
+    tier_label = f"{tier:<13}"
+    if color:
+        found = "\033[32mDITEMUKAN\033[0m"
+        if tier == "Unique Nugget":
+            tier_label = f"\033[1;33m{tier_label}\033[0m"
+    return (f"{found} | {result['height']:>7} | {result['block'][:12]} | "
+            f"{tier_label} {amount:>10} | {_format_msv(balance['spendable_next_block_atoms'])} MSV")
+
+
+def _mine_continuously(peer, store, address, network, output_format):
+    terminal = sys.stdout.isatty()
+    table = output_format == "table" or (output_format == "auto" and terminal)
+    color = (terminal and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
+             and (os.name != "nt" or "WT_SESSION" in os.environ))
+
+    print(f"Miner CPU · {network} · {address} · Ctrl+C untuk berhenti", flush=True)
+    if table:
+        print("Status    |   Tinggi | Hash blok    | Tier          Reward (MSV) | Saldo tersedia", flush=True)
+    while True:
+        result = mine_saved(peer, store, address, attempts=NONCE_SPACE)
+        balance = account_summary(address, peer.tip, network=network)
+        line = _mining_line(result, balance, color=color) if table else json.dumps(
+            {**result, "network": network, "balance": balance}
+        )
+        print(line, flush=True)
+        # Pace the easy test chain so a demo does not rapidly fill its store.
+        sleep(1)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path)
@@ -214,6 +254,8 @@ def main(argv=None):
     mine.add_argument("--blocks", type=int, default=1)
     continuous = commands.add_parser("mine-cpu", help="mine continuously until Ctrl+C")
     continuous.add_argument("address", nargs="?", help="alamat publik penerima reward")
+    continuous.add_argument("--format", choices=("auto", "table", "json"), default="auto",
+                            help="format tampilan miner")
     balance = commands.add_parser("balance")
     balance.add_argument("address", nargs="?")
     send = commands.add_parser("send")
@@ -321,14 +363,7 @@ def main(argv=None):
             store = BlockStore(store_path, genesis=genesis)
             peer = store.restore()
             if args.command == "mine-cpu":
-                print(f"Miner CPU · {network} · {address} · Ctrl+C untuk berhenti", flush=True)
-                while True:
-                    result = mine_saved(peer, store, address, attempts=NONCE_SPACE)
-                    print(json.dumps({**result, "network": network,
-                                      "balance": account_summary(address, peer.tip, network=network)}),
-                          flush=True)
-                    # Pace the easy test chain so a demo does not rapidly fill its store.
-                    sleep(1)
+                _mine_continuously(peer, store, address, network, args.format)
             if args.command == "send":
                 print(json.dumps({**send_saved(peer, store, wallet, args.recipient, args.atoms),
                                   "network": network}))

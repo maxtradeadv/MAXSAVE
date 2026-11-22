@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from maxsave.block_store import BlockStore
-from maxsave.local import change_wallet_password, create_wallet, main, open_wallet, wallet_writer
+from maxsave.local import _mining_line, change_wallet_password, create_wallet, main, open_wallet, wallet_writer
 from maxsave.wallet import Wallet
 
 
@@ -50,6 +50,23 @@ class LocalCommandsTests(unittest.TestCase):
             self.assertIn(recipient, lines[0])
             funds, = map(json.loads, run(path, "balance", recipient))
             self.assertGreater(funds["spendable_next_block_atoms"], 0)
+
+    def test_miner_table_and_color_keep_decimal_rewards_readable(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory)
+            address = Wallet.generate().address
+            with patch("maxsave.local.sleep", side_effect=KeyboardInterrupt):
+                lines = run(path, "mine-cpu", "--format", "table", address)
+            self.assertIn("Hash blok", lines[1])
+            self.assertRegex(lines[2], r"^DITEMUKAN +\| +1 \| [a-f0-9]{12}")
+            self.assertNotIn("\033", lines[2])
+
+        result = {"height": 10, "block": "1" * 64,
+                  "settled_reward": {"tier": "Unique Nugget", "atoms": 700_000_000}}
+        line = _mining_line(result, {"spendable_next_block_atoms": 123}, color=True)
+        self.assertIn("\033[32mDITEMUKAN\033[0m", line)
+        self.assertIn("\033[1;33mUnique Nugget\033[0m", line)
+        self.assertIn("7.00000000 | 0.00000123 MSV", line)
 
     def test_large_transfer_combines_rewards_in_one_wallet_action(self):
         recipient = Wallet.generate().address
