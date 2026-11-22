@@ -51,8 +51,11 @@ wallet lokal dan tidak mengubah validasi blok. Cek hasil transfer dengan
 versi sebelumnya, selesaikan dengan menambang atau batalkan lewat wallet.
 
 CLI menyimpan metadata alamat publik terpisah agar mining tidak perlu
-membuka kunci privat. Wallet dapat menggabungkan hingga 128 bagian saldo
-yang sudah bisa dibelanjakan. Kembalian dikirim ke alamat pengirim.
+membuka kunci privat. Satu transaksi dapat memakai hingga 128 bagian saldo. Saat nominal
+memerlukan lebih banyak bagian, wallet menggabungkan saldo yang sudah
+bisa dikirim ke alamat pengirim secara otomatis, lalu mencatat satu
+transfer ke penerima. Penggabungan dan transfer disimpan sekaligus.
+Kembalian dikirim ke alamat pengirim.
 Perbarui kedua Mac sebelum menyinkronkan blok berisi transfer multi-input. Gunakan satu proses per direktori data.
 Simpan cadangan `wallet.pem` terenkripsi beserta kata sandi secara
 terpisah dari database blok. Pemulihan wallet memerlukan berkas kunci dan kata sandi. Default direktori data adalah

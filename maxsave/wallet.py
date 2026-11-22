@@ -13,6 +13,12 @@ class Balance:
     immature: int
 
 
+class FragmentedBalance(ValueError):
+    def __init__(self, limit):
+        self.limit = limit
+        super().__init__("Saldo tersebar di terlalu banyak bagian. Kurangi jumlah per transfer.")
+
+
 class Wallet:
     def __init__(self, private_key):
         self._private_key = private_key
@@ -54,7 +60,7 @@ class Wallet:
                 if available >= atoms:
                     break
             if available < atoms:
-                raise ValueError("Saldo tersebar di terlalu banyak bagian. Kurangi jumlah per transfer.")
+                raise FragmentedBalance(available)
         outputs = [[recipient, atoms]]
         if available > atoms:
             outputs.append([self.address, available - atoms])

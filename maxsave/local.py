@@ -20,7 +20,7 @@ from .network import NETWORKS, default_data_dir
 from .peer import local_host
 from .signing import decode_hex
 from .transfer_proof import inspect_block, transfer_receipt
-from .wallet import Wallet, balance_for
+from .wallet import FragmentedBalance, Wallet, balance_for
 
 
 def _encrypt_key(key, password):
@@ -148,10 +148,36 @@ def send_saved(peer, store, wallet, recipient, atoms):
     eligible_height = peer.tip.height + 1
     if cutoff is not None:
         eligible_height = min(cutoff, eligible_height)
-    transaction = wallet.transfer(peer.tip, recipient, atoms, reward_cutoff=eligible_height,
-                                  genesis_id=peer.genesis_id)
-    return mine_saved(peer, store, wallet.address, transfer=transaction,
-                      reward_cutoff=eligible_height)
+    if store.pending() is not None:
+        raise ValueError("Ada antrean dari versi lama. Tambang satu blok atau batalkan antrean.")
+
+    blocks = []
+    while True:
+        try:
+            transaction = wallet.transfer(peer.tip, recipient, atoms, reward_cutoff=eligible_height,
+                                          genesis_id=peer.genesis_id)
+        except FragmentedBalance as exc:
+            consolidation = wallet.transfer(peer.tip, wallet.address, exc.limit,
+                                            reward_cutoff=eligible_height, genesis_id=peer.genesis_id)
+            block = mine_on_tip(peer, wallet.address, tier=0 if blocks else 1,
+                                transactions=[consolidation],
+                                attempts=NONCE_SPACE)
+            if block is None:
+                raise ValueError("Pencarian blok penggabungan saldo habis.")
+            blocks.append(block)
+        else:
+            break
+
+    final = mine_on_tip(peer, wallet.address, tier=0 if blocks else 1,
+                        transactions=[transaction],
+                        attempts=NONCE_SPACE)
+    if final is None:
+        raise ValueError("Pencarian blok transfer habis.")
+    blocks.append(final)
+    store.append_batch(blocks, reward_cutoff=eligible_height)
+    return {"height": peer.tip.height, "block": final.header.block_id.hex(),
+            "nonce": final.header.nonce, "network": "local-test",
+            "confirmed_transfer": {"recipient": recipient, "atoms": str(atoms)}}
 
 
 def pending_summary(store):

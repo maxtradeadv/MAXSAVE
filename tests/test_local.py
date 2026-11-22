@@ -51,6 +51,43 @@ class LocalCommandsTests(unittest.TestCase):
             funds, = map(json.loads, run(path, "balance", recipient))
             self.assertGreater(funds["spendable_next_block_atoms"], 0)
 
+    def test_large_transfer_combines_rewards_in_one_wallet_action(self):
+        recipient = Wallet.generate().address
+        with TemporaryDirectory() as directory:
+            path = Path(directory)
+            password = Wallet.generate().address
+            with patch("maxsave.local.getpass", return_value=password):
+                run(path, "wallet-create")
+                run(path, "mine", "--blocks", "250")
+                before, = map(json.loads, run(path, "balance"))
+                amount = 47 * 100_000_000
+                store_path = path / "blocks.sqlite3"
+
+                # Abort the final insert after the first staged block is written.
+                # SQLite must roll back both the batch and the balance policy.
+                store = BlockStore(store_path)
+                prior = store.restore().tip
+                with sqlite3.connect(store_path) as connection:
+                    connection.execute("""
+                        CREATE TRIGGER fail_transfer_batch BEFORE INSERT ON blocks
+                        WHEN (SELECT count(*) FROM blocks) > 250
+                        BEGIN SELECT RAISE(ABORT, 'test commit failure'); END
+                    """)
+                with self.assertRaises(SystemExit):
+                    run(path, "send", recipient, str(amount))
+                self.assertEqual(store.restore().tip, prior)
+                self.assertIsNone(store.reward_cutoff())
+                with sqlite3.connect(store_path) as connection:
+                    connection.execute("DROP TRIGGER fail_transfer_batch")
+
+                result, after = map(json.loads, run(path, "send", recipient, str(amount)))
+            self.assertEqual(result["confirmed_transfer"], {"recipient": recipient, "atoms": str(amount)})
+            self.assertGreater(result["height"], 251)
+            self.assertEqual(after["spendable_next_block_atoms"],
+                             before["spendable_next_block_atoms"] - amount)
+            funds, = map(json.loads, run(path, "balance", recipient))
+            self.assertEqual(funds["spendable_next_block_atoms"], amount)
+
     def test_wallet_persistence_never_overwrites_existing_file(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "wallet.pem"

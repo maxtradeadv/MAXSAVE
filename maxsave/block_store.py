@@ -96,6 +96,10 @@ class BlockStore:
         return peer, added
 
     def append(self, block, *, pending=None, reward_cutoff=_UNCHANGED):
+        self.append_batch((block,), pending=pending, reward_cutoff=reward_cutoff)
+
+    def append_batch(self, blocks, *, pending=None, reward_cutoff=_UNCHANGED):
+        """Commit blocks and wallet bookkeeping together."""
         try:
             with closing(sqlite3.connect(self.path, timeout=5)) as connection, connection:
                 connection.execute("PRAGMA synchronous = FULL")
@@ -112,6 +116,7 @@ class BlockStore:
                         "INSERT OR REPLACE INTO wallet_reward_policy(slot, cutoff) VALUES (1, ?)",
                         (reward_cutoff,),
                     )
-                connection.execute("INSERT INTO blocks(data) VALUES (?)", (block.encode(),))
+                connection.executemany("INSERT INTO blocks(data) VALUES (?)",
+                                       ((block.encode(),) for block in blocks))
         except sqlite3.Error as exc:
             raise OSError(f"block store commit failed: {exc}") from exc
