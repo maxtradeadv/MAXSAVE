@@ -61,10 +61,19 @@ class SingleNodeContinuityTests(unittest.TestCase):
             self.assertIsNotNone(block)
             self.assertEqual(block.header.parent, seed_tip.block.header.block_id)
 
+            # Restart the only remaining miner while all peer listeners are closed.
+            before_restart = survivor.tip
+            survivor = survivor_store.restore()
+            self.assertEqual(survivor.tip, before_restart)
+            for _ in range(3):
+                self.assertIsNotNone(mine_on_tip(survivor, miner.address, tier=1,
+                                                persist=survivor_store.append))
+            self.assertEqual(survivor.tip.height, 7)
+
             newcomer = newcomer_store.restore()
             self.assertEqual(newcomer.tip.height, 0)
             with newcomer.listen(persist=newcomer_store.append) as port:
-                self.assertEqual(survivor.send_active_branch(port), 4)
+                self.assertEqual(survivor.send_active_branch(port), 7)
                 self.assertEqual(survivor.send_active_branch(port), 0)
             restored = newcomer_store.restore()
             self.assertEqual(restored.tip, survivor.tip)

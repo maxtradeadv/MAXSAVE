@@ -31,8 +31,9 @@ testnet.
 isolated testnet genesis with three logical nodes on one machine. The
 initial node sends three blocks. After its listener closes, the second node
 restores its own SQLite history, mines a block with a signed transfer, and
-relays four blocks to a fresh third node. The third node replays its store
-and verifies the same tip and recipient balance.
+restarts while it is the only surviving miner. It mines three more
+blocks before relaying all seven blocks to a fresh third node. The new
+node replays its store and verifies the same tip and recipient balance.
 
 The test uses a manually selected loopback peer and the fixed test target.
 Public peer discovery, independent operators on separate networks, and
