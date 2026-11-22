@@ -7,6 +7,7 @@
   <title>MAXSAVE Wallet</title>
   <link rel="icon" href="/coin.png">
   <link rel="stylesheet" href="/wallet.css">
+  <script src="/languages.js" defer></script>
   <script src="/wallet.js" defer></script>
 </head>
 <body>
@@ -21,6 +22,15 @@
       <select id="language">
         <option value="id" lang="id">Indonesia</option>
         <option value="en" lang="en">English</option>
+        <option value="ru" lang="ru">Русский</option>
+        <option value="zh-CN" lang="zh-CN">简体中文</option>
+        <option value="ja" lang="ja">日本語</option>
+        <option value="ko" lang="ko">한국어</option>
+        <option value="th" lang="th">ไทย</option>
+        <option value="ar" lang="ar" dir="rtl">العربية</option>
+        <option value="es" lang="es">Español</option>
+        <option value="fr" lang="fr">Français</option>
+        <option value="it" lang="it">Italiano</option>
       </select>
     </div>
   </header>
@@ -55,14 +65,14 @@
         <p data-en="You can send available funds. Pending rewards become available when enough blocks have been mined.">Saldo reward bisa dikirim. Reward yang menunggu konfirmasi masuk ke saldo ini setelah miner menambah blok dan reward memenuhi syarat kematangan.</p>
         <p class="label" data-en="Wallet address">Alamat wallet</p>
         <div class="copy-row">
-          <code id="address" translate="no"></code>
+          <code id="address" dir="ltr" translate="no"></code>
           <button id="copy" type="button" data-en="Copy address">Salin alamat</button>
         </div>
       </section>
       <section data-local-writer>
         <h2 data-en="Send to another wallet">Kirim ke wallet lain</h2>
         <form id="send">
-          <label data-en="Recipient address">Alamat penerima <input name="recipient" spellcheck="false" pattern="[a-f0-9]{64}" maxlength="64" required></label>
+          <label data-en="Recipient address">Alamat penerima <input name="recipient" dir="ltr" spellcheck="false" pattern="[a-f0-9]{64}" maxlength="64" required></label>
           <label data-en="Amount in test MSV">Jumlah MSV uji <input name="msv" inputmode="decimal" placeholder="0,00000001" maxlength="17" required></label>
           <label data-en="Sender password">Kata sandi pengirim <input name="password" type="password" autocomplete="current-password" required></label>
           <button data-en="Sign and send">Tandatangani dan kirim</button>
@@ -93,7 +103,7 @@
       <section class="secondary" data-local-writer>
         <h2 data-en="CPU mining instructions">Petunjuk mining CPU</h2>
         <p data-en="Copy the command with this wallet address and paste it into Terminal from the MAXSAVE folder. Press Ctrl+C to stop.">Salin perintah yang sudah berisi alamat wallet ini. Tempel di Terminal dari folder MAXSAVE. Tekan Ctrl+C untuk berhenti.</p>
-        <p><code id="miner-command" translate="no"></code></p>
+        <p><code id="miner-command" dir="ltr" translate="no"></code></p>
         <button id="copy-miner" type="button" data-en="Copy miner command">Salin perintah miner</button>
         <p data-en="For a custom wallet directory, add &lt;code&gt;--data-dir&lt;/code&gt; before &lt;code&gt;mine-cpu&lt;/code&gt;. Stop the miner before sending from the same wallet.">Jika wallet memakai direktori khusus, tambahkan <code>--data-dir</code> sebelum <code>mine-cpu</code>. Hentikan miner sebelum mengirim dari wallet yang sama.</p>
         <p id="block" hidden></p>

@@ -4,22 +4,33 @@ const token = document.querySelector('meta[name="maxsave-session"]').content;
 const status = document.querySelector("#status");
 const forms = document.querySelectorAll("form");
 const language = document.querySelector("#language");
-const labels = Array.from(document.querySelectorAll("[data-en]"), (element) => ({
-  nodes: Array.from(element.childNodes).filter(node => node.nodeType === Node.TEXT_NODE),
-  trailingSpace: element.tagName === "LABEL" && element.querySelector("input") !== null,
-  english: element.dataset.en.split(/<code>.*?<\/code>/)
+const labels = Array.from(document.querySelectorAll("[data-en]"), element => ({
+  element,
+  english: element.dataset.en,
+  original: Array.from(element.childNodes).filter(node => node.nodeName !== "INPUT").map(node => node.cloneNode(true))
 }));
-for (const label of labels) label.indonesian = label.nodes.map(node => node.textContent);
-const t = (id, en) => language.value === "en" ? en : id;
+const codeTag = /<code>(.*?)<\/code>/g;
+const t = (id, en) => language.value === "id" ? id :
+  translations[en]?.[languageCodes.indexOf(language.value)] ?? en;
 
 function setLanguage(value) {
-  language.value = value === "en" ? "en" : "id";
+  language.value = ["en", ...languageCodes].includes(value) ? value : "id";
   document.documentElement.lang = language.value;
-  for (const {nodes, indonesian, english, trailingSpace} of labels) {
-    const text = language.value === "en" ? english : indonesian;
-    nodes.forEach((node, index) => {
-      node.textContent = text[index] + (language.value === "en" && trailingSpace ? " " : "");
-    });
+  document.documentElement.dir = language.value === "ar" ? "rtl" : "ltr";
+  for (const {element, english, original} of labels) {
+    const input = element.querySelector("input");
+    const localized = t("", english);
+    const nodes = language.value === "id" ? original.map(node => node.cloneNode(true)) :
+      localized.split(codeTag).map((text, index) => {
+        if (index % 2 === 0) return document.createTextNode(text);
+        const code = document.createElement("code");
+        code.textContent = text;
+        return code;
+      });
+    for (const child of Array.from(element.childNodes)) {
+      if (child !== input) child.remove();
+    }
+    element.prepend(...nodes);
   }
   document.querySelector('#send input[name="msv"]').placeholder = t("0,00000001", "0.00000001");
 }
@@ -83,6 +94,7 @@ function showOutputs(outputs) {
     copy.type = "button";
     copy.textContent = t("Salin hash blok", "Copy block hash");
     copy.addEventListener("click", () => copyValue(output.block, t("Hash blok disalin.", "Block hash copied.")));
+    hash.dir = "ltr";
     hash.translate = false;
     const row = document.createElement("div");
     row.className = "copy-row";
