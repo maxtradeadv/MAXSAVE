@@ -10,93 +10,109 @@
   <link rel="icon" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="stylesheet" href="./styles.css">
-  <script src="./guide-v23.js" defer></script>
+  <script src="./languages-v24.js" defer></script>
+  <script src="./guide-v24.js" defer></script>
 </head>
 <body>
   <header>
     <a href="./" class="brand"><img src="./icon-192.png" width="38" height="38" alt="">MAXSAVE<span>MSV</span></a>
-    <nav aria-label="Navigasi utama"><a href="#filosofi">Filosofi</a><a href="#ikrar">Ikrar 2,5%</a><a href="#install">Panduan uji</a></nav>
+    <nav aria-label="Navigasi utama"><a href="#filosofi" data-message="philosophy">Filosofi</a><a href="#ikrar" data-message="pledge">Ikrar 2,5%</a><a href="#install" data-message="guide">Panduan uji</a></nav>
+    <label class="language"><span data-message="language">Bahasa</span>
+      <select id="language">
+        <option value="id" lang="id">Indonesia</option>
+        <option value="en" lang="en">English</option>
+        <option value="ru" lang="ru">Русский</option>
+        <option value="zh-CN" lang="zh-CN">简体中文</option>
+        <option value="ja" lang="ja">日本語</option>
+        <option value="ko" lang="ko">한국어</option>
+        <option value="th" lang="th">ไทย</option>
+        <option value="ar" lang="ar">العربية</option>
+        <option value="es" lang="es">Español</option>
+        <option value="fr" lang="fr">Français</option>
+        <option value="it" lang="it">Italiano</option>
+      </select>
+    </label>
   </header>
   <main>
     <section class="intro" aria-labelledby="hero-title">
       <div>
         <p class="label">MAXSAVE · MSV</p>
-        <h1 id="hero-title">Koin untuk<br>semua<span>.</span></h1>
-        <p>MAXSAVE berangkat dari gagasan bahwa koin adalah anugerah. Setiap orang seharusnya punya kesempatan untuk mendapatkannya, termasuk mereka yang hanya punya komputer biasa.</p>
-        <a class="jump" href="#install">Coba mining dan wallet</a>
-        <p class="trial-note">Pratinjau publik · MSV uji tanpa nilai uang</p>
+        <h1 id="hero-title" data-message="title">Koin untuk<br>semua<span>.</span></h1>
+        <p data-message="intro">MAXSAVE berangkat dari gagasan bahwa koin adalah anugerah. Setiap orang seharusnya punya kesempatan untuk mendapatkannya, termasuk mereka yang hanya punya komputer biasa.</p>
+        <a class="jump" data-message="start" href="#install">Coba mining dan wallet</a>
+        <p class="trial-note" data-message="preview">Pratinjau publik · MSV uji tanpa nilai uang</p>
       </div>
       <img class="coin" src="./coin.png" width="512" height="512" alt="Logo MAXSAVE berbentuk koin emas dengan huruf M">
     </section>
     <section id="filosofi">
-      <h2>Filosofi MAXSAVE</h2>
-      <p>Siapa pun seharusnya bisa ikut. Kesempatan memiliki MSV seharusnya terbuka bagi mereka yang punya perangkat sederhana maupun canggih. Kami meneliti penambangan yang mengutamakan CPU dan merancang distribusi tanpa premine atau hak istimewa pendiri.</p>
+      <h2 data-message="philosophyTitle">Filosofi MAXSAVE</h2>
+      <p data-message="access">Siapa pun seharusnya bisa ikut. Kesempatan memiliki MSV seharusnya terbuka bagi mereka yang punya perangkat sederhana maupun canggih. Kami meneliti penambangan yang mengutamakan CPU dan merancang distribusi tanpa premine atau hak istimewa pendiri.</p>
       <div class="principles">
-        <div><h3>Free gas for all</h3><p>Transfer MSV di prototipe bebas biaya transaksi jaringan. Menjaga transfer bebas gas untuk semua adalah prinsip MAXSAVE.</p></div>
-        <div><h3>Sekitar 99 tahun</h3><p>Distribusi dirancang berlangsung sekitar 99 tahun dengan target maksimum 99 juta MSV. Jadwal dan aturan produksi masih dikembangkan.</p></div>
+        <div><h3 data-message="feesTitle">Free gas for all</h3><p data-message="fees">Transfer MSV di prototipe bebas biaya transaksi jaringan. Menjaga transfer bebas gas untuk semua adalah prinsip MAXSAVE.</p></div>
+        <div><h3 data-message="yearsTitle">Sekitar 99 tahun</h3><p data-message="years">Distribusi dirancang berlangsung sekitar 99 tahun dengan target maksimum 99 juta MSV. Jadwal dan aturan produksi masih dikembangkan.</p></div>
       </div>
     </section>
     <section id="ikrar">
       <div class="pledge">
         <span class="pledge-number" aria-hidden="true">2,5%</span>
         <div>
-          <h2>Ikrar berbagi 2,5%</h2>
-          <p>Dalam ikrar MAXSAVE, setiap pemilik MSV berkewajiban secara moral menyisihkan <strong>2,5% dari nilai MSV yang dimilikinya</strong> untuk membantu orang miskin dan terlantar, terutama mereka yang sulit mengakses koin ini karena keterbatasan perangkat, internet, atau kesempatan.</p>
-          <p>Pemilik menyalurkan sendiri bagiannya. Protokol tidak memotong 2,5% secara otomatis. Dengan begitu, manfaat yang kita cita-citakan bisa menjangkau orang yang bahkan tidak punya wallet.</p>
+          <h2 data-message="pledge">Ikrar berbagi 2,5%</h2>
+          <p data-message="share">Dalam ikrar MAXSAVE, setiap pemilik MSV berkewajiban secara moral menyisihkan <strong>2,5% dari nilai MSV yang dimilikinya</strong> untuk membantu orang miskin dan terlantar, terutama mereka yang sulit mengakses koin ini karena keterbatasan perangkat, internet, atau kesempatan.</p>
+          <p data-message="give">Pemilik menyalurkan sendiri bagiannya. Protokol tidak memotong 2,5% secara otomatis. Dengan begitu, manfaat yang kita cita-citakan bisa menjangkau orang yang bahkan tidak punya wallet.</p>
         </div>
       </div>
     </section>
     <section id="pernyataan">
-      <h2>Pernyataan pendiri</h2>
-      <p>MAXSAVE dibuat dengan niat baik untuk membuka kesempatan dan mendorong kepedulian. Perjalanan sekitar 99 tahun bisa melampaui usia para pengembangnya. Sebagian dari kami mungkin sudah meninggal ketika penambangan masih berlangsung. Semoga manfaat MAXSAVE menjadi amal jariyah dan terus membawa kebaikan.</p>
-      <p>Penyalahgunaan koin bertentangan dengan niat pendiri. Kami tidak menghendaki perbuatan buruk itu menjadi keburukan jariyah dari pengembang. Pengembang tidak bertanggung jawab atas penyalahgunaan oleh pihak lain sejauh diizinkan hukum yang berlaku. Setiap orang bertanggung jawab atas tindakannya sendiri.</p>
+      <h2 data-message="founder">Pernyataan pendiri</h2>
+      <p data-message="intent">MAXSAVE dibuat dengan niat baik untuk membuka kesempatan dan mendorong kepedulian. Perjalanan sekitar 99 tahun bisa melampaui usia para pengembangnya. Sebagian dari kami mungkin sudah meninggal ketika penambangan masih berlangsung. Semoga manfaat MAXSAVE menjadi amal jariyah dan terus membawa kebaikan.</p>
+      <p data-message="liability">Penyalahgunaan koin bertentangan dengan niat pendiri. Kami tidak menghendaki perbuatan buruk itu menjadi keburukan jariyah dari pengembang. Pengembang tidak bertanggung jawab atas penyalahgunaan oleh pihak lain sejauh diizinkan hukum yang berlaku. Setiap orang bertanggung jawab atas tindakannya sendiri.</p>
     </section>
     <section id="install">
-      <h2>1. Instal miner dan wallet</h2>
-      <p>Panduan ini memakai prototipe lokal. Reward dan transfer hanya menggunakan MSV uji.</p>
-      <p>Siapkan Git dan Python 3.8 atau lebih baru. Gunakan Terminal di macOS/Linux atau PowerShell di Windows. Jalankan perintah berurutan. Jika clone dan pembuatan .venv sudah berhasil, lanjutkan dari pembaruan pip.</p>
+      <h2 data-message="install">1. Instal miner dan wallet</h2>
+      <p data-message="testOnly">Panduan ini memakai prototipe lokal. Reward dan transfer hanya menggunakan MSV uji.</p>
+      <p data-message="requirements">Siapkan Git dan Python 3.8 atau lebih baru. Gunakan Terminal di macOS/Linux atau PowerShell di Windows. Jalankan perintah berurutan. Jika clone dan pembuatan .venv sudah berhasil, lanjutkan dari pembaruan pip.</p>
       <div class="switch" role="group" aria-label="Sistem operasi"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div>
-      <div class="code"><pre><code id="install-command">git clone --branch feat/miner-wallet-address https://github.com/maxtradeadv/MAXSAVE.git
+      <div class="code"><pre dir="ltr" translate="no"><code id="install-command">git clone --branch feat/wallet-global-languages https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
-.venv/bin/python -m pip install --only-binary=:all: -r requirements-local.txt</code></pre><button type="button" data-copy="install-command">Salin</button></div>
+.venv/bin/python -m pip install --only-binary=:all: -r requirements-local.txt</code></pre><button type="button" data-copy="install-command" data-message="copy">Salin</button></div>
     </section>
     <section id="wallet-app">
-      <h2>2. Buka wallet dan salin alamat</h2>
-      <p>Jalankan perintah ini dan biarkan Terminal terbuka. Buka alamat yang dicetak di browser. Buat wallet jika diminta, lalu klik <strong>Salin alamat</strong> atau <strong>Salin perintah miner</strong>.</p>
-      <div class="code"><pre><code id="wallet-app-command">.venv/bin/python -m maxsave.wallet_ui</code></pre><button type="button" data-copy="wallet-app-command">Salin</button></div>
+      <h2 data-message="open">2. Buka wallet dan salin alamat</h2>
+      <p data-message="openSteps">Jalankan perintah ini dan biarkan Terminal terbuka. Buka alamat yang dicetak di browser. Buat wallet jika diminta, lalu klik <strong>Salin alamat</strong> atau <strong>Salin perintah miner</strong>.</p>
+      <div class="code"><pre dir="ltr" translate="no"><code id="wallet-app-command">.venv/bin/python -m maxsave.wallet_ui</code></pre><button type="button" data-copy="wallet-app-command" data-message="copy">Salin</button></div>
     </section>
     <section id="mining">
-      <h2>3. Tambang ke alamat wallet</h2>
-      <p>Buka aplikasi wallet lokal dan lihat <strong>Saldo uji → Alamat publik</strong>. Klik <strong>Salin perintah miner</strong> agar alamat dan profil jaringan terisi otomatis. Untuk mengisinya sendiri, klik <strong>Salin alamat</strong> dan ganti <code>ALAMAT_WALLET</code> pada perintah ini. Jalankan di tab Terminal baru dari folder MAXSAVE.</p>
-      <div class="code"><pre><code id="mine-command">.venv/bin/python -m maxsave.local mine-cpu ALAMAT_WALLET</code></pre><button type="button" data-copy="mine-command">Salin</button></div>
-      <p>Miner mencetak blok yang tersimpan. Saldo wallet diperbarui otomatis dan reward bisa dikirim setelah matang. Jika wallet dibuka dengan <code>--network testnet</code>, gunakan opsi yang sama sebelum <code>mine-cpu</code>. Tekan Ctrl+C untuk berhenti atau sebelum mengirim dari wallet yang sama. Reward berupa MSV uji.</p>
+      <h2 data-message="mine">3. Tambang ke alamat wallet</h2>
+      <p data-message="mineSteps">Buka aplikasi wallet lokal dan lihat <strong>Saldo uji → Alamat wallet</strong>. Klik <strong>Salin perintah miner</strong> agar alamat dan profil jaringan terisi otomatis. Untuk mengisinya sendiri, klik <strong>Salin alamat</strong> dan ganti <code>ALAMAT_WALLET</code> pada perintah ini. Jalankan di tab Terminal baru dari folder MAXSAVE.</p>
+      <div class="code"><pre dir="ltr" translate="no"><code id="mine-command">.venv/bin/python -m maxsave.local mine-cpu ALAMAT_WALLET</code></pre><button type="button" data-copy="mine-command" data-message="copy">Salin</button></div>
+      <p data-message="mineResult">Miner mencetak blok yang tersimpan. Saldo wallet diperbarui otomatis dan reward bisa dikirim setelah matang. Jika wallet dibuka dengan <code>--network testnet</code>, gunakan opsi yang sama sebelum <code>mine-cpu</code>. Tekan Ctrl+C untuk berhenti atau sebelum mengirim dari wallet yang sama. Reward berupa MSV uji.</p>
     </section>
     <section id="wallet">
-      <h2>Alternatif buat wallet lewat Terminal</h2>
-      <p>Masukkan kata sandi dua kali. Perintah ini mencetak alamat publik. Untuk membuka wallet yang sudah ada, jalankan <code>wallet-open</code>.</p>
-      <div class="code"><pre><code id="wallet-command">.venv/bin/python -m maxsave.local wallet-create</code></pre><button type="button" data-copy="wallet-command">Salin</button></div>
-      <p>Data profil lokal disimpan di <code>~/.maxsave-local</code>. Simpan cadangan <code>wallet.pem</code> terenkripsi secara terpisah.</p>
+      <h2 data-message="terminalWallet">Alternatif buat wallet lewat Terminal</h2>
+      <p data-message="terminalSteps">Masukkan kata sandi dua kali. Perintah ini mencetak alamat publik. Untuk membuka wallet yang sudah ada, jalankan <code>wallet-open</code>.</p>
+      <div class="code"><pre dir="ltr" translate="no"><code id="wallet-command">.venv/bin/python -m maxsave.local wallet-create</code></pre><button type="button" data-copy="wallet-command" data-message="copy">Salin</button></div>
+      <p data-message="storage">Data profil lokal disimpan di <code>~/.maxsave-local</code>. Simpan cadangan <code>wallet.pem</code> terenkripsi secara terpisah.</p>
     </section>
     <section id="password">
-      <h2>Kata sandi dan cadangan</h2>
-      <p>Kenali wallet dari alamat publiknya. Simpan kata sandi di manajer kata sandi dengan nama yang mudah dikenali. Gunakan menu <strong>Ganti kata sandi</strong> di aplikasi lokal, lalu buat cadangan baru. Cadangan lama tetap memakai kata sandi lamanya. Jika kata sandi hilang, prototipe ini tidak bisa meresetnya.</p>
+      <h2 data-message="password">Kata sandi dan cadangan</h2>
+      <p data-message="passwordSteps">Kenali wallet dari alamat publiknya. Simpan kata sandi di manajer kata sandi dengan nama yang mudah dikenali. Gunakan menu <strong>Ganti kata sandi</strong> di aplikasi lokal, lalu buat cadangan baru. Cadangan lama tetap memakai kata sandi lamanya. Jika kata sandi hilang, prototipe ini tidak bisa meresetnya.</p>
     </section>
     <section id="transfer">
-      <h2>Transfer antar wallet</h2>
-      <p>Bagian ini untuk CLI. Minta alamat publik wallet penerima. Ganti <code>ALAMAT_PENERIMA</code> dan jumlah atom, lalu masukkan kata sandi wallet pengirim di terminal.</p>
-      <div class="code"><pre><code id="send-command">.venv/bin/python -m maxsave.local send ALAMAT_PENERIMA 1
-.venv/bin/python -m maxsave.local balance ALAMAT_PENERIMA</code></pre><button type="button" data-copy="send-command">Salin</button></div>
-      <p>Wallet bisa menggabungkan beberapa reward yang sudah bisa dikirim dan mengembalikan kembalian ke pengirim. Perintah send menandatangani dan langsung mencatat transfer ke blok. Saldo pengirim berkurang sesuai nominal. Reward mining tetap menunggu sampai penambangan berikutnya dijalankan secara terpisah. Periksa saldo penerima pada rantai lokal yang sama. Untuk wallet lama, jalankan <code>wallet-open</code> sekali agar alamat otomatis tersedia.</p>
+      <h2 data-message="transfer">Transfer antar wallet</h2>
+      <p data-message="transferSteps">Bagian ini untuk CLI. Minta alamat publik wallet penerima. Ganti <code>ALAMAT_PENERIMA</code> dan jumlah atom, lalu masukkan kata sandi wallet pengirim di terminal.</p>
+      <div class="code"><pre dir="ltr" translate="no"><code id="send-command">.venv/bin/python -m maxsave.local send ALAMAT_PENERIMA 1
+.venv/bin/python -m maxsave.local balance ALAMAT_PENERIMA</code></pre><button type="button" data-copy="send-command" data-message="copy">Salin</button></div>
+      <p data-message="transferResult">Wallet bisa menggabungkan beberapa reward yang sudah bisa dikirim dan mengembalikan kembalian ke pengirim. Perintah send menandatangani dan langsung mencatat transfer ke blok. Saldo pengirim berkurang sesuai nominal. Reward mining tetap menunggu sampai penambangan berikutnya dijalankan secara terpisah. Periksa saldo penerima pada rantai lokal yang sama. Untuk wallet lama, jalankan <code>wallet-open</code> sekali agar alamat otomatis tersedia.</p>
     </section>
     <section id="network">
-      <h2>Status sinkronisasi</h2>
-      <p>Sinkronisasi otomatis lewat internet umum masih dalam pengembangan. Tujuannya agar wallet menemukan node, mengejar blok yang tertinggal, dan memperbarui saldo ketika koneksi kembali. Panduan ini bisa dipakai untuk mencoba mining dan transfer pada rantai uji lokal.</p>
-      <p><a href="https://github.com/maxtradeadv/MAXSAVE/blob/feat/miner-wallet-address/docs/FIRST_MINING.md#trial-transfer-otomatis-lewat-wi-fi-privat">Dokumentasi teknis uji antarperangkat</a></p>
+      <h2 data-message="sync">Status sinkronisasi</h2>
+      <p data-message="syncDetail">Sinkronisasi otomatis lewat internet umum masih dalam pengembangan. Tujuannya agar wallet menemukan node, mengejar blok yang tertinggal, dan memperbarui saldo ketika koneksi kembali. Panduan ini bisa dipakai untuk mencoba mining dan transfer pada rantai uji lokal.</p>
+      <p><a href="https://github.com/maxtradeadv/MAXSAVE/blob/feat/wallet-global-languages/docs/FIRST_MINING.md#trial-transfer-otomatis-lewat-wi-fi-privat" data-message="technical">Dokumentasi teknis uji antarperangkat</a></p>
     </section>
     <p id="status" class="status" role="status"></p>
   </main>
-  <footer><span>MAXSAVE / Pratinjau publik</span><button id="install-app" type="button" hidden>Pasang MAXSAVE</button></footer>
+  <footer><span data-message="publicPreview">MAXSAVE / Pratinjau publik</span><button data-message="addApp" id="install-app" type="button" hidden>Pasang MAXSAVE</button></footer>
 </body>
 </html>

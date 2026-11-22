@@ -55,3 +55,7 @@ h1 {
   .intro, .principles, .pledge { grid-template-columns: 1fr; }
   .coin { max-width: 17rem; }
 }
+.language { display: inline-flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .9rem; }
+.language select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); padding: .35rem; }
+.code pre { text-align: left; }
+html[dir="rtl"] h1 { letter-spacing: 0; }

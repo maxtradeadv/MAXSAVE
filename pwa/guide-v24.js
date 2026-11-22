@@ -3,12 +3,51 @@
 const platformButtons = document.querySelectorAll("[data-platform]");
 const status = document.querySelector("#status");
 let platform = "posix";
+const language = document.querySelector("#language");
+const localized = Array.from(document.querySelectorAll("[data-message]"), element => ({
+  element,
+  original: Array.from(element.childNodes, node => node.cloneNode(true))
+}));
+
+function message(key, fallback) {
+  return messages[key][languages.indexOf(language.value)] ?? fallback;
+}
+
+function setLanguage(value) {
+  language.value = languages.includes(value) ? value : "id";
+  document.documentElement.lang = language.value;
+  document.documentElement.dir = language.value === "ar" ? "rtl" : "ltr";
+  document.title = "MAXSAVE (MSV) — " + message("title", "Koin untuk semua");
+  for (const {element, original} of localized) {
+    const translation = message(element.dataset.message, null);
+    if (translation === null) {
+      element.replaceChildren(...original.map(node => node.cloneNode(true)));
+    } else {
+      element.textContent = translation;
+    }
+  }
+  status.textContent = "";
+}
+
+try {
+  setLanguage(localStorage.getItem("maxsave.pwa.language"));
+} catch {
+  setLanguage("id");
+}
+language.addEventListener("change", () => {
+  setLanguage(language.value);
+  try {
+    localStorage.setItem("maxsave.pwa.language", language.value);
+  } catch {
+    // Keep the current choice for this page.
+  }
+});
 
 function render() {
   const python = platform === "windows" ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
   const create = platform === "windows" ? "py -3" : "python3";
   document.querySelector("#install-command").textContent = [
-    "git clone --branch feat/miner-wallet-address https://github.com/maxtradeadv/MAXSAVE.git",
+    "git clone --branch feat/wallet-global-languages https://github.com/maxtradeadv/MAXSAVE.git",
     "cd MAXSAVE",
     create + " -m venv .venv",
     python + " -m pip install --upgrade pip",
@@ -38,16 +77,16 @@ for (const button of document.querySelectorAll("[data-copy]")) {
     const text = document.getElementById(button.dataset.copy).textContent;
     try {
       await navigator.clipboard.writeText(text);
-      status.textContent = "Perintah disalin.";
+      status.textContent = message("copied", "Perintah disalin.");
     } catch {
-      status.textContent = "Salin perintah secara manual dari kotak kode.";
+      status.textContent = message("copyManual", "Salin perintah secara manual dari kotak kode.");
     }
   });
 }
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js").catch(() => {
-    status.textContent = "Panduan tetap bisa dibaca. Penyimpanan offline belum aktif.";
+    status.textContent = message("offlineError", "Panduan tetap bisa dibaca. Penyimpanan offline belum aktif.");
   });
 }
 
