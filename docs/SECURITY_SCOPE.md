@@ -43,3 +43,32 @@ specification must preserve these properties and receive independent review.
 In the prototype, the caller can select the reward tier. The cap tests
 verify the issuance limit, while fair distribution and production reward
 selection remain separate research work.
+
+## Balance integrity and wallet authorization review
+
+A block that changes a signed recipient or increases its outputs without
+matching inputs is rejected even when it meets the test work target.
+The regression reopens the SQLite store after rejection and checks that
+the tip and ledger are unchanged. The original signed payment is then
+accepted. The loopback wallet also rejects transfers with an invalid
+password, missing session token or foreign browser origin. The wallet
+test compares status before and after these rejected requests.
+
+### Remaining exposure
+
+- **Wallet files and passwords.** The prototype encrypts the private key
+  at rest. It accepts weak passwords; someone with a copy of `wallet.pem`
+  can attempt password guesses offline. An old backup remains usable
+  with its original password after a password change. Treat backup
+  protection and key rotation after suspected exposure as separate work.
+- **Local device integrity.** The local wallet trusts address metadata
+  and software on the host. A fingerprint in `wallet-public.json`
+  identifies the encrypted file but does not authenticate the address
+  stored beside it. If local files or the wallet app are untrusted, the
+  browser can show a misleading address or balance. Verify a reward
+  address against a trusted copy before mining. A node with a clean
+  checkout and verified chain can independently check the on-chain state.
+- **Proof of Work and reorgs.** The current work target is a test fixture
+  and the miner supplies a reward tier. A branch replacement can undo
+  a formerly confirmed transfer. Independent review of reward selection,
+  fork handling, and the production target remains open.

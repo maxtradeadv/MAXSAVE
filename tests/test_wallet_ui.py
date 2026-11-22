@@ -23,10 +23,10 @@ class WalletUiTests(unittest.TestCase):
                 token = re.search(rb'name="maxsave-session" content="([^"]+)"',
                                   page.read()).group(1).decode()
 
-                def request(action, data, origin=None):
+                def request(action, data, origin=None, *, session_token=token):
                     connection.request("POST", "/api/" + action, json.dumps(data),
                                        {"Origin": origin or "http://" + server.authority,
-                                        "X-MAXSAVE-Session": token,
+                                        "X-MAXSAVE-Session": session_token,
                                         "Content-Type": "application/json"})
                     response = connection.getresponse()
                     return response.status, json.loads(response.read())
@@ -63,6 +63,9 @@ class WalletUiTests(unittest.TestCase):
                 spend = {"password": password, "recipient": recipient, "atoms": "1"}
                 self.assertEqual(request("send", spend)[0], 400)
                 spend["password"] = replacement
+                self.assertEqual(request("send", spend, session_token="")[0], 403)
+                self.assertEqual(request("send", spend, "http://example.test")[0], 403)
+                self.assertEqual(request("status", {})[1], after)
                 status, sent = request("send", spend)
                 self.assertEqual((status, sent["height"]), (200, 5))
                 self.assertEqual(int(sent["spendable_next_block_atoms"]),
