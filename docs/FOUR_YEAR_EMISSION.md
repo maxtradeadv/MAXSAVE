@@ -140,3 +140,36 @@ limits. The 1% cap is worth comparing further because the larger
 allowance showed no extra improvement in these medians. The result
 does not characterize rare boundary concentrations, adversarial
 source selection, or all 25 eras.
+
+## Unique Nugget of exactly 100 MSV
+
+A fixed 100 MSV prize at the old illustrative 3% frequency would cost
+78,103,455 MSV in expectation over 26,034,485 eligible blocks. This
+would use about 79% of the lifetime cap before other rewards. The rate
+also exceeds the entire per-block budget in the closing era of either
+schedule, even with all other rewards set to zero.
+
+The comparison below reserves up to one quarter of each era's budget
+for whole 100 MSV prizes. This fraction is a research input. Each era
+reserves `floor(era_budget_atoms / (4 * prize_atoms))` prizes. Unreserved
+atoms, including the rounding residue, are available for other tiers.
+
+| Reduction every four years | First four years, maximum prizes | Final three years, maximum prizes |
+| --- | ---: | ---: |
+| 25% | 61,925 | 46 |
+| 50% | 123,749 | 0 |
+
+With the 25% reduction, 46 prizes across 788,924 closing-era blocks
+would be about one prize per 17,150 eligible blocks if all slots were
+used. The ratio is a budget ceiling. It does not define lottery odds or
+show that the remaining prize pool is available at an individual height.
+An implementation still needs branch-local accounting and a validated
+rule for deciding when a full prize can be paid. The next research test
+must compare winner selection against withholding and reorgs before
+activating variable rewards on a separate test profile.
+
+```bash
+cd research/reward-simulation
+python3 -B unique_nugget_budget.py
+python3 -B -m unittest test_unique_nugget_budget -v
+```
