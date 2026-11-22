@@ -8,7 +8,7 @@ import sqlite3
 
 from .block_store import BlockStore
 from .local import (
-    _default_address, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet, pending_summary,
+    _default_address, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet, pending_summary, send_saved,
 )
 from .peer import LocalPeer
 
@@ -19,8 +19,8 @@ FILES = {"/": ("index.html", "text/html; charset=utf-8"),
          "/wallet.js": ("wallet.js", "text/javascript; charset=utf-8")}
 
 
-def _summary(address, tip):
-    summary = account_summary(address, tip)
+def _summary(address, tip, reward_cutoff=None):
+    summary = account_summary(address, tip, reward_cutoff=reward_cutoff)
     for key in ("spendable_next_block_atoms", "immature_atoms"):
         summary[key] = str(summary[key])
     return summary
@@ -42,7 +42,7 @@ class WalletSession:
                 return {"wallet_exists": True, "needs_open": True}
             store = BlockStore(self.store_path) if self.store_path.is_file() else None
             peer = store.restore() if store else LocalPeer()
-            return {"wallet_exists": True, **_summary(address, peer.tip),
+            return {"wallet_exists": True, **_summary(address, peer.tip, store.reward_cutoff() if store else None),
                     "pending_transfer": pending_summary(store) if store else None}
 
         if action == "cancel":
@@ -92,21 +92,20 @@ class WalletSession:
                 raise ValueError("Jumlah atom harus bilangan bulat positif.")
             if not atoms.isascii() or not atoms.isdecimal():
                 raise ValueError("Jumlah atom harus bilangan bulat positif.")
-            store.queue_transfer(wallet.transfer(peer.tip, data.get("recipient"), int(atoms)))
-            return {"wallet_exists": True, **_summary(address, peer.tip),
-                    "pending_transfer": pending_summary(store)}
-
-        confirmation = None
-        for _ in range(count):
-            result = mine_saved(peer, store, address)
-            if "confirmed_transfer" in result:
-                confirmation = {**result["confirmed_transfer"], "height": result["height"]}
-        summary = {"wallet_exists": True, **_summary(address, peer.tip),
+            result = send_saved(peer, store, wallet, data.get("recipient"), int(atoms))
+            confirmation = {**result["confirmed_transfer"], "height": result["height"]}
+        else:
+            confirmation = None
+            for _ in range(count):
+                result = mine_saved(peer, store, address)
+                if "confirmed_transfer" in result:
+                    confirmation = {**result["confirmed_transfer"], "height": result["height"]}
+        summary = {"wallet_exists": True, **_summary(address, peer.tip, store.reward_cutoff()),
                    "last_block": result["block"], "blocks_mined": count,
                    "pending_transfer": pending_summary(store)}
         if confirmation:
             summary["confirmed_transfer"] = confirmation
-            summary["recipient_balance"] = _summary(confirmation["recipient"], peer.tip)
+            summary["recipient_balance"] = _summary(confirmation["recipient"], peer.tip, store.reward_cutoff())
         return summary
 
 

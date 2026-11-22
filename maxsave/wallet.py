@@ -31,14 +31,14 @@ class Wallet:
     def balance(self, tip):
         return balance_for(self.address, tip)
 
-    def transfer(self, tip, recipient, atoms):
+    def transfer(self, tip, recipient, atoms, *, reward_cutoff=None):
         """Build a signed transfer using spendable outputs from the snapshot."""
         decode_hex(recipient, 32)
         if type(atoms) is not int or not 0 < atoms <= CAP:
             raise ValueError("invalid transfer amount")
 
         eligible = [(coin.atoms, coin_id) for coin_id, coin in self._owned_coins(tip)
-                    if coin.unlock_height <= tip.height + 1]
+                    if _spendable(coin_id, coin, tip.height + 1, reward_cutoff)]
         selected = min((entry for entry in eligible if entry[0] >= atoms), default=None)
         if selected is not None:
             available, input_id = selected
@@ -63,13 +63,19 @@ class Wallet:
         return [inputs, outputs, signatures]
 
 
-def balance_for(address, tip):
+def _spendable(coin_id, coin, next_height, reward_cutoff):
+    if reward_cutoff is not None and coin_id.endswith(":reward"):
+        next_height = min(next_height, reward_cutoff)
+    return coin.unlock_height <= next_height
+
+
+def balance_for(address, tip, *, reward_cutoff=None):
     decode_hex(address, 32)
     spendable = immature = 0
     if tip.state is not None:
-        for coin in tip.state.coins.values():
+        for coin_id, coin in tip.state.coins.items():
             if coin.owner == address:
-                if coin.unlock_height <= tip.height + 1:
+                if _spendable(coin_id, coin, tip.height + 1, reward_cutoff):
                     spendable += coin.atoms
                 else:
                     immature += coin.atoms

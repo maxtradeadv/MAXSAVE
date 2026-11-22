@@ -51,15 +51,19 @@ class LocalCommandsTests(unittest.TestCase):
                 self.assertGreater(funds["spendable_next_block_atoms"], 0)
                 self.assertGreater(funds["immature_atoms"], 0)
                 self.assertEqual(json.loads(run(path, "balance")[0]), funds)
-                before = run(path, "balance")
-                queued, = map(json.loads, run(path, "send", recipient, "1"))
-                self.assertEqual(queued["pending_transfer"]["atoms"], "1")
-                self.assertEqual(run(path, "balance"), before)
-                mined, _ = map(json.loads, run(path, "mine"))
-                self.assertEqual(mined["confirmed_transfer"]["atoms"], "1")
+                before = json.loads(run(path, "balance")[0])
+                sent, after = map(json.loads, run(path, "send", recipient, "1"))
+                self.assertEqual(sent["confirmed_transfer"]["atoms"], "1")
+                self.assertEqual(after["spendable_next_block_atoms"],
+                                 before["spendable_next_block_atoms"] - 1)
+                self.assertEqual(after["immature_atoms"], before["immature_atoms"] * 2)
+                self.assertEqual(json.loads(run(path, "balance")[0]), after)
+                released = json.loads(run(path, "mine")[-1])
+                self.assertEqual(released["spendable_next_block_atoms"],
+                                 after["spendable_next_block_atoms"] + after["immature_atoms"])
                 received, = map(json.loads, run(path, "balance", recipient))
                 self.assertEqual(received["spendable_next_block_atoms"], 1)
-                self.assertEqual(received["height"], 5)
+                self.assertEqual(received["height"], 6)
 
 
     def test_wallet_open_repairs_public_metadata_for_existing_wallet(self):
@@ -120,7 +124,7 @@ class LocalCommandsTests(unittest.TestCase):
             self.assertEqual(json.loads(run(directory, "mine")[1])["address"], address)
 
 
-    def test_failed_block_write_keeps_signed_transfer_pending(self):
+    def test_failed_direct_transfer_preserves_balance_and_does_not_set_cutoff(self):
         with TemporaryDirectory() as directory:
             path = Path(directory)
             password = Wallet.generate().address
@@ -128,24 +132,19 @@ class LocalCommandsTests(unittest.TestCase):
             with patch("maxsave.local.getpass", return_value=password):
                 run(path, "wallet-create")
                 run(path, "mine", "--blocks", "4")
-                run(path, "send", recipient, "1")
             store = BlockStore(path / "blocks.sqlite3")
-            pending = store.pending()
-            self.assertIsNotNone(pending)
+            before = run(path, "balance")
             with sqlite3.connect(store.path) as connection:
                 connection.execute("""
                     CREATE TRIGGER reject_write BEFORE INSERT ON blocks
                     BEGIN SELECT RAISE(ABORT, 'test interruption'); END
                 """)
-            with self.assertRaises(SystemExit):
-                run(path, "mine")
-            self.assertEqual(store.pending(), pending)
-            self.assertEqual(store.restore().tip.height, 4)
-            with sqlite3.connect(store.path) as connection:
-                connection.execute("DROP TRIGGER reject_write")
-            run(path, "mine")
+            with patch("maxsave.local.getpass", return_value=password), self.assertRaises(SystemExit):
+                run(path, "send", recipient, "1")
+            self.assertEqual(run(path, "balance"), before)
+            self.assertIsNone(store.reward_cutoff())
             self.assertIsNone(store.pending())
-            self.assertEqual(store.restore().tip.height, 5)
+            self.assertEqual(store.restore().tip.height, 4)
 
 
 if __name__ == "__main__":

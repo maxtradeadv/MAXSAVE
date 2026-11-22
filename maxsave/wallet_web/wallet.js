@@ -62,7 +62,7 @@ async function call(action, body) {
     if (action !== "password") show(data);
     status.textContent = {
       status: "", create: "Wallet tersimpan.", open: "Alamat wallet dipulihkan.",
-      mine: data.blocks_mined + " blok tersimpan.", send: "Transfer menunggu blok. Tekan Tambang untuk melanjutkan.",
+      mine: data.blocks_mined + " blok tersimpan.", send: "Transfer tersimpan pada rantai lokal.",
       cancel: "Transfer dikeluarkan dari antrean.",
       password: "Kata sandi diganti. Buat cadangan wallet baru."
     }[action];

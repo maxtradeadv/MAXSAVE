@@ -38,7 +38,7 @@
           <div><dt>Reward mining menunggu konfirmasi</dt><dd id="immature">0 MSV</dd></div>
           <div><dt>Tinggi blok</dt><dd id="height">0</dd></div>
         </dl>
-        <p>Saldo reward bisa dikirim. Reward yang menunggu konfirmasi masuk ke saldo ini setelah blok tambahan ditambang.</p>
+        <p>Saldo reward bisa dikirim. Reward yang menunggu konfirmasi masuk ke saldo ini setelah kamu menekan Tambang dan blok baru berhasil disimpan.</p>
         <p class="label">Alamat publik</p>
         <code id="address"></code>
         <button id="copy" type="button">Salin alamat</button>
@@ -57,9 +57,9 @@
           <label>Alamat penerima <input name="recipient" spellcheck="false" pattern="[a-f0-9]{64}" maxlength="64" required></label>
           <label>Jumlah MSV uji <input name="msv" inputmode="decimal" placeholder="0,00000001" maxlength="17" required></label>
           <label>Kata sandi pengirim <input name="password" type="password" autocomplete="current-password" required></label>
-          <button>Tandatangani transfer</button>
+          <button>Tandatangani dan kirim</button>
         </form>
-        <p>Transfer baru masuk ke rantai setelah kamu menekan Tambang.</p>
+        <p>Transfer langsung masuk ke blok. Reward mining dari blok transfer tetap menunggu sampai kamu menambang sendiri.</p>
         <div id="pending" hidden>
           <p id="pending-text"></p>
           <button id="cancel-transfer" type="button">Batalkan antrean</button>

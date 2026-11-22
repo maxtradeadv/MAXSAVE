@@ -104,12 +104,14 @@ def _default_address(wallet_path):
     raise ValueError("jalankan wallet-open sekali untuk memperbarui alamat otomatis")
 
 
-def mine_saved(peer, store, address):
+def mine_saved(peer, store, address, *, transfer=None, reward_cutoff=None):
     pending = store.pending()
-    transaction = json.loads(pending) if pending else None
+    if transfer is not None and pending is not None:
+        raise ValueError("Ada antrean dari versi lama. Tambang satu blok atau batalkan antrean.")
+    transaction = transfer if transfer is not None else (json.loads(pending) if pending else None)
 
     def persist(block):
-        store.append(block, pending=pending)
+        store.append(block, pending=pending, reward_cutoff=reward_cutoff)
 
     block = mine_on_tip(peer, address, tier=1,
                         transactions=[transaction] if transaction else (), persist=persist)
@@ -123,6 +125,16 @@ def mine_saved(peer, store, address):
     return result
 
 
+def send_saved(peer, store, wallet, recipient, atoms):
+    cutoff = store.reward_cutoff()
+    eligible_height = peer.tip.height + 1
+    if cutoff is not None:
+        eligible_height = min(cutoff, eligible_height)
+    transaction = wallet.transfer(peer.tip, recipient, atoms, reward_cutoff=eligible_height)
+    return mine_saved(peer, store, wallet.address, transfer=transaction,
+                      reward_cutoff=eligible_height)
+
+
 def pending_summary(store):
     pending = store.pending()
     if pending is None:
@@ -131,8 +143,8 @@ def pending_summary(store):
     return {"recipient": recipient, "atoms": str(atoms)}
 
 
-def account_summary(address, tip):
-    funds = balance_for(address, tip)
+def account_summary(address, tip, *, reward_cutoff=None):
+    funds = balance_for(address, tip, reward_cutoff=reward_cutoff)
     return {"height": tip.height, "address": address,
             "spendable_next_block_atoms": funds.spendable_next_block,
             "immature_atoms": funds.immature, "network": "local-test"}
@@ -231,13 +243,11 @@ def main(argv=None):
         peer = store.restore()
 
         if args.command == "send":
-            store.queue_transfer(wallet.transfer(peer.tip, args.recipient, args.atoms))
-            print(json.dumps({"pending_transfer": pending_summary(store), "network": "local-test"}))
-            return
-        if args.command == "mine":
+            print(json.dumps(send_saved(peer, store, wallet, args.recipient, args.atoms)))
+        elif args.command == "mine":
             for _ in range(args.blocks):
                 print(json.dumps(mine_saved(peer, store, address)))
-        print(json.dumps(account_summary(address, peer.tip)))
+        print(json.dumps(account_summary(address, peer.tip, reward_cutoff=store.reward_cutoff())))
     except (OSError, ValueError, TypeError, sqlite3.Error) as exc:
         parser.exit(1, f"MAXSAVE lokal: {exc}\n")
 

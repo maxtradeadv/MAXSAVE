@@ -1,10 +1,10 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Jalankan dari checkout branch `prototype/queue-wallet-transfers` atau branch
+Jalankan dari checkout branch `fix/direct-wallet-transfer` atau branch
 yang sudah memuatnya. Gunakan Git dan Python 3.8 atau lebih baru.
 
 ```bash
-git clone --branch prototype/queue-wallet-transfers https://github.com/maxtradeadv/MAXSAVE.git
+git clone --branch fix/direct-wallet-transfer https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -35,13 +35,17 @@ dibelanjakan pada blok berikutnya akan tercantum sebagai
 sebagai fixture testnet lokal. Semua reward hanya untuk pengujian.
 
 `wallet-open` membuka wallet dan mencetak ulang alamat publiknya.
-`send ALAMAT_PENERIMA JUMLAH_ATOM` meminta kata sandi, lalu menandatangani
-dan menyimpan transfer di antrean. Jalankan `mine` untuk memasukkannya
-ke blok berikutnya. Pada antarmuka, gunakan **Tandatangani transfer**,
-kemudian **Tambang**. Menandatangani transfer sendiri tidak mengubah saldo
-atau tinggi blok. Antrean lokal menampung satu transfer dan bisa
-dibatalkan sebelum ditambang. Cek hasil dengan
-`balance ALAMAT_PENERIMA` pada direktori data rantai yang sama.
+`send ALAMAT_PENERIMA JUMLAH_ATOM` meminta kata sandi dan langsung
+mencatat transfer dalam blok baru. Di aplikasi, klik **Tandatangani dan
+kirim**. Saldo reward pengirim berkurang sebesar nominal transfer.
+Wallet lokal menahan reward yang belum siap beserta reward baru dari
+blok transfer di bagian **Reward mining menunggu konfirmasi**. Saat
+pengguna menjalankan `mine` atau klik **Tambang**, wallet melepas penundaan
+dan menghitung saldo dengan aturan kematangan rantai biasa. Ini kebijakan
+wallet lokal dan tidak mengubah validasi blok. Cek hasil transfer dengan
+`balance ALAMAT_PENERIMA` pada rantai yang sama. Jika ada antrean dari
+versi sebelumnya, selesaikan dengan menambang atau batalkan lewat wallet.
+
 CLI menyimpan metadata alamat publik terpisah agar mining tidak perlu
 membuka kunci privat. Wallet dapat menggabungkan hingga 128 bagian saldo
 yang sudah bisa dibelanjakan. Kembalian dikirim ke alamat pengirim.
@@ -100,7 +104,7 @@ terlihat. Tidak ada reset kata sandi atau seed recovery dalam prototipe.
 
 Pada branch LAN, kedua Mac dapat bertukar blok uji tanpa berkas.
 Buat wallet penerima di MacBook, salin alamatnya, lalu kirim saldo uji
-ke alamat itu di aplikasi iMac, lalu tambang blok untuk mencatatnya.
+ke alamat itu di aplikasi iMac dengan **Tandatangani dan kirim**.
 Untuk trial awal cukup iMac yang
 menambang. Tutup aplikasi wallet pada kedua komputer sesudah transfer.
 Jalankan perintah di bawah dari folder MAXSAVE masing-masing.

@@ -58,18 +58,18 @@ class WalletUiTests(unittest.TestCase):
                 self.assertEqual(request("send", spend)[0], 400)
                 spend["password"] = replacement
                 status, sent = request("send", spend)
-                self.assertEqual((status, sent["height"]), (200, 4))
-                self.assertEqual(sent["spendable_next_block_atoms"], mined["spendable_next_block_atoms"])
-                self.assertEqual(sent["immature_atoms"], mined["immature_atoms"])
-                self.assertEqual(sent["pending_transfer"], {"recipient": recipient, "atoms": "1"})
-                self.assertEqual(request("status", {})[1]["pending_transfer"], sent["pending_transfer"])
-                self.assertEqual(request("send", spend)[0], 400)
-                self.assertIsNone(request("cancel", {})[1]["pending_transfer"])
-                self.assertEqual(request("send", spend)[0], 200)
+                self.assertEqual((status, sent["height"]), (200, 5))
+                self.assertEqual(int(sent["spendable_next_block_atoms"]),
+                                 int(mined["spendable_next_block_atoms"]) - 1)
+                self.assertEqual(int(sent["immature_atoms"]), int(mined["immature_atoms"]) * 2)
+                self.assertEqual(sent["recipient_balance"]["spendable_next_block_atoms"], "1")
+                after = request("status", {})[1]
+                self.assertEqual(after["spendable_next_block_atoms"], sent["spendable_next_block_atoms"])
+                self.assertIsNone(after["pending_transfer"])
                 status, confirmed = request("mine", {"blocks": 1})
-                self.assertEqual((status, confirmed["height"]), (200, 5))
-                self.assertIsNone(confirmed["pending_transfer"])
-                self.assertEqual(confirmed["recipient_balance"]["spendable_next_block_atoms"], "1")
+                self.assertEqual((status, confirmed["height"]), (200, 6))
+                self.assertEqual(int(confirmed["spendable_next_block_atoms"]),
+                                 int(sent["spendable_next_block_atoms"]) + int(sent["immature_atoms"]))
             finally:
                 connection.close()
                 server.shutdown()
