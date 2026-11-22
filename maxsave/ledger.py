@@ -1,10 +1,12 @@
 """Branch-local accounting for the local prototype. Spends require Ed25519 authorization."""
+from bisect import bisect_right
 from dataclasses import dataclass
 import json
 from types import MappingProxyType
 from typing import Mapping
 
 from .core import Chain, sha256d
+from .network import DISCOVERY_GENESIS_ID
 from .signing import LOCAL_GENESIS_ID, decode_hex, signing_message, verify_spend
 
 
@@ -13,6 +15,18 @@ TARGET_BLOCKS = 26_034_485
 RAW_TENTHS = (0, 2, 10, 100, 1000)
 MATURITY = 2
 MAX_INPUTS = 128
+
+# Consensus values for the experimental discovery profile, in integer atoms.
+DISCOVERY_TIERS = (("Empty", 0), ("Dust", 574_449_559), ("Small", 690_000_000),
+                   ("Large", 699_000_000), ("Unique Nugget", 700_000_000))
+DISCOVERY_BOUNDARIES = (40, 70, 90, 97)
+DISCOVERY_DOMAIN = b"MSV-DISCOVERY-REWARD-v1\x00"
+
+
+def discovery_tier(source_id):
+    digest = sha256d(DISCOVERY_DOMAIN + source_id)
+    bucket = (int.from_bytes(digest, "big") * 100) >> 256
+    return DISCOVERY_TIERS[bisect_right(DISCOVERY_BOUNDARIES, bucket)]
 
 
 def encode_payload(miner, tier, transactions):
@@ -115,14 +129,20 @@ class LedgerChain(Chain):
 
     def _next_state(self, parent, block, block_id):
         miner, tier, transactions = _payload(block.payload)
+        discovery = self.genesis_id == DISCOVERY_GENESIS_ID
+        if discovery and tier != 0:
+            raise ValueError("discovery block must have zero in the reserved tier field")
         previous = parent.state
         issued = previous.issued if previous else 0
         coins = dict(previous.coins) if previous else {}
         height = parent.height + 1
         for transaction in transactions:
             _apply_transaction(coins, transaction, height, self.genesis_id)
-        if previous:
-            nominal = CAP * RAW_TENTHS[tier] * 50 // (TARGET_BLOCKS * 10 * 198)
+        if previous and (not discovery or parent.height <= TARGET_BLOCKS):
+            if discovery:
+                _, nominal = discovery_tier(block_id)
+            else:
+                nominal = CAP * RAW_TENTHS[tier] * 50 // (TARGET_BLOCKS * 10 * 198)
             amount = min(nominal, CAP - issued)
             if amount:
                 reward_id = f"{block_id.hex()}:reward"

@@ -43,7 +43,8 @@ class LedgerTests(unittest.TestCase):
                          Coin(self.alice_owner, self.amount, 4))
 
     def test_genesis_has_no_allocation_and_rewards_follow_the_prior_miner(self):
-        for network, genesis in NETWORKS.items():
+        for network in ("local", "testnet"):
+            genesis = NETWORKS[network]
             for first_miner, next_miner in (
                 (self.alice_owner, self.bob_owner),
                 (self.bob_owner, self.alice_owner),

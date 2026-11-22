@@ -3,6 +3,7 @@ from dataclasses import replace
 
 from .core import Block, Header, LOCAL_TARGET, MAX_PAYLOAD, sha256d
 from .ledger import encode_payload
+from .network import DISCOVERY_GENESIS_ID
 from .peer import LocalPeer
 
 
@@ -31,7 +32,7 @@ def search(parent, payload, target=LOCAL_TARGET, *, start=0, attempts=DEFAULT_AT
 def mine_on_tip(peer, miner, tier=0, transactions=(), *, start=0, attempts=DEFAULT_ATTEMPTS, persist=None):
     """Mine and submit one block against the loopback peer's fixed local target."""
     parent = peer.tip.block.header.block_id
-    payload = encode_payload(miner, tier, transactions)
+    payload = encode_payload(miner, 0 if peer.genesis_id == DISCOVERY_GENESIS_ID else tier, transactions)
     block = search(parent, payload, start=start, attempts=attempts)
     if block is not None:
         peer.add_on_tip(block, persist=persist)

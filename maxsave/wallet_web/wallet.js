@@ -115,11 +115,13 @@ async function copyValue(value, message) {
 
 function show(data) {
   if (data.sync !== undefined) showRelay(data.sync);
-  document.querySelector("#network-label").textContent =
+  document.querySelector("#network-label").textContent = data.network === "discovery-testnet" ?
+    t("Testnet Discovery · MSV uji", "Discovery testnet · Test MSV") :
     data.network === "isolated-testnet" ? t("Testnet terpisah · MSV uji", "Isolated testnet · Test MSV") : t("Jaringan lokal · MSV uji", "Local network · Test MSV");
   receiveOnly = data.receive_only === true;
   walletOpen = Boolean(data.address);
-  const network = data.network === "isolated-testnet" ? " --network testnet" : "";
+  const network = {"isolated-testnet": " --network testnet",
+                   "discovery-testnet": " --network discovery"}[data.network] || "";
   const python = navigator.platform.startsWith("Win") ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
   document.querySelector("#receiver-mode").hidden = !receiveOnly;
   for (const section of document.querySelectorAll("[data-local-writer]")) {

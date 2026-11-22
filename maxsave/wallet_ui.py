@@ -12,7 +12,7 @@ from .lan_sync import relay_lan
 from .local import (
     _default_address, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet, pending_summary, send_saved, wallet_writer,
 )
-from .network import NETWORKS, default_data_dir
+from .network import NETWORKS, NETWORK_LABELS, default_data_dir
 from .peer import LocalPeer, local_host
 from .transfer_proof import recent_wallet_outputs
 
@@ -197,8 +197,8 @@ class Handler(BaseHTTPRequestHandler):
                 result["sync"] = self.server.relay_status
             if self.server.session.receive_only:
                 result["receive_only"] = True
-            if self.server.session.network == "testnet":
-                result["network"] = "isolated-testnet"
+            if self.server.session.network != "local":
+                result["network"] = NETWORK_LABELS[self.server.session.network]
             self._json(200, result)
 
 
@@ -228,8 +228,8 @@ def main():
     if not 0 <= args.port <= 65535 or not 1 <= args.lan_port <= 65535:
         parser.error("port wallet: 0–65535; port LAN: 1–65535")
     endpoint = args.lan_peer or args.lan_receive
-    if args.vpn and (args.network != "testnet" or not endpoint):
-        parser.error("--vpn memerlukan --network testnet dan mode pengirim atau penerima.")
+    if args.vpn and (args.network == "local" or not endpoint):
+        parser.error("--vpn memerlukan profil testnet atau discovery dan mode pengirim atau penerima.")
     if args.vpn and args.lan_receive and not args.allow_peer:
         parser.error("Penerima VPN memerlukan --allow-peer dengan alamat VPN pengirim.")
     if args.allow_peer and not args.lan_receive:

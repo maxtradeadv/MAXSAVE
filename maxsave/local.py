@@ -15,8 +15,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from .block_store import BlockStore
 from .checkpoint import load_checkpoint, save_checkpoint
+from .ledger import TARGET_BLOCKS, discovery_tier
 from .miner import DEFAULT_ATTEMPTS, NONCE_SPACE, mine_on_tip
-from .network import NETWORKS, default_data_dir
+from .network import DISCOVERY_GENESIS_ID, NETWORKS, NETWORK_LABELS, default_data_dir
 from .peer import local_host
 from .signing import decode_hex
 from .transfer_proof import inspect_block, transfer_receipt
@@ -137,6 +138,11 @@ def mine_saved(peer, store, address, *, transfer=None, reward_cutoff=None, attem
         raise ValueError("local nonce window exhausted; previous blocks remain saved")
     result = {"height": peer.tip.height, "block": block.header.block_id.hex(),
               "nonce": block.header.nonce, "network": "local-test"}
+    if peer.genesis_id == DISCOVERY_GENESIS_ID and 1 < peer.tip.height <= TARGET_BLOCKS + 1:
+        name, _ = discovery_tier(block.header.block_id)
+        paid = peer.tip.state.coins.get(f"{result['block']}:reward")
+        result["settled_reward"] = {"tier": name, "atoms": paid.atoms if paid else 0,
+                                    "address": paid.owner if paid else None}
     if transaction:
         recipient, atoms = transaction[1][0]
         result["confirmed_transfer"] = {"recipient": recipient, "atoms": str(atoms)}
@@ -226,7 +232,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     genesis = NETWORKS[args.network]
     args.data_dir = args.data_dir or default_data_dir(args.network)
-    network = "local-test" if args.network == "local" else "isolated-testnet"
+    network = NETWORK_LABELS[args.network]
 
     try:
         wallet_path = args.data_dir / "wallet.pem"
