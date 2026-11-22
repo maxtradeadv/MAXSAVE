@@ -24,3 +24,16 @@ also leaves production randomness, difficulty, public peer operation,
 power-loss testing, and production wallet key storage open. Production
 security and the 99-year calendar outcome cannot be inferred from this
 testnet.
+
+## Continuity after the initial node stops
+
+`test_surviving_node_can_bootstrap_new_peer_after_seed_stops` exercises the
+isolated testnet genesis with three logical nodes on one machine. The
+initial node sends three blocks. After its listener closes, the second node
+restores its own SQLite history, mines a block with a signed transfer, and
+relays four blocks to a fresh third node. The third node replays its store
+and verifies the same tip and recipient balance.
+
+The test uses a manually selected loopback peer and the fixed test target.
+Public peer discovery, independent operators on separate networks, and
+recovery of a release from mirrors remain separate acceptance checks.

@@ -5,6 +5,7 @@ import unittest
 
 from maxsave.block_store import BlockStore
 from maxsave.miner import mine_on_tip
+from maxsave.network import TESTNET_GENESIS
 from maxsave.peer import LocalPeer
 from maxsave.wallet import Wallet
 
@@ -31,6 +32,43 @@ class SingleNodeContinuityTests(unittest.TestCase):
 
             store.append(block)
             self.assertEqual(store.restore().tip, recovered.tip)
+
+    def test_surviving_node_can_bootstrap_new_peer_after_seed_stops(self):
+        genesis = TESTNET_GENESIS
+        seed = LocalPeer(genesis=genesis)
+        miner = Wallet.generate()
+        recipient = Wallet.generate()
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            survivor_store = BlockStore(root / "survivor.sqlite3", genesis=genesis)
+            newcomer_store = BlockStore(root / "newcomer.sqlite3", genesis=genesis)
+
+            for _ in range(3):
+                self.assertIsNotNone(mine_on_tip(seed, miner.address, tier=1))
+            survivor = survivor_store.restore()
+            with seed.listen():
+                with survivor.listen(persist=survivor_store.append) as port:
+                    self.assertEqual(seed.send_active_branch(port), 3)
+            seed_tip = seed.tip
+            del seed
+
+            survivor = survivor_store.restore()
+            self.assertEqual(survivor.tip, seed_tip)
+            payment = miner.transfer(survivor.tip, recipient.address, 1,
+                                     genesis_id=survivor.genesis_id)
+            block = mine_on_tip(survivor, miner.address, transactions=[payment],
+                                persist=survivor_store.append)
+            self.assertIsNotNone(block)
+            self.assertEqual(block.header.parent, seed_tip.block.header.block_id)
+
+            newcomer = newcomer_store.restore()
+            self.assertEqual(newcomer.tip.height, 0)
+            with newcomer.listen(persist=newcomer_store.append) as port:
+                self.assertEqual(survivor.send_active_branch(port), 4)
+                self.assertEqual(survivor.send_active_branch(port), 0)
+            restored = newcomer_store.restore()
+            self.assertEqual(restored.tip, survivor.tip)
+            self.assertEqual(recipient.balance(restored.tip).spendable_next_block, 1)
 
 
 if __name__ == "__main__":
