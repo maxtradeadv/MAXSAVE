@@ -23,6 +23,39 @@ let busy = false;
 let refreshing = false;
 let revision = 0;
 
+let renderedOutputs = "";
+
+function showOutputs(outputs) {
+  const snapshot = JSON.stringify(outputs);
+  if (snapshot === renderedOutputs) return;
+  renderedOutputs = snapshot;
+  const list = document.querySelector("#incoming");
+  list.textContent = "";
+  document.querySelector("#no-incoming").hidden = outputs.length > 0;
+  for (const output of outputs) {
+    const item = document.createElement("li");
+    const amount = document.createElement("strong");
+    amount.textContent = formatMsv(output.atoms) + " · Blok " + output.height;
+    const hash = document.createElement("code");
+    hash.textContent = output.block;
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.textContent = "Salin hash blok";
+    copy.addEventListener("click", () => copyValue(output.block, "Hash blok disalin."));
+    item.append(amount, hash, copy);
+    list.appendChild(item);
+  }
+}
+
+async function copyValue(value, message) {
+  try {
+    await navigator.clipboard.writeText(value);
+    status.textContent = message;
+  } catch {
+    status.textContent = "Salin langsung dari layar.";
+  }
+}
+
 function show(data) {
   document.querySelector("#network-label").textContent =
     data.network === "isolated-testnet" ? "TESTNET TERPISAH · MSV UJI" : "TESTNET LOKAL";
@@ -39,6 +72,7 @@ function show(data) {
   document.querySelector("#spendable").textContent = formatMsv(data.spendable_next_block_atoms);
   document.querySelector("#immature").textContent = formatMsv(data.immature_atoms);
   document.querySelector("#height").textContent = data.height;
+  showOutputs(data.recent_outputs || []);
   const block = document.querySelector("#block");
   if (data.last_block) {
     block.textContent = "Blok terakhir " + data.last_block;
@@ -121,13 +155,8 @@ for (const form of forms) {
   });
 }
 document.querySelector("#cancel-transfer").addEventListener("click", () => call("cancel", {}));
-document.querySelector("#copy").addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText(document.querySelector("#address").textContent);
-    status.textContent = "Alamat disalin.";
-  } catch {
-    status.textContent = "Salin alamat langsung dari layar.";
-  }
+document.querySelector("#copy").addEventListener("click", () => {
+  copyValue(document.querySelector("#address").textContent, "Alamat disalin.");
 });
 call("status", {});
 setInterval(async () => {

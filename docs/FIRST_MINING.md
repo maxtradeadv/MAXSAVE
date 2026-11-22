@@ -1,10 +1,10 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Jalankan dari checkout branch `prototype/testnet-transfer-proof` atau branch
+Jalankan dari checkout branch `fix/wallet-block-receipts` atau branch
 yang sudah memuatnya. Gunakan Git dan Python 3.8 atau lebih baru.
 
 ```bash
-git clone --branch prototype/testnet-transfer-proof https://github.com/maxtradeadv/MAXSAVE.git
+git clone --branch fix/wallet-block-receipts https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -179,8 +179,11 @@ Tutup wallet penerima, kirim lagi, dan buka kembali penerima pada
 alamat dan port yang sama. Pengirim harus tetap berjalan sepanjang
 uji. Antarmuka wallet dan kata sandinya tetap di loopback.
 
-Untuk transfer 0,01 MSV uji, salin hash **Blok terakhir** di iMac segera
-setelah transaksi dicatat. Jalankan perintah berikut di kedua komputer
+Untuk transfer 0,01 MSV uji yang sudah diterima, buka **Riwayat transfer
+masuk** di MacBook. Pilih baris dengan nominal dan tinggi blok yang sesuai,
+lalu klik **Salin hash blok**. Daftar menampilkan hingga sepuluh output dari
+transaksi pada rantai aktif, termasuk kembalian. Profil di bagian atas
+wallet menunjukkan rantai yang sedang dibaca. Jalankan perintah berikut di kedua komputer
 dengan hash blok dan alamat publik MacBook yang sama:
 
 ```bash

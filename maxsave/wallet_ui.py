@@ -14,6 +14,7 @@ from .local import (
 )
 from .network import NETWORKS, default_data_dir
 from .peer import LocalPeer, local_host
+from .transfer_proof import recent_wallet_outputs
 
 
 ROOT = Path(__file__).with_name("wallet_web")
@@ -52,7 +53,8 @@ class WalletSession:
             store = BlockStore(self.store_path, genesis=self.genesis) if self.store_path.is_file() else None
             peer = store.restore() if store else LocalPeer(genesis=self.genesis)
             return {"wallet_exists": True, **_summary(address, peer.tip, store.reward_cutoff() if store else None),
-                    "pending_transfer": pending_summary(store) if store else None}
+                    "pending_transfer": pending_summary(store) if store else None,
+                    "recent_outputs": recent_wallet_outputs(peer, address)}
 
         if action == "cancel":
             if self.store_path.is_file():
@@ -111,7 +113,8 @@ class WalletSession:
                     confirmation = {**result["confirmed_transfer"], "height": result["height"]}
         summary = {"wallet_exists": True, **_summary(address, peer.tip, store.reward_cutoff()),
                    "last_block": result["block"], "blocks_mined": count,
-                   "pending_transfer": pending_summary(store)}
+                   "pending_transfer": pending_summary(store),
+                   "recent_outputs": recent_wallet_outputs(peer, address)}
         if confirmation:
             summary["confirmed_transfer"] = confirmation
             summary["recipient_balance"] = _summary(confirmation["recipient"], peer.tip, store.reward_cutoff())

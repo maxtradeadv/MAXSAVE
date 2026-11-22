@@ -29,3 +29,23 @@ def transfer_receipt(peer, block_hex, recipient, atoms):
                 "confirmations": len(chain) - height + 1, "recipient": recipient,
                 "atoms_per_output": atoms, "outputs": matches}
     raise ValueError("Hash blok belum ada di rantai aktif pada komputer ini.")
+
+
+def recent_wallet_outputs(peer, address, limit=10):
+    """Return recent confirmed transfers to this address, including change."""
+    chain = peer.active_blocks()
+    results = []
+    for height in range(len(chain), 0, -1):
+        block = chain[height - 1]
+        _, _, transactions = json.loads(block.payload)
+        block_hex = None
+        for _, outputs, _ in reversed(transactions):
+            for owner, atoms in outputs:
+                if owner != address:
+                    continue
+                if block_hex is None:
+                    block_hex = block.header.block_id.hex()
+                results.append({"height": height, "block": block_hex, "atoms": str(atoms)})
+                if len(results) == limit:
+                    return results
+    return results

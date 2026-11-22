@@ -9,7 +9,7 @@ from maxsave.block_store import BlockStore
 from maxsave.local import main
 from maxsave.miner import mine_on_tip
 from maxsave.network import TESTNET_GENESIS
-from maxsave.transfer_proof import transfer_receipt
+from maxsave.transfer_proof import recent_wallet_outputs, transfer_receipt
 from maxsave.wallet import Wallet
 
 
@@ -47,6 +47,9 @@ class TransferProofTests(unittest.TestCase):
             self.assertEqual(receipts[0]["height"], 4)
             self.assertEqual(receipts[0]["confirmations"], 1)
             self.assertEqual(len(receipts[0]["outputs"]), 1)
+            self.assertEqual(recent_wallet_outputs(receiver, payee.address),
+                             [{"height": 4, "block": block_id, "atoms": "1000000"}])
+            self.assertEqual(recent_wallet_outputs(receiver, Wallet.generate().address), [])
             self.assertEqual(payee.balance(receiver.tip).spendable_next_block, 1_000_000)
             with self.assertRaisesRegex(ValueError, "tidak memuat output"):
                 transfer_receipt(receiver, block_id, payee.address, 1_000_001)

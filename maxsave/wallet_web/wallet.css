@@ -38,3 +38,7 @@ dd { margin: 0; font-size: 1.15rem; font-weight: 700; }
 .label { margin-bottom: .2rem; }
 code, #block, #receipt { overflow-wrap: anywhere; }
 #copy { display: block; margin-top: .65rem; }
+
+#incoming { list-style: none; margin: 0; padding: 0; }
+#incoming li { display: grid; gap: .4rem; padding: .8rem 0; border-top: 1px solid var(--line); }
+#incoming button { justify-self: start; }
