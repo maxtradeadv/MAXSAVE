@@ -43,8 +43,13 @@ dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
 dd { margin: 0; font-size: 1.15rem; font-weight: 700; }
 .label { margin-bottom: .2rem; }
 code, #block, #receipt { overflow-wrap: anywhere; }
-#copy { display: block; margin-top: .65rem; }
 
 #incoming { list-style: none; margin: 0; padding: 0; }
 #incoming li { display: grid; gap: .4rem; padding: .8rem 0; border-top: 1px solid var(--line); }
-#incoming button { justify-self: start; }
+
+.wallet-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.wallet-meta label { flex: initial; font-size: .875rem; }
+.wallet-meta select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); padding: .25rem; }
+.copy-row { display: flex; align-items: center; gap: .65rem; }
+.copy-row code { min-width: 0; overflow-wrap: anywhere; }
+.copy-row button { flex: none; font-size: .8125rem; }

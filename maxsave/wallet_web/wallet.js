@@ -3,18 +3,45 @@
 const token = document.querySelector('meta[name="maxsave-session"]').content;
 const status = document.querySelector("#status");
 const forms = document.querySelectorAll("form");
+const language = document.querySelector("#language");
+const labels = Array.from(document.querySelectorAll("[data-en]"), (element) => ({
+  nodes: Array.from(element.childNodes).filter(node => node.nodeType === Node.TEXT_NODE),
+  trailingSpace: element.tagName === "LABEL" && element.querySelector("input") !== null,
+  english: element.dataset.en.split(/<code>.*?<\/code>/)
+}));
+for (const label of labels) label.indonesian = label.nodes.map(node => node.textContent);
+const t = (id, en) => language.value === "en" ? en : id;
+
+function setLanguage(value) {
+  language.value = value === "en" ? "en" : "id";
+  document.documentElement.lang = language.value;
+  for (const {nodes, indonesian, english, trailingSpace} of labels) {
+    const text = language.value === "en" ? english : indonesian;
+    nodes.forEach((node, index) => {
+      node.textContent = text[index] + (language.value === "en" && trailingSpace ? " " : "");
+    });
+  }
+  document.querySelector('#send input[name="msv"]').placeholder = t("0,00000001", "0.00000001");
+}
+
+try {
+  setLanguage(localStorage.getItem("maxsave.wallet.language"));
+} catch {
+  setLanguage("id");
+}
+
 function formatMsv(value) {
   const digits = value.padStart(9, "0");
-  const whole = digits.slice(0, -8).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const whole = digits.slice(0, -8).replace(/\B(?=(\d{3})+(?!\d))/g, t(".", ","));
   const fraction = digits.slice(-8).replace(/0+$/, "");
-  return whole + (fraction ? "," + fraction : "") + " MSV";
+  return whole + (fraction ? t(",", ".") + fraction : "") + " MSV";
 }
 
 function msvToAtoms(value) {
   const match = /^(\d{1,8})(?:[,.](\d{1,8}))?$/.exec(value.trim());
-  if (!match) throw new Error("Masukkan jumlah MSV dengan maksimal 8 angka desimal.");
+  if (!match) throw new Error(t("Masukkan jumlah MSV dengan maksimal 8 angka desimal.", "Enter an MSV amount with up to 8 decimal places."));
   const amount = (match[1] + (match[2] || "").padEnd(8, "0")).replace(/^0+/, "");
-  if (!amount) throw new Error("Jumlah transfer harus lebih dari 0 MSV.");
+  if (!amount) throw new Error(t("Jumlah transfer harus lebih dari 0 MSV.", "The transfer amount must be greater than 0 MSV."));
   return amount;
 }
 
@@ -27,9 +54,9 @@ function showRelay(sync) {
   relaying = Boolean(sync);
   element.hidden = !relaying;
   const message = sync ? {
-    waiting: "Sinkronisasi otomatis aktif. Menunggu blok lokal.",
-    retrying: "Sinkronisasi tertunda. Pengiriman akan dicoba lagi otomatis.",
-    delivered: "Peer sudah mengenal blok hingga tinggi " + sync.height + "."
+    waiting: t("Sinkronisasi otomatis aktif. Menunggu blok lokal.", "Automatic sync is on. Waiting for local blocks."),
+    retrying: t("Sinkronisasi tertunda. Pengiriman akan dicoba lagi otomatis.", "Sync is delayed. The wallet will retry automatically."),
+    delivered: t("Peer sudah mengenal blok hingga tinggi ", "Peer knows blocks through height ") + sync.height + "."
   }[sync.state] : "";
   if (element.textContent !== message) element.textContent = message;
 }
@@ -49,14 +76,18 @@ function showOutputs(outputs) {
   for (const output of outputs) {
     const item = document.createElement("li");
     const amount = document.createElement("strong");
-    amount.textContent = formatMsv(output.atoms) + " · Blok " + output.height;
+    amount.textContent = formatMsv(output.atoms) + t(" · Blok ", " · Block ") + output.height;
     const hash = document.createElement("code");
     hash.textContent = output.block;
     const copy = document.createElement("button");
     copy.type = "button";
-    copy.textContent = "Salin hash blok";
-    copy.addEventListener("click", () => copyValue(output.block, "Hash blok disalin."));
-    item.append(amount, hash, copy);
+    copy.textContent = t("Salin hash blok", "Copy block hash");
+    copy.addEventListener("click", () => copyValue(output.block, t("Hash blok disalin.", "Block hash copied.")));
+    hash.translate = false;
+    const row = document.createElement("div");
+    row.className = "copy-row";
+    row.append(hash, copy);
+    item.append(amount, row);
     list.appendChild(item);
   }
 }
@@ -66,14 +97,14 @@ async function copyValue(value, message) {
     await navigator.clipboard.writeText(value);
     status.textContent = message;
   } catch {
-    status.textContent = "Salin langsung dari layar.";
+    status.textContent = t("Salin langsung dari layar.", "Copy the text directly from the screen.");
   }
 }
 
 function show(data) {
   if (data.sync !== undefined) showRelay(data.sync);
   document.querySelector("#network-label").textContent =
-    data.network === "isolated-testnet" ? "Testnet terpisah · MSV uji" : "Jaringan lokal · MSV uji";
+    data.network === "isolated-testnet" ? t("Testnet terpisah · MSV uji", "Isolated testnet · Test MSV") : t("Jaringan lokal · MSV uji", "Local network · Test MSV");
   receiveOnly = data.receive_only === true;
   walletOpen = Boolean(data.address);
   const network = data.network === "isolated-testnet" ? " --network testnet" : "";
@@ -95,7 +126,7 @@ function show(data) {
   showOutputs(data.recent_outputs || []);
   const block = document.querySelector("#block");
   if (data.last_block) {
-    block.textContent = "Blok terakhir " + data.last_block;
+    block.textContent = t("Blok terakhir ", "Latest block ") + data.last_block;
     block.hidden = false;
   }
   const pending = data.pending_transfer;
@@ -103,13 +134,13 @@ function show(data) {
   document.querySelector("#send").hidden = Boolean(pending);
   if (pending) {
     document.querySelector("#pending-text").textContent =
-      "Transfer " + formatMsv(pending.atoms) + " menunggu blok. Jalankan miner untuk mencatatnya.";
+      "Transfer " + formatMsv(pending.atoms) + t(" menunggu blok. Jalankan miner untuk mencatatnya.", " is waiting for a block. Run the miner to record it.");
   }
   const receipt = document.querySelector("#receipt");
   if (pending) receipt.hidden = true;
   if (data.recipient_balance) {
-    receipt.textContent = "Transfer " + formatMsv(data.confirmed_transfer.atoms) + " masuk ke blok " + data.confirmed_transfer.height +
-      ". Saldo penerima yang tersedia: " + formatMsv(data.recipient_balance.spendable_next_block_atoms) + ".";
+    receipt.textContent = "Transfer " + formatMsv(data.confirmed_transfer.atoms) + t(" masuk ke blok ", " was recorded in block ") + data.confirmed_transfer.height +
+      t(". Saldo penerima yang tersedia: ", ". Available recipient balance: ") + formatMsv(data.recipient_balance.spendable_next_block_atoms) + ".";
     receipt.hidden = false;
   }
 }
@@ -121,7 +152,7 @@ async function request(action, body) {
     body: JSON.stringify(body)
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || "Operasi gagal.");
+  if (!response.ok) throw new Error(data.error || t("Operasi gagal.", "Operation failed."));
   return data;
 }
 
@@ -129,16 +160,17 @@ async function call(action, body) {
   if (busy) return;
   busy = true;
   revision++;
+  language.disabled = true;
   for (const button of document.querySelectorAll("button")) button.disabled = true;
-  status.textContent = "Memproses…";
+  status.textContent = t("Memproses…", "Working…");
   try {
     const data = await request(action, body);
     if (action !== "password") show(data);
     status.textContent = {
-      status: "", create: "Wallet tersimpan.", open: "Alamat wallet dipulihkan.",
-      mine: data.blocks_mined + " blok tersimpan.", send: "Transfer tersimpan pada rantai lokal.",
-      cancel: "Transfer dikeluarkan dari antrean.",
-      password: "Kata sandi diganti. Buat cadangan wallet baru."
+      status: "", create: t("Wallet tersimpan.", "Wallet saved."), open: t("Alamat wallet dipulihkan.", "Wallet address restored."),
+      mine: data.blocks_mined + t(" blok tersimpan.", " blocks saved."), send: t("Transfer tersimpan pada rantai lokal.", "Transfer recorded on the local chain."),
+      cancel: t("Transfer dikeluarkan dari antrean.", "Transfer removed from the queue."),
+      password: t("Kata sandi diganti. Buat cadangan wallet baru.", "Password changed. Create a new wallet backup.")
     }[action];
   } catch (error) {
     status.textContent = error.message;
@@ -152,6 +184,7 @@ async function call(action, body) {
     }
   } finally {
     busy = false;
+    language.disabled = false;
     for (const button of document.querySelectorAll("button")) button.disabled = false;
   }
 }
@@ -175,10 +208,20 @@ for (const form of forms) {
 }
 document.querySelector("#cancel-transfer").addEventListener("click", () => call("cancel", {}));
 document.querySelector("#copy").addEventListener("click", () => {
-  copyValue(document.querySelector("#address").textContent, "Alamat disalin.");
+  copyValue(document.querySelector("#address").textContent, t("Alamat disalin.", "Address copied."));
 });
 document.querySelector("#copy-miner").addEventListener("click", () => {
-  copyValue(document.querySelector("#miner-command").textContent, "Perintah miner disalin.");
+  copyValue(document.querySelector("#miner-command").textContent, t("Perintah miner disalin.", "Miner command copied."));
+});
+language.addEventListener("change", () => {
+  setLanguage(language.value);
+  try {
+    localStorage.setItem("maxsave.wallet.language", language.value);
+  } catch {
+    // The choice still applies to the current tab.
+  }
+  renderedOutputs = "";
+  call("status", {});
 });
 call("status", {});
 setInterval(async () => {
