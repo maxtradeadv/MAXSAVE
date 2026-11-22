@@ -1,4 +1,4 @@
-"""Budget a literal 100 MSV prize without defining how winners are selected."""
+"""Budget the proportional reward table and a literal 25 MSV prize without defining how winners are selected."""
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -6,8 +6,17 @@ from capped_issuance import ATOMS_PER_MSV, TARGET_BLOCKS
 from four_year_emission import schedule
 
 
-NUGGET_ATOMS = 100 * ATOMS_PER_MSV
-OLD_PROBABILITY = Fraction(3, 100)
+# Historical raw tiers 0, 0.2, 1, 10, 100, divided by four.
+TIERS = (("Empty", 0), ("Dust", 5_000_000), ("Small", 25_000_000),
+         ("Large", 250_000_000), ("Unique Nugget", 25 * ATOMS_PER_MSV))
+NUGGET_ATOMS = TIERS[-1][1]
+OLD_WEIGHTS = (40, 30, 20, 7, 3)
+OLD_PROBABILITY = Fraction(OLD_WEIGHTS[-1], sum(OLD_WEIGHTS))
+
+
+def historical_mean_atoms():
+    return Fraction(sum(atoms * weight for (_, atoms), weight in zip(TIERS, OLD_WEIGHTS)),
+                    sum(OLD_WEIGHTS))
 
 
 @dataclass(frozen=True)
@@ -31,7 +40,11 @@ def allocate(era, fraction=Fraction(1, 4)):
 
 def main():
     old_cost_msv = OLD_PROBABILITY * TARGET_BLOCKS * NUGGET_ATOMS / ATOMS_PER_MSV
-    print(f"Old 3% rate, expected nugget cost alone: {int(old_cost_msv):,} MSV")
+    for name, atoms in TIERS:
+        print(f"{name}: {atoms / ATOMS_PER_MSV:g} MSV")
+    print(f"Old 3% rate, expected nugget cost alone: {float(old_cost_msv):,.2f} MSV")
+    print(f"Old tier weights, expected total: "
+          f"{float(historical_mean_atoms() * TARGET_BLOCKS / ATOMS_PER_MSV):,.2f} MSV")
     for label, ratio in (("25% reduction", (3, 4)), ("50% reduction", (1, 2))):
         print(label)
         eras = schedule(*ratio)

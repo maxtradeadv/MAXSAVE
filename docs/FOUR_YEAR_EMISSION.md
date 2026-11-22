@@ -141,32 +141,43 @@ allowance showed no extra improvement in these medians. The result
 does not characterize rare boundary concentrations, adversarial
 source selection, or all 25 eras.
 
-## Unique Nugget of exactly 100 MSV
+## Proportional discovery rewards with a 25 MSV Unique Nugget
 
-A fixed 100 MSV prize at the old illustrative 3% frequency would cost
-78,103,455 MSV in expectation over 26,034,485 eligible blocks. This
-would use about 79% of the lifetime cap before other rewards. The rate
-also exceeds the entire per-block budget in the closing era of either
-schedule, even with all other rewards set to zero.
+The selected research candidate scales the historical raw reward table
+by one quarter. Its values are nominal MSV amounts and are represented
+exactly in atoms in the budget model.
 
-The comparison below reserves up to one quarter of each era's budget
-for whole 100 MSV prizes. This fraction is a research input. Each era
-reserves `floor(era_budget_atoms / (4 * prize_atoms))` prizes. Unreserved
-atoms, including the rounding residue, are available for other tiers.
+| Tier | Historical raw amount | Nominal MSV |
+| --- | ---: | ---: |
+| Empty | 0 | 0 |
+| Dust | 0.2 | 0.05 |
+| Small | 1 | 0.25 |
+| Large | 10 | 2.5 |
+| Unique Nugget | 100 | 25 |
+
+At the historical 3% frequency, a 25 MSV nugget alone would cost
+19,525,863.75 MSV in expectation over 26,034,485 eligible blocks. With
+all historical weights, the mean is 0.99 MSV per block, or
+25,774,140.15 MSV over the planned horizon before applying era limits.
+That lifetime average leaves room under the global cap, but the old
+nugget rate still exceeds the entire budget of the closing era under
+either reduction schedule.
+
+As a research input, reserving up to one quarter of each era's budget
+for whole 25 MSV prizes yields these ceilings. Unreserved atoms remain
+available to the other tiers.
 
 | Reduction every four years | First four years, maximum prizes | Final three years, maximum prizes |
 | --- | ---: | ---: |
-| 25% | 61,925 | 46 |
-| 50% | 123,749 | 0 |
+| 25% | 247,701 | 186 |
+| 50% | 494,999 | 0 |
 
-With the 25% reduction, 46 prizes across 788,924 closing-era blocks
-would be about one prize per 17,150 eligible blocks if all slots were
-used. The ratio is a budget ceiling. It does not define lottery odds or
-show that the remaining prize pool is available at an individual height.
-An implementation still needs branch-local accounting and a validated
-rule for deciding when a full prize can be paid. The next research test
-must compare winner selection against withholding and reorgs before
-activating variable rewards on a separate test profile.
+Under the 25% reduction model, 186 prizes across 788,924 closing-era
+blocks would be about one prize per 4,241 eligible blocks if all slots
+were used. This is a budget ceiling. Winner selection, payout timing,
+and branch-local settlement still need validation against withholding
+and reorganizations before enabling a separate discovery test profile.
+Existing local and isolated testnet chains keep their current reward rules.
 
 ```bash
 cd research/reward-simulation

@@ -3,13 +3,22 @@ import unittest
 
 from capped_issuance import ATOMS_PER_MSV, MAX_SUPPLY, TARGET_BLOCKS
 from four_year_emission import schedule
-from unique_nugget_budget import NUGGET_ATOMS, OLD_PROBABILITY, allocate
+from unique_nugget_budget import (
+    NUGGET_ATOMS, OLD_PROBABILITY, TIERS, allocate, historical_mean_atoms,
+)
 
 
 class NuggetBudgetTests(unittest.TestCase):
+    def test_scales_each_historical_raw_tier_by_one_quarter(self):
+        historical_tenths = (0, 2, 10, 100, 1000)
+        self.assertEqual(tuple(atoms * 40 for _, atoms in TIERS),
+                         tuple(raw * ATOMS_PER_MSV for raw in historical_tenths))
+        self.assertEqual(NUGGET_ATOMS, 25 * ATOMS_PER_MSV)
+        self.assertEqual(historical_mean_atoms(), 99_000_000)
+
     def test_old_rate_leaves_too_little_for_other_tiers_in_late_eras(self):
         self.assertEqual(OLD_PROBABILITY * TARGET_BLOCKS * NUGGET_ATOMS,
-                         78_103_455 * ATOMS_PER_MSV)
+                         1_952_586_375 * (ATOMS_PER_MSV // 100))
         for ratio in ((3, 4), (1, 2)):
             last = schedule(*ratio)[-1]
             self.assertGreater(last.blocks * OLD_PROBABILITY * NUGGET_ATOMS, last.budget_atoms)
@@ -26,3 +35,4 @@ class NuggetBudgetTests(unittest.TestCase):
             self.assertEqual(sum(item.other_atoms + item.awards * NUGGET_ATOMS
                                  for item in allocations), MAX_SUPPLY)
         self.assertEqual(allocate(schedule(1, 2)[-1]).awards, 0)
+        self.assertEqual(allocate(schedule(3, 4)[-1]).awards, 186)
