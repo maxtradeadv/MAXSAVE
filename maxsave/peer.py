@@ -13,8 +13,10 @@ from .ledger import LedgerChain
 
 HOST = "127.0.0.1"
 TIMEOUT = 2
-MAGIC = b"MSVBLOCK\x01" + GENESIS.header.block_id
-QUERY = b"MSVKNOWN\x01" + GENESIS.header.block_id
+BLOCK_MARKER = b"MSVBLOCK\x01"
+QUERY_MARKER = b"MSVKNOWN\x01"
+MAGIC = BLOCK_MARKER + GENESIS.header.block_id
+QUERY = QUERY_MARKER + GENESIS.header.block_id
 LENGTH = struct.Struct(">I")
 ACCEPTED = b"\x01"
 REJECTED = b"\x00"
@@ -55,10 +57,10 @@ class _BlockRequest(BaseRequestHandler):
         result = REJECTED
         try:
             marker = _receive(self.request, len(MAGIC))
-            if marker == QUERY:
+            if marker == QUERY_MARKER + self.server.peer.genesis_id:
                 if self.server.peer.knows(_receive(self.request, 32)):
                     result = ACCEPTED
-            elif marker == MAGIC:
+            elif marker == BLOCK_MARKER + self.server.peer.genesis_id:
                 size, = LENGTH.unpack(_receive(self.request, LENGTH.size))
                 if not FORMAT.size <= size <= FORMAT.size + MAX_PAYLOAD:
                     raise ValueError("invalid frame length")
@@ -73,10 +75,10 @@ class _BlockRequest(BaseRequestHandler):
             pass
 
 
-def send_block(port, block, *, host=HOST):
+def send_block(port, block, *, host=HOST, genesis_id=GENESIS.header.block_id):
     """Return whether a local peer validated the block."""
     payload = block.encode()
-    return _request(port, MAGIC + LENGTH.pack(len(payload)) + payload, host)
+    return _request(port, BLOCK_MARKER + genesis_id + LENGTH.pack(len(payload)) + payload, host)
 
 
 def _request(port, message, host):
@@ -91,8 +93,9 @@ def _request(port, message, host):
 
 
 class LocalPeer:
-    def __init__(self):
-        self._ledger = LedgerChain()
+    def __init__(self, *, genesis=GENESIS):
+        self._ledger = LedgerChain(genesis=genesis)
+        self.genesis_id = self._ledger.genesis_id
         self._lock = Lock()
 
     @property
@@ -131,14 +134,14 @@ class LocalPeer:
             if stopped():
                 return 0
             middle = (low + high) // 2
-            if _request(port, QUERY + blocks[middle].header.block_id, host):
+            if _request(port, QUERY_MARKER + self.genesis_id + blocks[middle].header.block_id, host):
                 low = middle + 1
             else:
                 high = middle
         for sent, block in enumerate(blocks[low:]):
             if stopped():
                 return sent
-            if not send_block(port, block, host=host):
+            if not send_block(port, block, host=host, genesis_id=self.genesis_id):
                 raise ValueError("peer rejected active branch block")
         return len(blocks) - low
 

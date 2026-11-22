@@ -1,10 +1,10 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Jalankan dari checkout branch `prototype/automatic-lan-sync` atau branch
+Jalankan dari checkout branch `prototype/isolated-testnet` atau branch
 yang sudah memuatnya. Gunakan Git dan Python 3.8 atau lebih baru.
 
 ```bash
-git clone --branch prototype/automatic-lan-sync https://github.com/maxtradeadv/MAXSAVE.git
+git clone --branch prototype/isolated-testnet https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -130,7 +130,22 @@ adalah 18765. Gunakan `--lan-port` pada kedua sisi jika ingin mengganti
 port. Antarmuka dan kata sandi wallet tetap di loopback, sementara
 pertukaran blok berjalan pada IP privat yang ditentukan. Mode LAN
 belum memiliki autentikasi peer dan hanya untuk jaringan tepercaya.
-Trial ini memakai profil dan genesis lokal yang sudah ada.
+Secara default, trial ini memakai profil lokal yang sudah ada.
+
+### Menjalankan profil testnet terpisah
+
+Tambahkan `--network testnet` pada kedua perintah wallet untuk memulai
+rantai uji baru. Alamat lokal aplikasi tetap tercetak di terminal.
+Mode ini memakai direktori `~/.maxsave-testnet` dan genesis terpisah.
+Wallet akan meminta pembuatan wallet baru jika direktori itu kosong.
+Riwayat dan saldo dari `~/.maxsave-local` tetap tersedia saat menjalankan
+wallet tanpa opsi tersebut.
+
+Penanda P2P, berkas checkpoint, dan tanda tangan transaksi mengikat
+identitas genesis. SQLite memeriksa identitasnya sebelum membuka rantai.
+Perintah CLI dan node mandiri juga menerima `--network testnet`.
+Profil ini menggunakan difficulty tetap untuk uji serta transport
+loopback atau IPv4 privat. Pengujian internet belum dilakukan.
 
 ## Trial transfer antara iMac dan MacBook
 

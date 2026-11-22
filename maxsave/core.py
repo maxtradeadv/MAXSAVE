@@ -85,9 +85,10 @@ def fixed_target(parent):
 class Chain:
     """Track validated bodies and retain the current tip on equal work."""
 
-    def __init__(self, target_for_parent=fixed_target):
-        genesis_id = GENESIS.header.block_id
-        self._entries = {genesis_id: Entry(GENESIS, 0, 0)}
+    def __init__(self, target_for_parent=fixed_target, *, genesis=GENESIS):
+        self.genesis_id = genesis.header.block_id
+        genesis_id = self.genesis_id
+        self._entries = {genesis_id: Entry(genesis, 0, 0)}
         self._tip_id = genesis_id
         self._target_for_parent = target_for_parent
 

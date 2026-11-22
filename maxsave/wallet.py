@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from .ledger import CAP, MAX_INPUTS, spend_message
-from .signing import decode_hex
+from .signing import LOCAL_GENESIS_ID, decode_hex
 
 
 @dataclass(frozen=True)
@@ -31,7 +31,7 @@ class Wallet:
     def balance(self, tip):
         return balance_for(self.address, tip)
 
-    def transfer(self, tip, recipient, atoms, *, reward_cutoff=None):
+    def transfer(self, tip, recipient, atoms, *, reward_cutoff=None, genesis_id=LOCAL_GENESIS_ID):
         """Build a signed transfer using spendable outputs from the snapshot."""
         decode_hex(recipient, 32)
         if type(atoms) is not int or not 0 < atoms <= CAP:
@@ -58,7 +58,7 @@ class Wallet:
         outputs = [[recipient, atoms]]
         if available > atoms:
             outputs.append([self.address, available - atoms])
-        signature = self._private_key.sign(spend_message(inputs, outputs)).hex()
+        signature = self._private_key.sign(spend_message(inputs, outputs, genesis_id)).hex()
         signatures = [signature] * len(inputs) if isinstance(inputs, list) else signature
         return [inputs, outputs, signatures]
 

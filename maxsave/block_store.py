@@ -2,7 +2,7 @@
 from contextlib import closing
 import sqlite3
 
-from .core import Block
+from .core import Block, GENESIS
 from .peer import LocalPeer
 
 
@@ -10,9 +10,21 @@ _UNCHANGED = object()
 
 
 class BlockStore:
-    def __init__(self, path):
+    def __init__(self, path, *, genesis=GENESIS):
         self.path = path
+        self.genesis = genesis
         with closing(sqlite3.connect(path)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS network_identity (
+                    slot INTEGER PRIMARY KEY CHECK (slot = 1),
+                    genesis_id BLOB NOT NULL
+                )
+            """)
+            row = connection.execute("SELECT genesis_id FROM network_identity WHERE slot = 1").fetchone()
+            genesis_id = genesis.header.block_id
+            if row is not None and row[0] != genesis_id:
+                raise ValueError("Database belongs to a different MAXSAVE network.")
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS blocks (
                     sequence INTEGER PRIMARY KEY,
@@ -34,6 +46,12 @@ class BlockStore:
                 )
             """)
 
+            if row is None:
+                existing = connection.execute("SELECT 1 FROM blocks LIMIT 1").fetchone()
+                if existing and genesis_id != GENESIS.header.block_id:
+                    raise ValueError("Use a separate data directory for the isolated testnet.")
+                connection.execute("INSERT INTO network_identity VALUES (1, ?)", (genesis_id,))
+
     def reward_cutoff(self):
         with closing(sqlite3.connect(self.path)) as connection:
             row = connection.execute("SELECT cutoff FROM wallet_reward_policy WHERE slot = 1").fetchone()
@@ -52,9 +70,8 @@ class BlockStore:
         with closing(sqlite3.connect(self.path)) as connection:
             return self._replay(connection)
 
-    @staticmethod
-    def _replay(connection):
-        peer = LocalPeer()
+    def _replay(self, connection):
+        peer = LocalPeer(genesis=self.genesis)
         for data, in connection.execute("SELECT data FROM blocks ORDER BY sequence"):
             peer.add(Block.decode(data))
         return peer

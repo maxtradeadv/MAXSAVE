@@ -12,11 +12,11 @@ ALL_BLOCKS_MARKER = b"MSVSNAPSHOT\x02" + GENESIS.header.block_id
 
 
 def save_checkpoint(peer, path, *, replace=True):
-    _write_checkpoint(path, MARKER, peer.active_blocks(), replace=replace)
+    _write_checkpoint(path, MARKER[:-32] + peer.genesis_id, peer.active_blocks(), replace=replace)
 
 
-def save_accepted_blocks(path, blocks):
-    _write_checkpoint(path, ALL_BLOCKS_MARKER, blocks)
+def save_accepted_blocks(path, blocks, *, genesis=GENESIS):
+    _write_checkpoint(path, ALL_BLOCKS_MARKER[:-32] + genesis.header.block_id, blocks)
 
 
 def _write_checkpoint(path, marker, blocks, *, replace=True):
@@ -48,12 +48,14 @@ def _read(stream, count):
     return data
 
 
-def load_checkpoint(path):
+def load_checkpoint(path, *, genesis=GENESIS):
     """Validate and replay the checkpoint into a fresh peer."""
-    peer = LocalPeer()
+    peer = LocalPeer(genesis=genesis)
+    active_marker = MARKER[:-32] + peer.genesis_id
+    all_marker = ALL_BLOCKS_MARKER[:-32] + peer.genesis_id
     with Path(path).open("rb") as stream:
         marker = _read(stream, len(MARKER))
-        if marker not in (MARKER, ALL_BLOCKS_MARKER):
+        if marker not in (active_marker, all_marker):
             raise ValueError("invalid checkpoint marker")
         count, = LENGTH.unpack(_read(stream, LENGTH.size))
         for _ in range(count):
@@ -61,7 +63,7 @@ def load_checkpoint(path):
             if not FORMAT.size <= size <= FORMAT.size + MAX_PAYLOAD:
                 raise ValueError("invalid checkpoint block size")
             block = Block.decode(_read(stream, size))
-            if marker == MARKER:
+            if marker == active_marker:
                 peer.add_on_tip(block)
             else:
                 peer.add(block)

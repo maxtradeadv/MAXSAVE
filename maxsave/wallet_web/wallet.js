@@ -24,6 +24,8 @@ let refreshing = false;
 let revision = 0;
 
 function show(data) {
+  document.querySelector("#network-label").textContent =
+    data.network === "isolated-testnet" ? "TESTNET TERPISAH · MSV UJI" : "TESTNET LOKAL";
   receiveOnly = data.receive_only === true;
   document.querySelector("#receiver-mode").hidden = !receiveOnly;
   for (const section of document.querySelectorAll("[data-local-writer]")) {

@@ -5,7 +5,7 @@ from types import MappingProxyType
 from typing import Mapping
 
 from .core import Chain, sha256d
-from .signing import decode_hex, signing_message, verify_spend
+from .signing import LOCAL_GENESIS_ID, decode_hex, signing_message, verify_spend
 
 
 CAP = 99_000_000 * 100_000_000
@@ -23,8 +23,8 @@ def _encode(value):
     return json.dumps(value, ensure_ascii=True, separators=(",", ":")).encode("ascii")
 
 
-def spend_message(input_id, outputs):
-    return signing_message(_encode([input_id, outputs]))
+def spend_message(input_id, outputs, genesis_id=LOCAL_GENESIS_ID):
+    return signing_message(_encode([input_id, outputs]), genesis_id)
 
 
 def _payload(data):
@@ -59,7 +59,7 @@ class LedgerState:
     pending_miner: str
 
 
-def _apply_transaction(coins, transaction, height):
+def _apply_transaction(coins, transaction, height, genesis_id):
     if not isinstance(transaction, list) or len(transaction) != 3:
         raise ValueError("expected a signed transaction")
     inputs, outputs, signatures = transaction
@@ -87,7 +87,7 @@ def _apply_transaction(coins, transaction, height):
         raise ValueError("transaction must have outputs")
     created = {}
     unsigned = _encode([inputs, outputs])
-    tx_id = sha256d(signing_message(unsigned)).hex()
+    tx_id = sha256d(signing_message(unsigned, genesis_id)).hex()
     total = 0
     for index, output in enumerate(outputs):
         if not isinstance(output, list) or len(output) != 2:
@@ -104,7 +104,7 @@ def _apply_transaction(coins, transaction, height):
     if total != sum(coin.atoms for coin in sources):
         raise ValueError("outputs must equal the total input amount")
     for coin, signature in zip(sources, signature_list):
-        verify_spend(coin.owner, signature, unsigned)
+        verify_spend(coin.owner, signature, unsigned, genesis_id)
     for input_id in input_ids:
         del coins[input_id]
     coins.update(created)
@@ -120,7 +120,7 @@ class LedgerChain(Chain):
         coins = dict(previous.coins) if previous else {}
         height = parent.height + 1
         for transaction in transactions:
-            _apply_transaction(coins, transaction, height)
+            _apply_transaction(coins, transaction, height, self.genesis_id)
         if previous:
             nominal = CAP * RAW_TENTHS[tier] * 50 // (TARGET_BLOCKS * 10 * 198)
             amount = min(nominal, CAP - issued)

@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from .block_store import BlockStore
 from .checkpoint import load_checkpoint, save_checkpoint
 from .miner import mine_on_tip
+from .network import NETWORKS, default_data_dir
 from .peer import local_host
 from .signing import decode_hex
 from .wallet import Wallet, balance_for
@@ -130,7 +131,8 @@ def send_saved(peer, store, wallet, recipient, atoms):
     eligible_height = peer.tip.height + 1
     if cutoff is not None:
         eligible_height = min(cutoff, eligible_height)
-    transaction = wallet.transfer(peer.tip, recipient, atoms, reward_cutoff=eligible_height)
+    transaction = wallet.transfer(peer.tip, recipient, atoms, reward_cutoff=eligible_height,
+                                  genesis_id=peer.genesis_id)
     return mine_saved(peer, store, wallet.address, transfer=transaction,
                       reward_cutoff=eligible_height)
 
@@ -143,16 +145,17 @@ def pending_summary(store):
     return {"recipient": recipient, "atoms": str(atoms)}
 
 
-def account_summary(address, tip, *, reward_cutoff=None):
+def account_summary(address, tip, *, reward_cutoff=None, network="local-test"):
     funds = balance_for(address, tip, reward_cutoff=reward_cutoff)
     return {"height": tip.height, "address": address,
             "spendable_next_block_atoms": funds.spendable_next_block,
-            "immature_atoms": funds.immature, "network": "local-test"}
+            "immature_atoms": funds.immature, "network": network}
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-dir", type=Path, default=Path.home() / ".maxsave-local")
+    parser.add_argument("--data-dir", type=Path)
+    parser.add_argument("--network", choices=NETWORKS, default="local")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("wallet-create")
     commands.add_parser("wallet-open")
@@ -172,13 +175,16 @@ def main(argv=None):
     push.add_argument("host")
     push.add_argument("port", type=int)
     args = parser.parse_args(argv)
+    genesis = NETWORKS[args.network]
+    args.data_dir = args.data_dir or default_data_dir(args.network)
+    network = "local-test" if args.network == "local" else "isolated-testnet"
 
     try:
         wallet_path = args.data_dir / "wallet.pem"
         store_path = args.data_dir / "blocks.sqlite3"
         if args.command == "transfer-cancel":
             if store_path.is_file():
-                BlockStore(store_path).clear_pending()
+                BlockStore(store_path, genesis=genesis).clear_pending()
             return
         if args.command == "chain-push":
             host = local_host(args.host)
@@ -186,25 +192,25 @@ def main(argv=None):
                 raise ValueError("Port tujuan harus 1 sampai 65535.")
             if not store_path.is_file():
                 raise ValueError("Rantai lokal belum tersedia.")
-            peer = BlockStore(store_path).restore()
+            peer = BlockStore(store_path, genesis=genesis).restore()
             sent = peer.send_active_branch(args.port, host=host)
             print(json.dumps({"height": peer.tip.height, "blocks_sent": sent,
-                              "network": "local-test"}))
+                              "network": network}))
             return
         if args.command == "chain-export":
             if not store_path.is_file():
                 raise ValueError("Rantai lokal belum tersedia.")
-            peer = BlockStore(store_path).restore()
+            peer = BlockStore(store_path, genesis=genesis).restore()
             save_checkpoint(peer, args.file, replace=False)
-            print(json.dumps({"height": peer.tip.height, "network": "local-test"}))
+            print(json.dumps({"height": peer.tip.height, "network": network}))
             return
         if args.command == "chain-import":
-            imported = load_checkpoint(args.file)
+            imported = load_checkpoint(args.file, genesis=genesis)
             args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-            peer, added = BlockStore(store_path).import_branch(imported.active_blocks())
+            peer, added = BlockStore(store_path, genesis=genesis).import_branch(imported.active_blocks())
             print(json.dumps({"height": peer.tip.height, "blocks_added": added,
                               "imported_tip_active": imported.tip == peer.tip,
-                              "network": "local-test"}))
+                              "network": network}))
             return
         if args.command == "wallet-create":
             args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -239,15 +245,17 @@ def main(argv=None):
             args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         elif not store_path.is_file():
             raise ValueError("no local chain; mine a block first")
-        store = BlockStore(store_path)
+        store = BlockStore(store_path, genesis=genesis)
         peer = store.restore()
 
         if args.command == "send":
-            print(json.dumps(send_saved(peer, store, wallet, args.recipient, args.atoms)))
+            print(json.dumps({**send_saved(peer, store, wallet, args.recipient, args.atoms),
+                              "network": network}))
         elif args.command == "mine":
             for _ in range(args.blocks):
-                print(json.dumps(mine_saved(peer, store, address)))
-        print(json.dumps(account_summary(address, peer.tip, reward_cutoff=store.reward_cutoff())))
+                print(json.dumps({**mine_saved(peer, store, address), "network": network}))
+        print(json.dumps(account_summary(address, peer.tip, reward_cutoff=store.reward_cutoff(),
+                                         network=network)))
     except (OSError, ValueError, TypeError, sqlite3.Error) as exc:
         parser.exit(1, f"MAXSAVE lokal: {exc}\n")
 

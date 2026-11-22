@@ -12,6 +12,7 @@ from .lan_sync import relay_lan
 from .local import (
     _default_address, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet, pending_summary, send_saved,
 )
+from .network import NETWORKS, default_data_dir
 from .peer import LocalPeer, local_host
 
 
@@ -29,9 +30,11 @@ def _summary(address, tip, reward_cutoff=None):
 
 
 class WalletSession:
-    def __init__(self, directory, *, receive_only=False):
+    def __init__(self, directory, *, receive_only=False, network="local"):
         self.directory = directory
         self.receive_only = receive_only
+        self.network = network
+        self.genesis = NETWORKS[network]
         self.wallet_path = directory / "wallet.pem"
         self.store_path = directory / "blocks.sqlite3"
 
@@ -46,14 +49,14 @@ class WalletSession:
                 address = _default_address(self.wallet_path)
             except ValueError:
                 return {"wallet_exists": True, "needs_open": True}
-            store = BlockStore(self.store_path) if self.store_path.is_file() else None
-            peer = store.restore() if store else LocalPeer()
+            store = BlockStore(self.store_path, genesis=self.genesis) if self.store_path.is_file() else None
+            peer = store.restore() if store else LocalPeer(genesis=self.genesis)
             return {"wallet_exists": True, **_summary(address, peer.tip, store.reward_cutoff() if store else None),
                     "pending_transfer": pending_summary(store) if store else None}
 
         if action == "cancel":
             if self.store_path.is_file():
-                BlockStore(self.store_path).clear_pending()
+                BlockStore(self.store_path, genesis=self.genesis).clear_pending()
             return self.call("status", {})
 
         if action == "password":
@@ -90,7 +93,7 @@ class WalletSession:
                 raise ValueError("Pilih 1 sampai 10 blok.")
         else:
             address, count = wallet.address, 1
-        store = BlockStore(self.store_path)
+        store = BlockStore(self.store_path, genesis=self.genesis)
         peer = store.restore()
         if action == "send":
             atoms = data.get("atoms")
@@ -172,26 +175,31 @@ class Handler(BaseHTTPRequestHandler):
         else:
             if self.server.session.receive_only:
                 result["receive_only"] = True
+            if self.server.session.network == "testnet":
+                result["network"] = "isolated-testnet"
             self._json(200, result)
 
 
-def make_server(directory, port, *, receive_only=False):
+def make_server(directory, port, *, receive_only=False, network="local"):
     server = HTTPServer(("127.0.0.1", port), Handler)
     server.authority = f"127.0.0.1:{server.server_port}"
     server.token = token_urlsafe()
-    server.session = WalletSession(directory, receive_only=receive_only)
+    server.session = WalletSession(directory, receive_only=receive_only, network=network)
     return server
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-dir", type=Path, default=Path.home() / ".maxsave-local")
+    parser.add_argument("--data-dir", type=Path)
+    parser.add_argument("--network", choices=NETWORKS, default="local")
     parser.add_argument("--port", type=int, default=8765)
     lan = parser.add_mutually_exclusive_group()
     lan.add_argument("--lan-peer", help="send blocks automatically to this private IPv4 peer")
     lan.add_argument("--lan-receive", help="receive blocks on this private IPv4 address")
     parser.add_argument("--lan-port", type=int, default=18765)
     args = parser.parse_args()
+    args.data_dir = args.data_dir or default_data_dir(args.network)
+    genesis = NETWORKS[args.network]
     if not 0 <= args.port <= 65535 or not 1 <= args.lan_port <= 65535:
         parser.error("port wallet: 0–65535; port LAN: 1–65535")
     try:
@@ -202,18 +210,18 @@ def main():
     try:
         with ExitStack() as stack:
             server = stack.enter_context(make_server(args.data_dir, args.port,
-                                                      receive_only=bool(args.lan_receive)))
+                                                      receive_only=bool(args.lan_receive), network=args.network))
             store_path = server.session.store_path
             if args.lan_receive:
                 args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-                store = BlockStore(store_path)
+                store = BlockStore(store_path, genesis=genesis)
                 peer = store.restore()
                 stack.enter_context(peer.listen(args.lan_port, host=host, persist=store.append))
                 print(f"Penerima blok LAN: {host}:{args.lan_port}", flush=True)
             elif args.lan_peer:
-                stack.enter_context(relay_lan(store_path, host, args.lan_port,
+                stack.enter_context(relay_lan(store_path, host, args.lan_port, genesis=genesis,
                                               report=lambda message: print(message, flush=True)))
-            print(f"Wallet MAXSAVE testnet lokal: http://{server.authority}/", flush=True)
+            print(f"Wallet MAXSAVE ({args.network}, MSV uji): http://{server.authority}/", flush=True)
             server.serve_forever()
     except KeyboardInterrupt:
         pass

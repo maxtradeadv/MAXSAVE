@@ -4,10 +4,11 @@ import sqlite3
 from threading import Event, Thread
 
 from .block_store import BlockStore
+from .core import GENESIS
 
 
 @contextmanager
-def relay_lan(store_path, host, port, *, interval=3, report=print):
+def relay_lan(store_path, host, port, *, genesis=GENESIS, interval=3, report=print):
     """Retry the active branch while the sending wallet remains open."""
     stopped = Event()
 
@@ -16,7 +17,7 @@ def relay_lan(store_path, host, port, *, interval=3, report=print):
         while not stopped.is_set():
             try:
                 if store_path.is_file():
-                    peer = BlockStore(store_path).restore()
+                    peer = BlockStore(store_path, genesis=genesis).restore()
                     sent = peer.send_active_branch(port, host=host, stopped=stopped.is_set)
                     if sent:
                         report(f"LAN: {sent} blok diterima peer.")
