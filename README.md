@@ -4,6 +4,8 @@
 
 MAXSAVE is an experimental independent Layer-1 cryptocurrency research project exploring CPU-accessible Proof of Work and discovery-style variable mining rewards. **No production consensus, secure randomness mechanism, or mainnet exists yet.** All parameters are proposals subject to research and review.
 
+[Public preview and test evidence](docs/PUBLIC_PREVIEW.md)
+
 ## Research principles
 
 - Proposed hard cap: **99,000,000 MSV**; any eventual consensus implementation must enforce it.
