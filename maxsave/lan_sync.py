@@ -7,18 +7,29 @@ from .block_store import BlockStore
 from .core import GENESIS
 
 
-@contextmanager
 def relay_lan(store_path, host, port, *, genesis=GENESIS, interval=3, report=print, vpn=False, update=lambda **status: None):
     """Retry the active branch while the sending wallet remains open."""
+    def load_peer():
+        if store_path.is_file():
+            return BlockStore(store_path, genesis=genesis).restore()
+        return None
+
+    return relay_peer(load_peer, host, port, interval=interval, report=report, vpn=vpn, update=update)
+
+
+@contextmanager
+def relay_peer(load_peer, host, port, *, source=None, interval=3, report=print, vpn=False, update=lambda **status: None):
+    """Periodically offer the active branch to a configured peer."""
     stopped = Event()
 
     def relay():
         last_error = None
         while not stopped.is_set():
             try:
-                if store_path.is_file():
-                    peer = BlockStore(store_path, genesis=genesis).restore()
-                    sent = peer.send_active_branch(port, host=host, stopped=stopped.is_set, vpn=vpn)
+                peer = load_peer()
+                if peer is not None:
+                    sent = peer.send_active_branch(port, host=host, stopped=stopped.is_set,
+                                                   vpn=vpn, source=source)
                     if stopped.is_set():
                         return
                     if peer.tip.height:

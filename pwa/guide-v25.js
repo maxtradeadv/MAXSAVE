@@ -47,7 +47,7 @@ function render() {
   const python = platform === "windows" ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
   const create = platform === "windows" ? "py -3" : "python3";
   document.querySelector("#install-command").textContent = [
-    "git clone --branch feat/wallet-global-languages https://github.com/maxtradeadv/MAXSAVE.git",
+    "git clone --branch fix/testnet-peer-mining https://github.com/maxtradeadv/MAXSAVE.git",
     "cd MAXSAVE",
     create + " -m venv .venv",
     python + " -m pip install --upgrade pip",
@@ -56,6 +56,10 @@ function render() {
   document.querySelector("#wallet-app-command").textContent = python + " -m maxsave.wallet_ui";
   document.querySelector("#wallet-command").textContent = python + " -m maxsave.local wallet-create";
   document.querySelector("#mine-command").textContent = python + " -m maxsave.local mine-cpu ALAMAT_WALLET";
+  document.querySelector("#shared-wallet-command").textContent =
+    python + " -m maxsave.wallet_ui --network testnet";
+  document.querySelector("#shared-mine-command").textContent =
+    python + " -m maxsave.local --network testnet mine-cpu ALAMAT_WALLET --bind IP_SENDIRI --peer IP_MINER_LAIN";
   document.querySelector("#send-command").textContent = [
     python + " -m maxsave.local send ALAMAT_PENERIMA 1",
     python + " -m maxsave.local balance ALAMAT_PENERIMA"

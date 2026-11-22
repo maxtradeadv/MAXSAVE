@@ -5,7 +5,7 @@ from threading import Event
 import unittest
 
 from maxsave.block_store import BlockStore
-from maxsave.lan_sync import relay_lan
+from maxsave.lan_sync import relay_lan, relay_peer
 from maxsave.miner import mine_on_tip
 from maxsave.network import TESTNET_GENESIS
 from maxsave.peer import HOST, LocalPeer
@@ -75,6 +75,33 @@ class LanSyncTests(unittest.TestCase):
             self.assertEqual(restored.tip, sender.tip)
             self.assertEqual(inspect_block(restored, block_hex), inspect_block(sender, block_hex))
             self.assertEqual(payee.balance(restored.tip).spendable_next_block, 1)
+
+    def test_live_miners_exchange_and_extend_the_shared_tip(self):
+        genesis = TESTNET_GENESIS
+        with TemporaryDirectory() as directory, ExitStack() as stack:
+            stores = [BlockStore(Path(directory) / name, genesis=genesis)
+                      for name in ("first.sqlite3", "second.sqlite3")]
+            first, second = [store.restore() for store in stores]
+            first_port = stack.enter_context(first.listen(persist=stores[0].append, allowed_source=HOST))
+            second_port = stack.enter_context(second.listen(persist=stores[1].append, allowed_source=HOST))
+
+            first_address, second_address = Wallet.generate().address, Wallet.generate().address
+            for _ in range(3):
+                mine_on_tip(first, first_address, persist=stores[0].append)
+            mine_on_tip(second, second_address, persist=stores[1].append)
+
+            first_delivery, second_delivery = Event(), Event()
+            stack.enter_context(relay_peer(lambda: first, HOST, second_port, source=HOST,
+                                           interval=0.02, report=lambda _: first_delivery.set()))
+            self.assertTrue(first_delivery.wait(5))
+            self.assertEqual(first.tip, second.tip)
+
+            block = mine_on_tip(second, second_address, persist=stores[1].append)
+            stack.enter_context(relay_peer(lambda: second, HOST, first_port, source=HOST,
+                                           interval=0.02, report=lambda _: second_delivery.set()))
+            self.assertTrue(second_delivery.wait(5))
+            self.assertEqual(first.tip.block, block)
+            self.assertEqual(stores[0].restore().tip, stores[1].restore().tip)
 
     def test_receive_only_wallet_rejects_chain_writes(self):
         with TemporaryDirectory() as directory:

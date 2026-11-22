@@ -1,11 +1,12 @@
 """MAXSAVE local mining and encrypted test wallet commands."""
 import argparse
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from getpass import getpass
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
+from random import uniform
 import sqlite3
 from tempfile import NamedTemporaryFile
 from time import sleep
@@ -15,9 +16,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from .block_store import BlockStore
 from .checkpoint import load_checkpoint, save_checkpoint
+from .lan_sync import relay_peer
 from .miner import DEFAULT_ATTEMPTS, NONCE_SPACE, mine_on_tip
 from .network import NETWORKS, default_data_dir
-from .peer import local_host
+from .peer import StaleMiningJob, local_host
 from .signing import decode_hex
 from .transfer_proof import inspect_block, transfer_receipt
 from .wallet import Wallet, balance_for
@@ -182,6 +184,9 @@ def main(argv=None):
     mine.add_argument("--blocks", type=int, default=1)
     continuous = commands.add_parser("mine-cpu", help="mine continuously until Ctrl+C")
     continuous.add_argument("address", nargs="?", help="alamat publik penerima reward")
+    continuous.add_argument("--bind", help="IPv4 LAN perangkat ini")
+    continuous.add_argument("--peer", help="IPv4 LAN miner lain")
+    continuous.add_argument("--peer-port", type=int, default=18765, help="port blok kedua miner")
     balance = commands.add_parser("balance")
     balance.add_argument("address", nargs="?")
     send = commands.add_parser("send")
@@ -198,6 +203,18 @@ def main(argv=None):
     proof.add_argument("recipient", nargs="?")
     proof.add_argument("atoms", type=int, nargs="?")
     args = parser.parse_args(argv)
+    bind = remote = None
+    if args.command == "mine-cpu" and (args.bind is not None or args.peer is not None):
+        if args.network != "testnet" or not args.bind or not args.peer:
+            parser.error("Mining bersama memerlukan --network testnet, --bind, dan --peer.")
+        if not 1 <= args.peer_port <= 65535:
+            parser.error("--peer-port harus antara 1 dan 65535.")
+        try:
+            bind, remote = local_host(args.bind), local_host(args.peer)
+        except ValueError as exc:
+            parser.error(str(exc))
+        if bind == remote:
+            parser.error("--bind dan --peer harus menunjuk ke perangkat yang berbeda.")
     genesis = NETWORKS[args.network]
     args.data_dir = args.data_dir or default_data_dir(args.network)
     network = "local-test" if args.network == "local" else "isolated-testnet"
@@ -289,14 +306,24 @@ def main(argv=None):
             store = BlockStore(store_path, genesis=genesis)
             peer = store.restore()
             if args.command == "mine-cpu":
-                print(f"Miner CPU · {network} · {address} · Ctrl+C untuk berhenti", flush=True)
-                while True:
-                    result = mine_saved(peer, store, address, attempts=NONCE_SPACE)
-                    print(json.dumps({**result, "network": network,
-                                      "balance": account_summary(address, peer.tip, network=network)}),
-                          flush=True)
-                    # Pace the easy test chain so a demo does not rapidly fill its store.
-                    sleep(1)
+                with ExitStack() as session:
+                    if remote is not None:
+                        session.enter_context(peer.listen(args.peer_port, host=bind,
+                                                          allowed_source=remote, persist=store.append))
+                        session.enter_context(relay_peer(lambda: peer, remote, args.peer_port,
+                                                         source=bind, interval=0.25,
+                                                         report=lambda message: print(message, flush=True)))
+                    print(f"Miner CPU · {network} · {address} · Ctrl+C untuk berhenti", flush=True)
+                    while True:
+                        try:
+                            result = mine_saved(peer, store, address, attempts=NONCE_SPACE)
+                        except StaleMiningJob:
+                            continue
+                        print(json.dumps({**result, "network": network,
+                                          "balance": account_summary(address, peer.tip, network=network)}),
+                              flush=True)
+                        # Stagger LAN miners to reduce simultaneous submissions.
+                        sleep(uniform(0.8, 1.2) if remote is not None else 1)
             if args.command == "send":
                 print(json.dumps({**send_saved(peer, store, wallet, args.recipient, args.atoms),
                                   "network": network}))

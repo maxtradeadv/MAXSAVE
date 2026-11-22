@@ -89,14 +89,16 @@ class _BlockRequest(BaseRequestHandler):
             pass
 
 
-def send_block(port, block, *, host=HOST, genesis_id=GENESIS.header.block_id, vpn=False):
+def send_block(port, block, *, host=HOST, genesis_id=GENESIS.header.block_id, vpn=False, source=None):
     """Return whether a local peer validated the block."""
     payload = block.encode()
-    return _request(port, BLOCK_MARKER + genesis_id + LENGTH.pack(len(payload)) + payload, host, vpn)
+    return _request(port, BLOCK_MARKER + genesis_id + LENGTH.pack(len(payload)) + payload, host, vpn, source)
 
 
-def _request(port, message, host, vpn):
-    with socket.create_connection((local_host(host, vpn=vpn), port), timeout=TIMEOUT) as sock:
+def _request(port, message, host, vpn, source=None):
+    source_address = (local_host(source, vpn=vpn), 0) if source is not None else None
+    with socket.create_connection((local_host(host, vpn=vpn), port), timeout=TIMEOUT,
+                                  source_address=source_address) as sock:
         sock.sendall(message)
         response = _receive(sock, 1)
     if response == ACCEPTED:
@@ -104,6 +106,10 @@ def _request(port, message, host, vpn):
     if response == REJECTED:
         return False
     raise ValueError("invalid block response")
+
+
+class StaleMiningJob(ValueError):
+    """The active tip changed before the mined block could be submitted."""
 
 
 class LocalPeer:
@@ -124,7 +130,7 @@ class LocalPeer:
     def add_on_tip(self, block, *, persist=None):
         with self._lock:
             if block.header.parent != self._ledger.tip_id:
-                raise ValueError("mining job became stale")
+                raise StaleMiningJob("mining job became stale")
             return self._ledger.add(block, persist=persist)
 
     def knows(self, block_id):
@@ -139,7 +145,7 @@ class LocalPeer:
         with self._lock:
             return self._ledger.active_blocks()
 
-    def send_active_branch(self, port, *, host=HOST, stopped=lambda: False, vpn=False):
+    def send_active_branch(self, port, *, host=HOST, stopped=lambda: False, vpn=False, source=None):
         """Offer this peer's active branch in parent-first order."""
         blocks = self.active_blocks()
         # Known blocks imply known ancestors. Older listeners reject QUERY.
@@ -148,14 +154,14 @@ class LocalPeer:
             if stopped():
                 return 0
             middle = (low + high) // 2
-            if _request(port, QUERY_MARKER + self.genesis_id + blocks[middle].header.block_id, host, vpn):
+            if _request(port, QUERY_MARKER + self.genesis_id + blocks[middle].header.block_id, host, vpn, source):
                 low = middle + 1
             else:
                 high = middle
         for sent, block in enumerate(blocks[low:]):
             if stopped():
                 return sent
-            if not send_block(port, block, host=host, genesis_id=self.genesis_id, vpn=vpn):
+            if not send_block(port, block, host=host, genesis_id=self.genesis_id, vpn=vpn, source=source):
                 raise ValueError("peer rejected active branch block")
         return len(blocks) - low
 
