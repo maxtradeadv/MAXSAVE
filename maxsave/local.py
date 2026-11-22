@@ -202,6 +202,30 @@ def account_summary(address, tip, *, reward_cutoff=None, network="local-test"):
             "immature_atoms": funds.immature, "network": network}
 
 
+MINER_LOGO = r"""
+           .-==========-.
+        .-'  .  .  .    '-.
+      .'  .       <>      . '.
+     /  .    o           o  .  \
+    |  .     |\         /|   .  |
+    |  :     | \       / |   :  |
+    |  :     |  \     /  |   :  |
+    |  .     |   \___/   |   .  |
+     \  .    o     -     o  .  /
+      '.  .    .  .  .    . .'
+        '-._____________.-'
+"""
+
+MINER_INTRO = """MAXSAVE · MSV
+Koin untuk semua.
+
+- Apa itu MAXSAVE? Proyek blockchain dengan penambangan CPU.
+- Filosofi. Koin adalah anugerah. Komputer biasa pun bisa ikut.
+  Rancangannya tanpa premine atau hak istimewa pendiri.
+- Ikrar 2,5%. Sisihkan 2,5% dari nilai MSV untuk membantu orang
+  miskin dan terlantar. Pemilik menyalurkannya sendiri.
+"""
+
 def _format_msv(atoms):
     whole, decimals = divmod(atoms, 100_000_000)
     return f"{whole}.{decimals:08d}"
@@ -227,6 +251,10 @@ def _mine_continuously(peer, store, address, network, output_format):
     color = (terminal and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
              and (os.name != "nt" or "WT_SESSION" in os.environ))
 
+    if table:
+        logo = MINER_LOGO.strip("\n")
+        print(f"\033[1;33m{logo}\033[0m" if color else logo)
+        print(MINER_INTRO)
     print(f"Miner CPU · {network} · {address} · Ctrl+C untuk berhenti", flush=True)
     if table:
         print("Status    |   Tinggi | Hash blok    | Hash gagal | Tier          Reward (MSV) | Saldo tersedia", flush=True)

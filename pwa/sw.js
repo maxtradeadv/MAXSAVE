@@ -2,9 +2,9 @@
 
 const scope = self.registration.scope;
 const prefix = "maxsave-guide:" + scope + ":";
-const cacheName = prefix + "v26";
-const files = ["./", "./index.html", "./styles.css?v=25", "./guide-v25.js", "./languages-v25.js", "./manifest.webmanifest",
-  "./icon-192.png?v=26", "./icon-512.png?v=26", "./coin.png?v=26"];
+const cacheName = prefix + "v27";
+const files = ["./", "./index.html", "./styles.css", "./guide-v24.js", "./languages-v24.js", "./manifest.webmanifest",
+  "./icon-192.png", "./icon-512.png", "./coin.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(cacheName)

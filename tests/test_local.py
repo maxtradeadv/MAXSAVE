@@ -62,9 +62,14 @@ class LocalCommandsTests(unittest.TestCase):
             address = Wallet.generate().address
             with patch("maxsave.local.sleep", side_effect=KeyboardInterrupt):
                 lines = run(path, "mine-cpu", "--format", "table", address)
-            self.assertIn("Hash gagal", lines[1])
-            self.assertRegex(lines[2], r"^DITEMUKAN +\| +1 \| [a-f0-9]{12} \| +[0-9]+")
-            self.assertNotIn("\033", lines[2])
+            banner = "\n".join(lines)
+            self.assertIn("MAXSAVE · MSV", banner)
+            self.assertIn("Filosofi.", banner)
+            self.assertIn("Ikrar 2,5%", banner)
+            self.assertIn("_____________", banner)
+            heading = next(index for index, line in enumerate(lines) if "Hash gagal" in line)
+            self.assertRegex(lines[heading + 1], r"^DITEMUKAN +\| +1 \| [a-f0-9]{12} \| +[0-9]+")
+            self.assertNotIn("\033", banner)
 
         result = {"height": 10, "block": "1" * 64, "nonce": 27,
                   "settled_reward": {"tier": "Unique Nugget", "atoms": 700_000_000}}
