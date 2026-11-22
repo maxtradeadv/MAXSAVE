@@ -10,6 +10,10 @@ _UNCHANGED = object()
 _BLOCK_ROWS = "SELECT data FROM blocks ORDER BY sequence"
 
 
+class BlockStoreBusy(OSError):
+    """SQLite could not acquire a lock before the write timeout."""
+
+
 class BlockStore:
     def __init__(self, path, *, genesis=GENESIS):
         self.path = path
@@ -52,6 +56,12 @@ class BlockStore:
                 if existing and genesis_id != GENESIS.header.block_id:
                     raise ValueError("Use a separate data directory for the isolated testnet.")
                 connection.execute("INSERT INTO network_identity VALUES (1, ?)", (genesis_id,))
+
+    def enable_concurrent_reads(self):
+        with closing(sqlite3.connect(self.path)) as connection:
+            mode, = connection.execute("PRAGMA journal_mode = WAL").fetchone()
+        if mode != "wal":
+            raise OSError(f"could not enable SQLite WAL mode: {mode}")
 
     def reward_cutoff(self):
         with closing(sqlite3.connect(self.path)) as connection:
@@ -114,4 +124,11 @@ class BlockStore:
                     )
                 connection.execute("INSERT INTO blocks(data) VALUES (?)", (block.encode(),))
         except sqlite3.Error as exc:
-            raise OSError(f"block store commit failed: {exc}") from exc
+            message = f"block store commit failed: {exc}"
+            code = getattr(exc, "sqlite_errorcode", 0) & 0xff
+            # Python 3.8 exposes the SQLite diagnostic text without an error code.
+            if code in (5, 6) or (
+                not code and str(exc) in ("database is locked", "database table is locked")
+            ):
+                raise BlockStoreBusy(message) from exc
+            raise OSError(message) from exc

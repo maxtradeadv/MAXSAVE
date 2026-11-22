@@ -40,3 +40,20 @@ class BlockStoreConcurrencyTests(unittest.TestCase):
                 self.assertEqual(store.restore().tip, expected_snapshot)
             self.assertTrue(committed)
             self.assertEqual(store.restore().tip, miner.tip)
+
+    def test_miner_can_commit_during_an_open_read_transaction(self):
+        with TemporaryDirectory() as directory:
+            store = BlockStore(Path(directory) / "blocks.sqlite3", genesis=TESTNET_GENESIS)
+            store.enable_concurrent_reads()
+            miner = store.restore()
+            address = Wallet.generate().address
+            mine_on_tip(miner, address, persist=store.append)
+
+            with closing(sqlite3.connect(store.path)) as reader:
+                reader.execute("BEGIN")
+                self.assertEqual(reader.execute("SELECT COUNT(*) FROM blocks").fetchone(), (1,))
+                latest = mine_on_tip(miner, address, persist=store.append)
+                self.assertIsNotNone(latest)
+                self.assertEqual(reader.execute("SELECT COUNT(*) FROM blocks").fetchone(), (1,))
+
+            self.assertEqual(store.restore().tip.block, latest)

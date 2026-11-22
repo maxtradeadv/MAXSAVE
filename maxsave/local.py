@@ -14,7 +14,7 @@ from time import sleep
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from .block_store import BlockStore
+from .block_store import BlockStore, BlockStoreBusy
 from .checkpoint import load_checkpoint, save_checkpoint
 from .lan_sync import relay_peer
 from .miner import DEFAULT_ATTEMPTS, NONCE_SPACE, mine_on_tip
@@ -306,6 +306,7 @@ def main(argv=None):
             store = BlockStore(store_path, genesis=genesis)
             peer = store.restore()
             if args.command == "mine-cpu":
+                store.enable_concurrent_reads()
                 with ExitStack() as session:
                     if remote is not None:
                         session.enter_context(peer.listen(args.peer_port, host=bind,
@@ -314,11 +315,20 @@ def main(argv=None):
                                                          source=bind, interval=0.25,
                                                          report=lambda message: print(message, flush=True)))
                     print(f"Miner CPU · {network} · {address} · Ctrl+C untuk berhenti", flush=True)
+                    waiting_for_store = False
                     while True:
                         try:
                             result = mine_saved(peer, store, address, attempts=NONCE_SPACE)
                         except StaleMiningJob:
                             continue
+                        except BlockStoreBusy:
+                            if not waiting_for_store:
+                                print("Database blok terkunci sementara. Miner akan mencoba lagi.",
+                                      flush=True)
+                            waiting_for_store = True
+                            sleep(1)
+                            continue
+                        waiting_for_store = False
                         print(json.dumps({**result, "network": network,
                                           "balance": account_summary(address, peer.tip, network=network)}),
                               flush=True)
