@@ -7,6 +7,7 @@ from .peer import LocalPeer
 
 
 _UNCHANGED = object()
+_BLOCK_ROWS = "SELECT data FROM blocks ORDER BY sequence"
 
 
 class BlockStore:
@@ -68,11 +69,13 @@ class BlockStore:
 
     def restore(self):
         with closing(sqlite3.connect(self.path)) as connection:
-            return self._replay(connection)
+            rows = connection.execute(_BLOCK_ROWS).fetchall()
+        # Release SQLite's read lock before validating the saved snapshot.
+        return self._replay(rows)
 
-    def _replay(self, connection):
+    def _replay(self, rows):
         peer = LocalPeer(genesis=self.genesis)
-        for data, in connection.execute("SELECT data FROM blocks ORDER BY sequence"):
+        for data, in rows:
             peer.add(Block.decode(data))
         return peer
 
@@ -81,7 +84,7 @@ class BlockStore:
         with closing(sqlite3.connect(self.path, timeout=1)) as connection, connection:
             connection.execute("PRAGMA synchronous = FULL")
             connection.execute("BEGIN IMMEDIATE")
-            peer = self._replay(connection)
+            peer = self._replay(connection.execute(_BLOCK_ROWS))
             added = 0
             for block in blocks:
                 block_id = block.header.block_id
@@ -94,7 +97,7 @@ class BlockStore:
 
     def append(self, block, *, pending=None, reward_cutoff=_UNCHANGED):
         try:
-            with closing(sqlite3.connect(self.path, timeout=1)) as connection, connection:
+            with closing(sqlite3.connect(self.path, timeout=5)) as connection, connection:
                 connection.execute("PRAGMA synchronous = FULL")
                 if pending is not None:
                     removed = connection.execute(
@@ -111,4 +114,4 @@ class BlockStore:
                     )
                 connection.execute("INSERT INTO blocks(data) VALUES (?)", (block.encode(),))
         except sqlite3.Error as exc:
-            raise OSError("block store commit failed") from exc
+            raise OSError(f"block store commit failed: {exc}") from exc
