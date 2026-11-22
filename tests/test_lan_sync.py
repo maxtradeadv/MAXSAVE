@@ -1,5 +1,5 @@
+from contextlib import ExitStack
 from pathlib import Path
-import socket
 from tempfile import TemporaryDirectory
 from threading import Event
 import unittest
@@ -7,7 +7,9 @@ import unittest
 from maxsave.block_store import BlockStore
 from maxsave.lan_sync import relay_lan
 from maxsave.miner import mine_on_tip
+from maxsave.network import TESTNET_GENESIS
 from maxsave.peer import HOST, LocalPeer
+from maxsave.transfer_proof import inspect_block
 from maxsave.wallet import Wallet
 from maxsave.wallet_ui import WalletSession
 
@@ -16,34 +18,54 @@ class LanSyncTests(unittest.TestCase):
     def test_signed_transfer_is_retried_after_receiver_returns(self):
         with TemporaryDirectory() as directory:
             path = Path(directory)
-            sender_store = BlockStore(path / "sender.sqlite3")
-            receiver_store = BlockStore(path / "receiver.sqlite3")
-            sender, receiver = LocalPeer(), LocalPeer()
+            genesis = TESTNET_GENESIS
+            sender_store = BlockStore(path / "sender.sqlite3", genesis=genesis)
+            receiver_store = BlockStore(path / "receiver.sqlite3", genesis=genesis)
+            sender = LocalPeer(genesis=genesis)
+            receiver = LocalPeer(genesis=genesis)
             payer, payee = Wallet.generate(), Wallet.generate()
             for _ in range(3):
                 mine_on_tip(sender, payer.address, tier=1, persist=sender_store.append)
-            spend = payer.transfer(sender.tip, payee.address, 1)
-            mine_on_tip(sender, payer.address, transactions=[spend], persist=sender_store.append)
 
-            with socket.socket() as probe:
-                probe.bind((HOST, 0))
-                port = probe.getsockname()[1]
-            offline, delivered = Event(), Event()
+            delivered, disconnected = Event(), Event()
+            batches = []
 
             def report(message):
                 if "tertunda" in message:
-                    offline.set()
+                    disconnected.set()
                 if "blok diterima" in message:
+                    batches.append(int(message.split()[1]))
                     delivered.set()
 
-            with relay_lan(sender_store.path, HOST, port, interval=0.02, report=report):
-                self.assertTrue(offline.wait(3))
-                with receiver.listen(port, persist=receiver_store.append):
+            with ExitStack() as relay:
+                with receiver.listen(host=HOST, vpn=True, allowed_source=HOST,
+                                     persist=receiver_store.append) as port:
+                    relay.enter_context(relay_lan(
+                        sender_store.path, HOST, port, genesis=genesis,
+                        interval=0.02, report=report, vpn=True,
+                    ))
                     self.assertTrue(delivered.wait(5))
-                with receiver.listen(port, persist=receiver_store.append):
-                    self.assertEqual(sender.send_active_branch(port), 0)
+                    delivered.clear()
+                    self.assertEqual(receiver.tip, sender.tip)
+
+                self.assertTrue(disconnected.wait(5))
+                stale = receiver_store.restore()
+                self.assertEqual(stale.tip, sender.tip)
+                spend = payer.transfer(sender.tip, payee.address, 1, genesis_id=sender.genesis_id)
+                block = mine_on_tip(sender, payer.address, transactions=[spend],
+                                    persist=sender_store.append)
+                block_hex = block.header.block_id.hex()
+                with self.assertRaisesRegex(ValueError, "belum ada"):
+                    inspect_block(stale, block_hex)
+
+                with stale.listen(port, host=HOST, vpn=True, allowed_source=HOST,
+                                  persist=receiver_store.append):
+                    self.assertTrue(delivered.wait(5))
+
             restored = receiver_store.restore()
+            self.assertEqual(batches, [3, 1])
             self.assertEqual(restored.tip, sender.tip)
+            self.assertEqual(inspect_block(restored, block_hex), inspect_block(sender, block_hex))
             self.assertEqual(payee.balance(restored.tip).spendable_next_block, 1)
 
     def test_receive_only_wallet_rejects_chain_writes(self):

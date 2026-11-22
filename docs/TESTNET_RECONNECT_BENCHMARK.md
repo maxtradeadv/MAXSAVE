@@ -66,3 +66,16 @@ snapshots. It does not isolate the cost of signature verification. A
 separate regression test checks that conflicting signed spends on competing
 branches settle only on the winning branch, and that the losing spend
 cannot be replayed after its input is consumed there.
+
+## Automatic relay
+
+`test_signed_transfer_is_retried_after_receiver_returns` verifies the
+isolated testnet profile with the VPN option and a source allowlist over
+loopback. After three blocks synchronize, the receiver stops and the
+sender records a signed payment while the receiver is offline. The
+receiver restores its SQLite state and the running sender relays one
+missing block automatically. Both peers must report the same active
+tip and receipt, and the recipient must have exactly the amount sent.
+
+For the two-device check over separate internet connections, follow
+[the private VPN procedure](FIRST_MINING.md#trial-lintas-jaringan-melalui-vpn-privat).

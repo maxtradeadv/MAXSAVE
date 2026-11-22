@@ -174,12 +174,27 @@ iMac mencapai port TCP 18765 pada MacBook. Kedua aplikasi memakai
 profil testnet terpisah. Jika direktori testnet kosong, buat wallet
 uji baru dan tambang beberapa blok sebelum mengirim.
 
-Catat saldo penerima, kirim satu transfer, lalu periksa kenaikan saldo.
-Tutup wallet penerima, kirim lagi, dan buka kembali penerima pada
-alamat dan port yang sama. Pengirim harus tetap berjalan sepanjang
-uji. Antarmuka wallet dan kata sandinya tetap di loopback.
+1. Kirim 0,01 MSV uji dari iMac ke alamat wallet testnet MacBook.
+   Tunggu sampai transfer muncul di **Riwayat transfer masuk** dan catat saldo.
+2. Matikan koneksi internet MacBook. Biarkan wallet iMac berjalan.
+   Kirim 0,02 MSV uji ke alamat yang sama. Tunggu sampai Terminal iMac
+   menampilkan `sinkronisasi tertunda`. Segarkan halaman wallet MacBook
+   dan pastikan transfer 0,02 MSV belum muncul.
+3. Sambungkan MacBook kembali ke hotspot dan VPN. Jika alamat VPN
+   berubah, perbarui alamat tujuan di pengirim. Dengan alamat tetap,
+   biarkan kedua aplikasi berjalan. Tunggu hingga Terminal iMac
+   menampilkan `blok diterima peer` dan `koneksi kembali`.
+   Segarkan wallet MacBook, lalu periksa bahwa transfer 0,02 MSV
+   muncul sekali dan saldo naik 0,02 MSV. Salin hash bloknya dan bandingkan
+   hasil `chain-proof` pada kedua perangkat seperti di bawah.
+4. Ulangi dengan menghentikan wallet penerima memakai **Ctrl+C**
+   sebelum mengirim satu transfer lagi. Buka kembali wallet MacBook
+   dengan perintah penerima yang sama dan ulangi pemeriksaan.
+   Ini juga menguji pemulihan rantai tersimpan saat wallet dimulai ulang.
 
-Untuk transfer 0,01 MSV uji yang sudah diterima, buka **Riwayat transfer
+Antarmuka wallet dan kata sandinya tetap di loopback.
+
+Untuk setiap transfer MSV uji yang sudah diterima, buka **Riwayat transfer
 masuk** di MacBook. Pilih baris dengan nominal dan tinggi blok yang sesuai,
 lalu klik **Salin hash blok**. Daftar menampilkan hingga sepuluh output dari
 transaksi pada rantai aktif, termasuk kembalian. Profil di bagian atas
