@@ -78,7 +78,6 @@ function show(data) {
   walletOpen = Boolean(data.address);
   const network = data.network === "isolated-testnet" ? " --network testnet" : "";
   const python = navigator.platform.startsWith("Win") ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
-  document.querySelector("#miner-command").textContent = python + " -m maxsave.local" + network + " mine-cpu";
   document.querySelector("#receiver-mode").hidden = !receiveOnly;
   for (const section of document.querySelectorAll("[data-local-writer]")) {
     section.hidden = receiveOnly;
@@ -88,6 +87,8 @@ function show(data) {
   document.querySelector("#account").hidden = !data.address;
   if (!data.address) return;
   document.querySelector("#address").textContent = data.address;
+  document.querySelector("#miner-command").textContent =
+    python + " -m maxsave.local" + network + " mine-cpu " + data.address;
   document.querySelector("#spendable").textContent = formatMsv(data.spendable_next_block_atoms);
   document.querySelector("#immature").textContent = formatMsv(data.immature_atoms);
   document.querySelector("#height").textContent = data.height;
@@ -175,6 +176,9 @@ for (const form of forms) {
 document.querySelector("#cancel-transfer").addEventListener("click", () => call("cancel", {}));
 document.querySelector("#copy").addEventListener("click", () => {
   copyValue(document.querySelector("#address").textContent, "Alamat disalin.");
+});
+document.querySelector("#copy-miner").addEventListener("click", () => {
+  copyValue(document.querySelector("#miner-command").textContent, "Perintah miner disalin.");
 });
 call("status", {});
 setInterval(async () => {

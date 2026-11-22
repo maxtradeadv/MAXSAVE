@@ -1,15 +1,15 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Jalankan dari checkout branch `feat/continuous-cpu-miner` atau branch
+Jalankan dari checkout branch `feat/miner-wallet-address` atau branch
 yang sudah memuatnya. Gunakan Git dan Python 3.8 atau lebih baru.
 
 ```bash
-git clone --branch feat/continuous-cpu-miner https://github.com/maxtradeadv/MAXSAVE.git
+git clone --branch feat/miner-wallet-address https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
 .venv/bin/python -m pip install --only-binary=:all: -r requirements-local.txt
-.venv/bin/python -m maxsave.local wallet-create
+.venv/bin/python -m maxsave.wallet_ui
 ```
 
 Jika clone dan pembuatan `.venv` sudah berhasil, lanjutkan dari
@@ -18,13 +18,17 @@ Pip lama seperti 19.2.3 mungkin tidak mengenali wheel universal2 di Mac.
 
 Di PowerShell, buat virtual environment dengan `py -3 -m venv .venv`
 dan ganti `.venv/bin/python` dengan `.\.venv\Scripts\python.exe`.
-Masukkan kata sandi di terminal. Setelah membuat wallet, miner dan saldo
-menggunakan alamat publik yang sama secara otomatis. Wallet yang dibuat
-dengan versi lama perlu dibuka sekali dengan `wallet-open`.
+Buka alamat yang dicetak oleh wallet di browser. Buat wallet jika diminta,
+lalu klik **Salin alamat**. Pada tab Terminal lain, ganti
+`ALAMAT_WALLET` dengan alamat itu dan jalankan dari folder MAXSAVE.
 
 ```bash
-.venv/bin/python -m maxsave.local mine-cpu
+.venv/bin/python -m maxsave.local mine-cpu ALAMAT_WALLET
 ```
+
+Kamu juga bisa klik **Salin perintah miner** untuk menyalin perintah yang
+sudah dilengkapi alamat publik dan profil jaringan. Alternatif membuat
+wallet lewat Terminal adalah `maxsave.local wallet-create`.
 
 Miner mencari blok terus menerus dan menampilkan hash, tinggi, dan saldo
 sesudah setiap blok disimpan. Tekan Ctrl+C untuk berhenti. Wallet yang

@@ -41,6 +41,16 @@ class LocalCommandsTests(unittest.TestCase):
             with wallet_writer(path):
                 check_writer_blocked()
 
+    def test_continuous_miner_pays_explicit_address(self):
+        recipient = Wallet.generate().address
+        with TemporaryDirectory() as directory:
+            path = Path(directory)
+            with patch("maxsave.local.sleep", side_effect=[None, None, None, KeyboardInterrupt]):
+                lines = run(path, "mine-cpu", recipient)
+            self.assertIn(recipient, lines[0])
+            funds, = map(json.loads, run(path, "balance", recipient))
+            self.assertGreater(funds["spendable_next_block_atoms"], 0)
+
     def test_wallet_persistence_never_overwrites_existing_file(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "wallet.pem"
