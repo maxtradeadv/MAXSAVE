@@ -1,11 +1,13 @@
 """Local TCP block exchange for the signed local ledger."""
 from contextlib import contextmanager
+from functools import partial
 from ipaddress import IPv4Address, IPv4Network
 import os
 import socket
 from socketserver import BaseRequestHandler, TCPServer
 import struct
 from threading import Lock, Thread
+from time import monotonic
 
 from .core import Block, FORMAT, GENESIS, MAX_PAYLOAD
 from .ledger import LedgerChain
@@ -13,6 +15,7 @@ from .ledger import LedgerChain
 
 HOST = "127.0.0.1"
 TIMEOUT = 2
+FRAME_TIMEOUT = 2
 BLOCK_MARKER = b"MSVBLOCK\x01"
 QUERY_MARKER = b"MSVKNOWN\x01"
 MAGIC = BLOCK_MARKER + GENESIS.header.block_id
@@ -39,9 +42,14 @@ def local_host(value, *, vpn=False):
     return str(address)
 
 
-def _receive(sock, size):
+def _receive(sock, size, *, deadline=None):
     data = bytearray()
     while len(data) < size:
+        if deadline is not None:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise TimeoutError("block frame deadline exceeded")
+            sock.settimeout(remaining)
         part = sock.recv(size - len(data))
         if not part:
             raise ValueError("truncated block frame")
@@ -58,23 +66,24 @@ class _BlockServer(TCPServer):
 
 class _BlockRequest(BaseRequestHandler):
     def handle(self):
-        self.request.settimeout(TIMEOUT)
+        read = partial(_receive, self.request, deadline=monotonic() + FRAME_TIMEOUT)
         result = REJECTED
         try:
-            marker = _receive(self.request, len(MAGIC))
+            marker = read(len(MAGIC))
             if marker == QUERY_MARKER + self.server.peer.genesis_id:
-                if self.server.peer.knows(_receive(self.request, 32)):
+                if self.server.peer.knows(read(32)):
                     result = ACCEPTED
             elif marker == BLOCK_MARKER + self.server.peer.genesis_id:
-                size, = LENGTH.unpack(_receive(self.request, LENGTH.size))
+                size, = LENGTH.unpack(read(LENGTH.size))
                 if not FORMAT.size <= size <= FORMAT.size + MAX_PAYLOAD:
                     raise ValueError("invalid frame length")
-                block = Block.decode(_receive(self.request, size))
+                block = Block.decode(read(size))
                 self.server.peer.add(block, persist=self.server.persist)
                 result = ACCEPTED
         except (ValueError, OSError):
             pass
         try:
+            self.request.settimeout(TIMEOUT)
             self.request.sendall(result)
         except OSError:
             pass

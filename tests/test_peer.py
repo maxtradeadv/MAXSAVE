@@ -1,11 +1,12 @@
 import socket
 import unittest
+from unittest.mock import Mock, patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from maxsave.core import FORMAT, MAX_PAYLOAD
 from maxsave.ledger import encode_payload
-from maxsave.peer import HOST, LENGTH, MAGIC, REJECTED, LocalPeer, send_block
+from maxsave.peer import HOST, LENGTH, MAGIC, REJECTED, LocalPeer, _receive, send_block
 from test_core import candidate
 from test_ledger import owner
 
@@ -64,6 +65,28 @@ class LocalPeerTests(unittest.TestCase):
                     self.assertEqual(connection.recv(1), REJECTED)
             block = candidate(root, encode_payload(self.miner, 0, []))
             self.assertTrue(send_block(port, block))
+            self.assertTrue(send_block(port, block))
+        self.assertEqual(self.right.tip.height, 1)
+
+
+    def test_partial_frame_uses_one_total_deadline(self):
+        stream = Mock(spec=socket.socket)
+        stream.recv.side_effect = [b"a", b"b"]
+        with patch("maxsave.peer.monotonic", side_effect=[4.0, 4.75, 5.0]):
+            with self.assertRaisesRegex(TimeoutError, "deadline"):
+                _receive(stream, 3, deadline=5.0)
+        self.assertEqual(stream.recv.call_count, 2)
+        self.assertEqual([call.args[0] for call in stream.settimeout.call_args_list],
+                         [1.0, 0.25])
+
+    def test_listener_recovers_after_incomplete_frame_timeout(self):
+        root = self.right.tip.block.header.block_id
+        block = candidate(root, encode_payload(self.miner, 0, []))
+        with patch("maxsave.peer.FRAME_TIMEOUT", 0.1), self.right.listen() as port:
+            with socket.create_connection((HOST, port), timeout=2) as connection:
+                connection.sendall(MAGIC + LENGTH.pack(FORMAT.size))
+                self.assertEqual(connection.recv(1), REJECTED)
+            self.assertEqual(self.right.tip.height, 0)
             self.assertTrue(send_block(port, block))
         self.assertEqual(self.right.tip.height, 1)
 

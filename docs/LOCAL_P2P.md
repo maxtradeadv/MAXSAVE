@@ -9,7 +9,11 @@ A connection carries one request. The request begins with ASCII
 A four-byte big-endian length precedes the encoded block. The receiver
 bounds the length before reading the body, then returns one byte, 1 for
 accepted or already known and 0 for rejected. A rejected block contributes
-no work. The socket has a per-operation timeout.
+no work. The receiver gives the whole request one two-second read deadline,
+including the marker, length, and body. Partial reads do not extend it.
+The deadline covers reception and excludes block validation and durable
+storage. The serial listener rejects an incomplete request and continues
+serving subsequent connections.
 
 `LocalPeer.listen()` starts the receiver on an ephemeral loopback port by
 default. `send_active_branch(port)` checks which active blocks the receiver knows and offers the missing suffix
