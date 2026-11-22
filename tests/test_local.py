@@ -2,10 +2,12 @@ from contextlib import redirect_stdout
 from io import StringIO
 import json
 from pathlib import Path
+import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from maxsave.block_store import BlockStore
 from maxsave.local import change_wallet_password, create_wallet, main, open_wallet
 from maxsave.wallet import Wallet
 
@@ -49,7 +51,12 @@ class LocalCommandsTests(unittest.TestCase):
                 self.assertGreater(funds["spendable_next_block_atoms"], 0)
                 self.assertGreater(funds["immature_atoms"], 0)
                 self.assertEqual(json.loads(run(path, "balance")[0]), funds)
-                run(path, "send", recipient, "1")
+                before = run(path, "balance")
+                queued, = map(json.loads, run(path, "send", recipient, "1"))
+                self.assertEqual(queued["pending_transfer"]["atoms"], "1")
+                self.assertEqual(run(path, "balance"), before)
+                mined, _ = map(json.loads, run(path, "mine"))
+                self.assertEqual(mined["confirmed_transfer"]["atoms"], "1")
                 received, = map(json.loads, run(path, "balance", recipient))
                 self.assertEqual(received["spendable_next_block_atoms"], 1)
                 self.assertEqual(received["height"], 5)
@@ -111,6 +118,34 @@ class LocalCommandsTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), original)
             self.assertEqual(open_wallet(path, old.encode()).address, address)
             self.assertEqual(json.loads(run(directory, "mine")[1])["address"], address)
+
+
+    def test_failed_block_write_keeps_signed_transfer_pending(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory)
+            password = Wallet.generate().address
+            recipient = Wallet.generate().address
+            with patch("maxsave.local.getpass", return_value=password):
+                run(path, "wallet-create")
+                run(path, "mine", "--blocks", "4")
+                run(path, "send", recipient, "1")
+            store = BlockStore(path / "blocks.sqlite3")
+            pending = store.pending()
+            self.assertIsNotNone(pending)
+            with sqlite3.connect(store.path) as connection:
+                connection.execute("""
+                    CREATE TRIGGER reject_write BEFORE INSERT ON blocks
+                    BEGIN SELECT RAISE(ABORT, 'test interruption'); END
+                """)
+            with self.assertRaises(SystemExit):
+                run(path, "mine")
+            self.assertEqual(store.pending(), pending)
+            self.assertEqual(store.restore().tip.height, 4)
+            with sqlite3.connect(store.path) as connection:
+                connection.execute("DROP TRIGGER reject_write")
+            run(path, "mine")
+            self.assertIsNone(store.pending())
+            self.assertEqual(store.restore().tip.height, 5)
 
 
 if __name__ == "__main__":

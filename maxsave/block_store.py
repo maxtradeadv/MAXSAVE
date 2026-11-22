@@ -1,5 +1,6 @@
 """Incremental SQLite storage for standalone loopback nodes."""
 from contextlib import closing
+import json
 import sqlite3
 
 from .core import Block
@@ -16,6 +17,31 @@ class BlockStore:
                     data BLOB NOT NULL
                 )
             """)
+
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS pending_transfer (
+                    slot INTEGER PRIMARY KEY CHECK (slot = 1),
+                    data TEXT NOT NULL
+                )
+            """)
+
+    def pending(self):
+        with closing(sqlite3.connect(self.path)) as connection:
+            row = connection.execute("SELECT data FROM pending_transfer WHERE slot = 1").fetchone()
+        return row[0] if row else None
+
+    def queue_transfer(self, transaction):
+        with closing(sqlite3.connect(self.path, timeout=1)) as connection, connection:
+            result = connection.execute(
+                "INSERT OR IGNORE INTO pending_transfer(slot, data) VALUES (1, ?)",
+                (json.dumps(transaction, separators=(",", ":")),),
+            )
+            if result.rowcount != 1:
+                raise ValueError("Masih ada transfer menunggu blok. Tambang satu blok atau batalkan antrean.")
+
+    def clear_pending(self):
+        with closing(sqlite3.connect(self.path, timeout=1)) as connection, connection:
+            connection.execute("DELETE FROM pending_transfer WHERE slot = 1")
 
     def restore(self):
         with closing(sqlite3.connect(self.path)) as connection:
@@ -44,10 +70,16 @@ class BlockStore:
                 added += 1
         return peer, added
 
-    def append(self, block):
+    def append(self, block, *, pending=None):
         try:
             with closing(sqlite3.connect(self.path, timeout=1)) as connection, connection:
                 connection.execute("PRAGMA synchronous = FULL")
+                if pending is not None:
+                    removed = connection.execute(
+                        "DELETE FROM pending_transfer WHERE slot = 1 AND data = ?", (pending,),
+                    )
+                    if removed.rowcount != 1:
+                        raise ValueError("Antrean transfer berubah. Coba tambang lagi.")
                 connection.execute("INSERT INTO blocks(data) VALUES (?)", (block.encode(),))
         except sqlite3.Error as exc:
             raise OSError("block store commit failed") from exc

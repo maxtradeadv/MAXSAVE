@@ -32,9 +32,17 @@ function show(data) {
     block.textContent = "Blok terakhir " + data.last_block;
     block.hidden = false;
   }
+  const pending = data.pending_transfer;
+  document.querySelector("#pending").hidden = !pending;
+  document.querySelector("#send").hidden = Boolean(pending);
+  if (pending) {
+    document.querySelector("#pending-text").textContent =
+      "Transfer " + formatMsv(pending.atoms) + " menunggu blok. Tekan Tambang untuk mencatatnya.";
+  }
   const receipt = document.querySelector("#receipt");
+  if (pending) receipt.hidden = true;
   if (data.recipient_balance) {
-    receipt.textContent = "Transfer masuk ke blok " + data.height +
+    receipt.textContent = "Transfer " + formatMsv(data.confirmed_transfer.atoms) + " masuk ke blok " + data.confirmed_transfer.height +
       ". Saldo penerima yang tersedia: " + formatMsv(data.recipient_balance.spendable_next_block_atoms) + ".";
     receipt.hidden = false;
   }
@@ -54,7 +62,8 @@ async function call(action, body) {
     if (action !== "password") show(data);
     status.textContent = {
       status: "", create: "Wallet tersimpan.", open: "Alamat wallet dipulihkan.",
-      mine: data.blocks_mined + " blok tersimpan.", send: "Transfer tersimpan pada rantai lokal.",
+      mine: data.blocks_mined + " blok tersimpan.", send: "Transfer menunggu blok. Tekan Tambang untuk melanjutkan.",
+      cancel: "Transfer dikeluarkan dari antrean.",
       password: "Kata sandi diganti. Buat cadangan wallet baru."
     }[action];
   } catch (error) {
@@ -95,6 +104,7 @@ for (const form of forms) {
     call(form.id, data);
   });
 }
+document.querySelector("#cancel-transfer").addEventListener("click", () => call("cancel", {}));
 document.querySelector("#copy").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(document.querySelector("#address").textContent);

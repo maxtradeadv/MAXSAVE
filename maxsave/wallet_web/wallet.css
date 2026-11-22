@@ -9,6 +9,7 @@
   --panel: #1e2b21;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; }
 header {
   display: flex;

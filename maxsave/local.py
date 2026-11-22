@@ -104,12 +104,31 @@ def _default_address(wallet_path):
     raise ValueError("jalankan wallet-open sekali untuk memperbarui alamat otomatis")
 
 
-def mine_saved(peer, store, address, *, transactions=()):
-    block = mine_on_tip(peer, address, tier=1, transactions=transactions, persist=store.append)
+def mine_saved(peer, store, address):
+    pending = store.pending()
+    transaction = json.loads(pending) if pending else None
+
+    def persist(block):
+        store.append(block, pending=pending)
+
+    block = mine_on_tip(peer, address, tier=1,
+                        transactions=[transaction] if transaction else (), persist=persist)
     if block is None:
         raise ValueError("local nonce window exhausted; previous blocks remain saved")
-    return {"height": peer.tip.height, "block": block.header.block_id.hex(),
-            "nonce": block.header.nonce, "network": "local-test"}
+    result = {"height": peer.tip.height, "block": block.header.block_id.hex(),
+              "nonce": block.header.nonce, "network": "local-test"}
+    if transaction:
+        recipient, atoms = transaction[1][0]
+        result["confirmed_transfer"] = {"recipient": recipient, "atoms": str(atoms)}
+    return result
+
+
+def pending_summary(store):
+    pending = store.pending()
+    if pending is None:
+        return None
+    recipient, atoms = json.loads(pending)[1][0]
+    return {"recipient": recipient, "atoms": str(atoms)}
 
 
 def account_summary(address, tip):
@@ -134,6 +153,7 @@ def main(argv=None):
     send = commands.add_parser("send")
     send.add_argument("recipient")
     send.add_argument("atoms", type=int)
+    commands.add_parser("transfer-cancel")
     for command in ("chain-export", "chain-import"):
         commands.add_parser(command).add_argument("file", type=Path)
     push = commands.add_parser("chain-push", help="send missing test blocks to a local peer")
@@ -144,6 +164,10 @@ def main(argv=None):
     try:
         wallet_path = args.data_dir / "wallet.pem"
         store_path = args.data_dir / "blocks.sqlite3"
+        if args.command == "transfer-cancel":
+            if store_path.is_file():
+                BlockStore(store_path).clear_pending()
+            return
         if args.command == "chain-push":
             host = local_host(args.host)
             if not 1 <= args.port <= 65535:
@@ -206,15 +230,13 @@ def main(argv=None):
         store = BlockStore(store_path)
         peer = store.restore()
 
-        if args.command != "balance":
-            transactions = []
-            count = 1
-            if args.command == "send":
-                transactions.append(wallet.transfer(peer.tip, args.recipient, args.atoms))
-            else:
-                count = args.blocks
-            for _ in range(count):
-                print(json.dumps(mine_saved(peer, store, address, transactions=transactions)))
+        if args.command == "send":
+            store.queue_transfer(wallet.transfer(peer.tip, args.recipient, args.atoms))
+            print(json.dumps({"pending_transfer": pending_summary(store), "network": "local-test"}))
+            return
+        if args.command == "mine":
+            for _ in range(args.blocks):
+                print(json.dumps(mine_saved(peer, store, address)))
         print(json.dumps(account_summary(address, peer.tip)))
     except (OSError, ValueError, TypeError, sqlite3.Error) as exc:
         parser.exit(1, f"MAXSAVE lokal: {exc}\n")

@@ -8,7 +8,7 @@ import sqlite3
 
 from .block_store import BlockStore
 from .local import (
-    _default_address, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet,
+    _default_address, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet, pending_summary,
 )
 from .peer import LocalPeer
 
@@ -40,8 +40,15 @@ class WalletSession:
                 address = _default_address(self.wallet_path)
             except ValueError:
                 return {"wallet_exists": True, "needs_open": True}
-            peer = BlockStore(self.store_path).restore() if self.store_path.is_file() else LocalPeer()
-            return {"wallet_exists": True, **_summary(address, peer.tip)}
+            store = BlockStore(self.store_path) if self.store_path.is_file() else None
+            peer = store.restore() if store else LocalPeer()
+            return {"wallet_exists": True, **_summary(address, peer.tip),
+                    "pending_transfer": pending_summary(store) if store else None}
+
+        if action == "cancel":
+            if self.store_path.is_file():
+                BlockStore(self.store_path).clear_pending()
+            return self.call("status", {})
 
         if action == "password":
             current, replacement = data.get("password"), data.get("replacement")
@@ -79,20 +86,27 @@ class WalletSession:
             address, count = wallet.address, 1
         store = BlockStore(self.store_path)
         peer = store.restore()
-        transactions = ()
         if action == "send":
             atoms = data.get("atoms")
             if not isinstance(atoms, str) or not 1 <= len(atoms) <= 16:
                 raise ValueError("Jumlah atom harus bilangan bulat positif.")
             if not atoms.isascii() or not atoms.isdecimal():
                 raise ValueError("Jumlah atom harus bilangan bulat positif.")
-            transactions = (wallet.transfer(peer.tip, data.get("recipient"), int(atoms)),)
+            store.queue_transfer(wallet.transfer(peer.tip, data.get("recipient"), int(atoms)))
+            return {"wallet_exists": True, **_summary(address, peer.tip),
+                    "pending_transfer": pending_summary(store)}
+
+        confirmation = None
         for _ in range(count):
-            result = mine_saved(peer, store, address, transactions=transactions)
+            result = mine_saved(peer, store, address)
+            if "confirmed_transfer" in result:
+                confirmation = {**result["confirmed_transfer"], "height": result["height"]}
         summary = {"wallet_exists": True, **_summary(address, peer.tip),
-                   "last_block": result["block"], "blocks_mined": count}
-        if action == "send":
-            summary["recipient_balance"] = _summary(data["recipient"], peer.tip)
+                   "last_block": result["block"], "blocks_mined": count,
+                   "pending_transfer": pending_summary(store)}
+        if confirmation:
+            summary["confirmed_transfer"] = confirmation
+            summary["recipient_balance"] = _summary(confirmation["recipient"], peer.tip)
         return summary
 
 
@@ -133,7 +147,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(403, {"error": "Permintaan harus berasal dari antarmuka lokal."})
             return
         action = self.path[5:] if self.path.startswith("/api/") else ""
-        if action not in ("status", "create", "open", "mine", "send", "password"):
+        if action not in ("status", "create", "open", "mine", "send", "password", "cancel"):
             self._json(404, {"error": "Operasi tidak dikenal."})
             return
         try:

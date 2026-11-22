@@ -1,10 +1,10 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Jalankan dari checkout branch `prototype/multi-input-wallet` atau branch
+Jalankan dari checkout branch `prototype/queue-wallet-transfers` atau branch
 yang sudah memuatnya. Gunakan Git dan Python 3.8 atau lebih baru.
 
 ```bash
-git clone --branch prototype/multi-input-wallet https://github.com/maxtradeadv/MAXSAVE.git
+git clone --branch prototype/queue-wallet-transfers https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -36,7 +36,11 @@ sebagai fixture testnet lokal. Semua reward hanya untuk pengujian.
 
 `wallet-open` membuka wallet dan mencetak ulang alamat publiknya.
 `send ALAMAT_PENERIMA JUMLAH_ATOM` meminta kata sandi, lalu menandatangani
-dan memasukkan transfer ke blok lokal berikutnya. Cek hasil dengan
+dan menyimpan transfer di antrean. Jalankan `mine` untuk memasukkannya
+ke blok berikutnya. Pada antarmuka, gunakan **Tandatangani transfer**,
+kemudian **Tambang**. Menandatangani transfer sendiri tidak mengubah saldo
+atau tinggi blok. Antrean lokal menampung satu transfer dan bisa
+dibatalkan sebelum ditambang. Cek hasil dengan
 `balance ALAMAT_PENERIMA` pada direktori data rantai yang sama.
 CLI menyimpan metadata alamat publik terpisah agar mining tidak perlu
 membuka kunci privat. Wallet dapat menggabungkan hingga 128 bagian saldo
@@ -96,7 +100,8 @@ terlihat. Tidak ada reset kata sandi atau seed recovery dalam prototipe.
 
 Pada branch LAN, kedua Mac dapat bertukar blok uji tanpa berkas.
 Buat wallet penerima di MacBook, salin alamatnya, lalu kirim saldo uji
-ke alamat itu di aplikasi iMac. Untuk trial awal cukup iMac yang
+ke alamat itu di aplikasi iMac, lalu tambang blok untuk mencatatnya.
+Untuk trial awal cukup iMac yang
 menambang. Tutup aplikasi wallet pada kedua komputer sesudah transfer.
 Jalankan perintah di bawah dari folder MAXSAVE masing-masing.
 

@@ -57,8 +57,13 @@
           <label>Alamat penerima <input name="recipient" spellcheck="false" pattern="[a-f0-9]{64}" maxlength="64" required></label>
           <label>Jumlah MSV uji <input name="msv" inputmode="decimal" placeholder="0,00000001" maxlength="17" required></label>
           <label>Kata sandi pengirim <input name="password" type="password" autocomplete="current-password" required></label>
-          <button>Tandatangani dan kirim</button>
+          <button>Tandatangani transfer</button>
         </form>
+        <p>Transfer baru masuk ke rantai setelah kamu menekan Tambang.</p>
+        <div id="pending" hidden>
+          <p id="pending-text"></p>
+          <button id="cancel-transfer" type="button">Batalkan antrean</button>
+        </div>
         <p id="receipt" hidden></p>
       </section>
       <section>
