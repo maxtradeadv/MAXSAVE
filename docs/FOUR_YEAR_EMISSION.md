@@ -141,43 +141,43 @@ allowance showed no extra improvement in these medians. The result
 does not characterize rare boundary concentrations, adversarial
 source selection, or all 25 eras.
 
-## Proportional discovery rewards with a 25 MSV Unique Nugget
+## Proportional discovery rewards with a 7 MSV Unique Nugget
 
-The selected research candidate scales the historical raw reward table
-by one quarter. Its values are nominal MSV amounts and are represented
-exactly in atoms in the budget model.
+Each nominal reward is 7% of its historical raw amount, preserving the
+ratios used by the previous 25 MSV candidate. The amounts are exact in atoms.
 
 | Tier | Historical raw amount | Nominal MSV |
 | --- | ---: | ---: |
 | Empty | 0 | 0 |
-| Dust | 0.2 | 0.05 |
-| Small | 1 | 0.25 |
-| Large | 10 | 2.5 |
-| Unique Nugget | 100 | 25 |
+| Dust | 0.2 | 0.014 |
+| Small | 1 | 0.07 |
+| Large | 10 | 0.7 |
+| Unique Nugget | 100 | 7 |
 
-At the historical 3% frequency, a 25 MSV nugget alone would cost
-19,525,863.75 MSV in expectation over 26,034,485 eligible blocks. With
-all historical weights, the mean is 0.99 MSV per block, or
-25,774,140.15 MSV over the planned horizon before applying era limits.
-That lifetime average leaves room under the global cap, but the old
-nugget rate still exceeds the entire budget of the closing era under
-either reduction schedule.
+At the historical 3% frequency, the nugget alone would cost 5,467,241.85
+MSV in expectation over 26,034,485 eligible blocks. With all historical
+weights, the mean is 0.2772 MSV per block, or 7,216,759.242 MSV over the
+target horizon before era limits. The fixed weights alone would distribute
+much less than the 99 million MSV cap. The old nugget rate still implies
+0.21 MSV per block, more than the entire closing-era budget per block
+under either reduction schedule.
 
-As a research input, reserving up to one quarter of each era's budget
-for whole 25 MSV prizes yields these ceilings. Unreserved atoms remain
-available to the other tiers.
+Reserving up to one quarter of each era's budget leaves this funding
+capacity for whole 7 MSV prizes. Unreserved atoms remain available to
+other tiers.
 
-| Reduction every four years | First four years, maximum prizes | Final three years, maximum prizes |
+| Reduction every four years | First four years, prizes funded | Final three years, prizes funded |
 | --- | ---: | ---: |
-| 25% | 247,701 | 186 |
-| 50% | 494,999 | 0 |
+| 25% | 884,649 | 665 |
+| 50% | 1,767,856 | 0 |
 
-Under the 25% reduction model, 186 prizes across 788,924 closing-era
-blocks would be about one prize per 4,241 eligible blocks if all slots
-were used. This is a budget ceiling. Winner selection, payout timing,
-and branch-local settlement still need validation against withholding
-and reorganizations before enabling a separate discovery test profile.
-Existing local and isolated testnet chains keep their current reward rules.
+Funding capacity can exceed the number of eligible blocks, while the
+realized award rate is capped at one prize per block. With the 25%
+reduction model, 665 prizes across 788,924 closing-era blocks would be
+about one prize per 1,186 eligible blocks if all funded prizes were paid.
+This is a budget ceiling. It does not determine the probability, winner
+selection, or payout timing. Existing local and isolated testnet chains
+keep their current reward rules.
 
 ```bash
 cd research/reward-simulation

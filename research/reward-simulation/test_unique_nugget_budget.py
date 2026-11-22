@@ -9,16 +9,16 @@ from unique_nugget_budget import (
 
 
 class NuggetBudgetTests(unittest.TestCase):
-    def test_scales_each_historical_raw_tier_by_one_quarter(self):
+    def test_scales_each_historical_raw_tier_to_seven_percent(self):
         historical_tenths = (0, 2, 10, 100, 1000)
-        self.assertEqual(tuple(atoms * 40 for _, atoms in TIERS),
-                         tuple(raw * ATOMS_PER_MSV for raw in historical_tenths))
-        self.assertEqual(NUGGET_ATOMS, 25 * ATOMS_PER_MSV)
-        self.assertEqual(historical_mean_atoms(), 99_000_000)
+        self.assertEqual(tuple(atoms * 1000 for _, atoms in TIERS),
+                         tuple(raw * 7 * ATOMS_PER_MSV for raw in historical_tenths))
+        self.assertEqual(NUGGET_ATOMS, 7 * ATOMS_PER_MSV)
+        self.assertEqual(historical_mean_atoms(), 27_720_000)
 
     def test_old_rate_leaves_too_little_for_other_tiers_in_late_eras(self):
         self.assertEqual(OLD_PROBABILITY * TARGET_BLOCKS * NUGGET_ATOMS,
-                         1_952_586_375 * (ATOMS_PER_MSV // 100))
+                         546_724_185 * (ATOMS_PER_MSV // 100))
         for ratio in ((3, 4), (1, 2)):
             last = schedule(*ratio)[-1]
             self.assertGreater(last.blocks * OLD_PROBABILITY * NUGGET_ATOMS, last.budget_atoms)
@@ -35,4 +35,10 @@ class NuggetBudgetTests(unittest.TestCase):
             self.assertEqual(sum(item.other_atoms + item.awards * NUGGET_ATOMS
                                  for item in allocations), MAX_SUPPLY)
         self.assertEqual(allocate(schedule(1, 2)[-1]).awards, 0)
-        self.assertEqual(allocate(schedule(3, 4)[-1]).awards, 186)
+        self.assertEqual(allocate(schedule(3, 4)[-1]).awards, 665)
+
+
+    def test_realized_rate_cannot_exceed_one_prize_per_block(self):
+        budget = allocate(schedule(1, 2)[0])
+        self.assertGreater(budget.awards, budget.blocks)
+        self.assertEqual(budget.max_award_rate, 1)

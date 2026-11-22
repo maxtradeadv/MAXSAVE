@@ -1,4 +1,4 @@
-"""Budget the proportional reward table and a literal 25 MSV prize without defining how winners are selected."""
+"""Budget the proportional reward table and a literal 7 MSV prize without defining how winners are selected."""
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -6,9 +6,9 @@ from capped_issuance import ATOMS_PER_MSV, TARGET_BLOCKS
 from four_year_emission import schedule
 
 
-# Historical raw tiers 0, 0.2, 1, 10, 100, divided by four.
-TIERS = (("Empty", 0), ("Dust", 5_000_000), ("Small", 25_000_000),
-         ("Large", 250_000_000), ("Unique Nugget", 25 * ATOMS_PER_MSV))
+# Historical raw tiers 0, 0.2, 1, 10, 100, scaled to 7%.
+TIERS = (("Empty", 0), ("Dust", 1_400_000), ("Small", 7_000_000),
+         ("Large", 70_000_000), ("Unique Nugget", 7 * ATOMS_PER_MSV))
 NUGGET_ATOMS = TIERS[-1][1]
 OLD_WEIGHTS = (40, 30, 20, 7, 3)
 OLD_PROBABILITY = Fraction(OLD_WEIGHTS[-1], sum(OLD_WEIGHTS))
@@ -27,7 +27,7 @@ class NuggetBudget:
 
     @property
     def max_award_rate(self):
-        return Fraction(self.awards, self.blocks)
+        return min(Fraction(1), Fraction(self.awards, self.blocks))
 
 
 def allocate(era, fraction=Fraction(1, 4)):
@@ -50,7 +50,7 @@ def main():
         eras = schedule(*ratio)
         for era in (eras[0], eras[-1]):
             budget = allocate(era)
-            print(f"  Through year {era.end_year}: {budget.awards:,} full prizes; "
+            print(f"  Through year {era.end_year}: {budget.awards:,} prizes funded; "
                   f"upper realized rate {float(budget.max_award_rate):.8%}")
 
 
