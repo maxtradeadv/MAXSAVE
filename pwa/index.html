@@ -25,7 +25,7 @@
       <h2>Instal miner dan wallet</h2>
       <p>Siapkan Git dan Python 3.8 atau lebih baru. Gunakan Terminal di macOS/Linux atau PowerShell di Windows. Jalankan perintah berurutan. Jika clone dan pembuatan .venv sudah berhasil, lanjutkan dari pembaruan pip.</p>
       <div class="switch" role="group" aria-label="Sistem operasi"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div>
-      <div class="code"><pre><code id="install-command">git clone --branch fix/direct-wallet-transfer https://github.com/maxtradeadv/MAXSAVE.git
+      <div class="code"><pre><code id="install-command">git clone --branch prototype/automatic-lan-sync https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -64,13 +64,14 @@ python3 -m venv .venv
       <p>Wallet bisa menggabungkan beberapa reward yang sudah bisa dikirim dan mengembalikan kembalian ke pengirim. Perintah send menandatangani dan langsung mencatat transfer ke blok. Saldo pengirim berkurang sesuai nominal. Reward mining tetap menunggu sampai penambangan berikutnya dijalankan secara terpisah. Periksa saldo penerima pada rantai lokal yang sama. Untuk wallet lama, jalankan <code>wallet-open</code> sekali agar alamat otomatis tersedia.</p>
     </section>
     <section id="lan">
-      <h2>Kirim transfer lewat Wi-Fi lokal</h2>
-      <p>Hubungkan kedua Mac ke Wi-Fi privat yang sama. Buat wallet di MacBook dan salin alamat publiknya. Di iMac, klik Tandatangani dan kirim untuk mencatat transfer ke alamat tersebut. Setelah transfer, hentikan aplikasi wallet di kedua Mac dengan Ctrl+C.</p>
-      <p>Di MacBook, lihat alamat IPv4 di pengaturan Wi-Fi. Ganti <code>IP_MACBOOK</code> dengan alamat itu, lalu jalankan perintah berikut. Biarkan terminal MacBook terbuka.</p>
-      <div class="code"><pre><code id="lan-receive">.venv/bin/python -m maxsave.node --store ~/.maxsave-local/blocks.sqlite3 --bind IP_MACBOOK --port 18765</code></pre><button type="button" data-copy="lan-receive">Salin</button></div>
-      <p>Di iMac, jalankan pengiriman blok ke alamat MacBook yang sama.</p>
-      <div class="code"><pre><code id="lan-send">.venv/bin/python -m maxsave.local chain-push IP_MACBOOK 18765</code></pre><button type="button" data-copy="lan-send">Salin</button></div>
-      <p>Perbarui kedua Mac ke branch terbaru sebelum mengirim transaksi yang menggabungkan beberapa reward. Setelah pengiriman selesai, hentikan node MacBook dan buka kembali wallet untuk melihat saldo. Pakai jaringan tepercaya. Akses LAN hanya membawa blok uji, sementara antarmuka wallet tetap di komputer masing-masing.</p>
+      <h2>Kirim otomatis lewat Wi-Fi lokal</h2>
+      <p>Perbarui kedua Mac ke branch terbaru dan sambungkan ke Wi-Fi privat yang sama. Lihat alamat IPv4 MacBook di pengaturan Wi-Fi. Ganti <code>IP_MACBOOK</code> dengan alamat itu pada kedua perintah.</p>
+      <p>Hentikan wallet lama dengan Ctrl+C. Dari folder MAXSAVE di MacBook, buka wallet mode penerima:</p>
+      <div class="code"><pre><code id="lan-receive">.venv/bin/python -m maxsave.wallet_ui --lan-receive IP_MACBOOK</code></pre><button type="button" data-copy="lan-receive">Salin</button></div>
+      <p>Di iMac, buka wallet mode pengirim:</p>
+      <div class="code"><pre><code id="lan-send">.venv/bin/python -m maxsave.wallet_ui --lan-peer IP_MACBOOK</code></pre><button type="button" data-copy="lan-send">Salin</button></div>
+      <p>Buka alamat lokal yang dicetak masing-masing terminal. Kirim MSV uji dari iMac ke alamat wallet MacBook. Saldo MacBook akan diperbarui otomatis. Saat MacBook offline, biarkan wallet iMac berjalan agar pengiriman blok dicoba kembali.</p>
+      <p>Gunakan Wi-Fi tepercaya. Wallet penerima LAN hanya menerima blok. Mining dan transfer keluar tersedia dari wallet iMac pada alur ini.</p>
     </section>
     <section id="two-macs">
       <h2>Alternatif transfer lewat berkas</h2>

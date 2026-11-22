@@ -13,6 +13,7 @@
   <main>
     <h1>Wallet lokal<span>.</span></h1>
     <p>Kelola saldo uji, tambang blok, dan kirim reward ke wallet lain pada rantai lokal yang sama.</p>
+    <p id="receiver-mode" hidden>Penerima LAN aktif. Saldo diperbarui otomatis saat blok masuk.</p>
     <p id="status" role="status">Membaca wallet…</p>
     <section id="setup" hidden>
       <h2>Buat wallet terenkripsi</h2>
@@ -43,7 +44,7 @@
         <code id="address"></code>
         <button id="copy" type="button">Salin alamat</button>
       </section>
-      <section>
+      <section data-local-writer>
         <h2>Mining CPU</h2>
         <form id="mine">
           <label>Jumlah blok <input name="blocks" type="number" min="1" max="10" value="1" required></label>
@@ -51,7 +52,7 @@
         </form>
         <p id="block" hidden></p>
       </section>
-      <section>
+      <section data-local-writer>
         <h2>Kirim ke wallet lain</h2>
         <form id="send">
           <label>Alamat penerima <input name="recipient" spellcheck="false" pattern="[a-f0-9]{64}" maxlength="64" required></label>

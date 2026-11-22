@@ -1,6 +1,7 @@
 """Local TCP block exchange for the signed local ledger."""
 from contextlib import contextmanager
 from ipaddress import IPv4Address, IPv4Network
+import os
 import socket
 from socketserver import BaseRequestHandler, TCPServer
 import struct
@@ -42,6 +43,10 @@ def _receive(sock, size):
             raise ValueError("truncated block frame")
         data.extend(part)
     return bytes(data)
+
+
+class _BlockServer(TCPServer):
+    allow_reuse_address = os.name == "posix"
 
 
 class _BlockRequest(BaseRequestHandler):
@@ -117,25 +122,29 @@ class LocalPeer:
         with self._lock:
             return self._ledger.active_blocks()
 
-    def send_active_branch(self, port, *, host=HOST):
+    def send_active_branch(self, port, *, host=HOST, stopped=lambda: False):
         """Offer this peer's active branch in parent-first order."""
         blocks = self.active_blocks()
         # Known blocks imply known ancestors. Older listeners reject QUERY.
         low, high = 0, len(blocks)
         while low < high:
+            if stopped():
+                return 0
             middle = (low + high) // 2
             if _request(port, QUERY + blocks[middle].header.block_id, host):
                 low = middle + 1
             else:
                 high = middle
-        for block in blocks[low:]:
+        for sent, block in enumerate(blocks[low:]):
+            if stopped():
+                return sent
             if not send_block(port, block, host=host):
                 raise ValueError("peer rejected active branch block")
         return len(blocks) - low
 
     @contextmanager
     def listen(self, port=0, *, persist=None, host=HOST):
-        with TCPServer((local_host(host), port), _BlockRequest) as server:
+        with _BlockServer((local_host(host), port), _BlockRequest) as server:
             server.peer = self
             server.persist = persist
             thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})

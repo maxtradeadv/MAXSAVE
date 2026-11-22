@@ -1,5 +1,6 @@
 """Serve the MAXSAVE test wallet on IPv4 loopback."""
 import argparse
+from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from pathlib import Path
@@ -7,10 +8,11 @@ from secrets import compare_digest, token_urlsafe
 import sqlite3
 
 from .block_store import BlockStore
+from .lan_sync import relay_lan
 from .local import (
     _default_address, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet, pending_summary, send_saved,
 )
-from .peer import LocalPeer
+from .peer import LocalPeer, local_host
 
 
 ROOT = Path(__file__).with_name("wallet_web")
@@ -27,12 +29,16 @@ def _summary(address, tip, reward_cutoff=None):
 
 
 class WalletSession:
-    def __init__(self, directory):
+    def __init__(self, directory, *, receive_only=False):
         self.directory = directory
+        self.receive_only = receive_only
         self.wallet_path = directory / "wallet.pem"
         self.store_path = directory / "blocks.sqlite3"
 
     def call(self, action, data):
+        if self.receive_only and action in ("mine", "send"):
+            raise ValueError("Mode penerima LAN hanya menerima blok.")
+
         if action == "status":
             if not self.wallet_path.is_file():
                 return {"wallet_exists": False}
@@ -164,14 +170,16 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, sqlite3.Error):
             self._json(500, {"error": "Data lokal tidak dapat dibaca atau disimpan."})
         else:
+            if self.server.session.receive_only:
+                result["receive_only"] = True
             self._json(200, result)
 
 
-def make_server(directory, port):
+def make_server(directory, port, *, receive_only=False):
     server = HTTPServer(("127.0.0.1", port), Handler)
     server.authority = f"127.0.0.1:{server.server_port}"
     server.token = token_urlsafe()
-    server.session = WalletSession(directory)
+    server.session = WalletSession(directory, receive_only=receive_only)
     return server
 
 
@@ -179,15 +187,38 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=Path.home() / ".maxsave-local")
     parser.add_argument("--port", type=int, default=8765)
+    lan = parser.add_mutually_exclusive_group()
+    lan.add_argument("--lan-peer", help="send blocks automatically to this private IPv4 peer")
+    lan.add_argument("--lan-receive", help="receive blocks on this private IPv4 address")
+    parser.add_argument("--lan-port", type=int, default=18765)
     args = parser.parse_args()
-    if not 0 <= args.port <= 65535:
-        parser.error("--port must be between 0 and 65535")
-    with make_server(args.data_dir, args.port) as server:
-        print(f"Wallet MAXSAVE testnet lokal: http://{server.authority}/", flush=True)
-        try:
+    if not 0 <= args.port <= 65535 or not 1 <= args.lan_port <= 65535:
+        parser.error("port wallet: 0–65535; port LAN: 1–65535")
+    try:
+        host = local_host(args.lan_peer or args.lan_receive) if args.lan_peer or args.lan_receive else None
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    try:
+        with ExitStack() as stack:
+            server = stack.enter_context(make_server(args.data_dir, args.port,
+                                                      receive_only=bool(args.lan_receive)))
+            store_path = server.session.store_path
+            if args.lan_receive:
+                args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+                store = BlockStore(store_path)
+                peer = store.restore()
+                stack.enter_context(peer.listen(args.lan_port, host=host, persist=store.append))
+                print(f"Penerima blok LAN: {host}:{args.lan_port}", flush=True)
+            elif args.lan_peer:
+                stack.enter_context(relay_lan(store_path, host, args.lan_port,
+                                              report=lambda message: print(message, flush=True)))
+            print(f"Wallet MAXSAVE testnet lokal: http://{server.authority}/", flush=True)
             server.serve_forever()
-        except KeyboardInterrupt:
-            pass
+    except KeyboardInterrupt:
+        pass
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        parser.exit(1, f"Wallet lokal tidak bisa dijalankan: {exc}\n")
 
 
 if __name__ == "__main__":

@@ -18,7 +18,17 @@ function msvToAtoms(value) {
   return amount;
 }
 
+let receiveOnly = false;
+let busy = false;
+let refreshing = false;
+let revision = 0;
+
 function show(data) {
+  receiveOnly = data.receive_only === true;
+  document.querySelector("#receiver-mode").hidden = !receiveOnly;
+  for (const section of document.querySelectorAll("[data-local-writer]")) {
+    section.hidden = receiveOnly;
+  }
   document.querySelector("#setup").hidden = data.wallet_exists;
   document.querySelector("#restore").hidden = !data.needs_open;
   document.querySelector("#account").hidden = !data.address;
@@ -48,17 +58,25 @@ function show(data) {
   }
 }
 
+async function request(action, body) {
+  const response = await fetch("/api/" + action, {
+    method: "POST",
+    headers: {"Content-Type": "application/json", "X-MAXSAVE-Session": token},
+    body: JSON.stringify(body)
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Operasi gagal.");
+  return data;
+}
+
 async function call(action, body) {
+  if (busy) return;
+  busy = true;
+  revision++;
   for (const button of document.querySelectorAll("button")) button.disabled = true;
   status.textContent = "Memproses…";
   try {
-    const response = await fetch("/api/" + action, {
-      method: "POST",
-      headers: {"Content-Type": "application/json", "X-MAXSAVE-Session": token},
-      body: JSON.stringify(body)
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Operasi gagal.");
+    const data = await request(action, body);
     if (action !== "password") show(data);
     status.textContent = {
       status: "", create: "Wallet tersimpan.", open: "Alamat wallet dipulihkan.",
@@ -71,17 +89,13 @@ async function call(action, body) {
     if (action !== "status") {
       // A multi-block mining request may have committed a prefix before failing.
       try {
-        const response = await fetch("/api/status", {
-          method: "POST",
-          headers: {"Content-Type": "application/json", "X-MAXSAVE-Session": token},
-          body: "{}"
-        });
-        if (response.ok) show(await response.json());
+        show(await request("status", {}));
       } catch {
         // Keep the original diagnostic visible.
       }
     }
   } finally {
+    busy = false;
     for (const button of document.querySelectorAll("button")) button.disabled = false;
   }
 }
@@ -114,3 +128,16 @@ document.querySelector("#copy").addEventListener("click", async () => {
   }
 });
 call("status", {});
+setInterval(async () => {
+  if (!receiveOnly || busy || refreshing) return;
+  refreshing = true;
+  const version = revision;
+  try {
+    const data = await request("status", {});
+    if (version === revision && !busy) show(data);
+  } catch {
+    // Retry on the next poll.
+  } finally {
+    refreshing = false;
+  }
+}, 2000);

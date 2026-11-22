@@ -1,0 +1,39 @@
+"""Opt-in automatic block relay for the private LAN test profile."""
+from contextlib import contextmanager
+import sqlite3
+from threading import Event, Thread
+
+from .block_store import BlockStore
+
+
+@contextmanager
+def relay_lan(store_path, host, port, *, interval=3, report=print):
+    """Retry the active branch while the sending wallet remains open."""
+    stopped = Event()
+
+    def relay():
+        last_error = None
+        while not stopped.is_set():
+            try:
+                if store_path.is_file():
+                    peer = BlockStore(store_path).restore()
+                    sent = peer.send_active_branch(port, host=host, stopped=stopped.is_set)
+                    if sent:
+                        report(f"LAN: {sent} blok diterima peer.")
+                    if last_error:
+                        report("LAN: koneksi kembali.")
+                    last_error = None
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                message = str(exc)
+                if not stopped.is_set() and message != last_error:
+                    report(f"LAN: sinkronisasi tertunda, akan dicoba lagi ({message}).")
+                last_error = message
+            stopped.wait(interval)
+
+    worker = Thread(target=relay, daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        stopped.set()
+        worker.join(timeout=3)
