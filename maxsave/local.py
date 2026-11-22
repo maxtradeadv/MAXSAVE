@@ -17,6 +17,7 @@ from .miner import mine_on_tip
 from .network import NETWORKS, default_data_dir
 from .peer import local_host
 from .signing import decode_hex
+from .transfer_proof import transfer_receipt
 from .wallet import Wallet, balance_for
 
 
@@ -174,6 +175,10 @@ def main(argv=None):
     push = commands.add_parser("chain-push", help="send missing test blocks to a local peer")
     push.add_argument("host")
     push.add_argument("port", type=int)
+    proof = commands.add_parser("chain-proof", help="verify a transfer in the active test chain")
+    proof.add_argument("block")
+    proof.add_argument("recipient")
+    proof.add_argument("atoms", type=int)
     args = parser.parse_args(argv)
     genesis = NETWORKS[args.network]
     args.data_dir = args.data_dir or default_data_dir(args.network)
@@ -185,6 +190,13 @@ def main(argv=None):
         if args.command == "transfer-cancel":
             if store_path.is_file():
                 BlockStore(store_path, genesis=genesis).clear_pending()
+            return
+        if args.command == "chain-proof":
+            if not store_path.is_file():
+                raise ValueError("Rantai lokal belum tersedia.")
+            peer = BlockStore(store_path, genesis=genesis).restore()
+            result = transfer_receipt(peer, args.block, args.recipient, args.atoms)
+            print(json.dumps({"network": network, **result}))
             return
         if args.command == "chain-push":
             host = local_host(args.host)

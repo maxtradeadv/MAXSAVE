@@ -25,7 +25,7 @@
       <h2>Instal miner dan wallet</h2>
       <p>Siapkan Git dan Python 3.8 atau lebih baru. Gunakan Terminal di macOS/Linux atau PowerShell di Windows. Jalankan perintah berurutan. Jika clone dan pembuatan .venv sudah berhasil, lanjutkan dari pembaruan pip.</p>
       <div class="switch" role="group" aria-label="Sistem operasi"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div>
-      <div class="code"><pre><code id="install-command">git clone --branch prototype/private-mesh-testnet https://github.com/maxtradeadv/MAXSAVE.git
+      <div class="code"><pre><code id="install-command">git clone --branch prototype/testnet-transfer-proof https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -82,6 +82,10 @@ python3 -m venv .venv
       <p>Di iMac, buka pengirim ke alamat VPN MacBook.</p>
       <div class="code"><pre><code id="vpn-send">.venv/bin/python -m maxsave.wallet_ui --network testnet --vpn --lan-peer IP_VPN_MACBOOK</code></pre><button type="button" data-copy="vpn-send">Salin</button></div>
       <p>Buat wallet testnet jika diperlukan. Uji satu transfer saat MacBook online dan satu lagi saat MacBook offline. Setelah tersambung kembali, saldo harus diperbarui otomatis. Biarkan pengirim berjalan agar ia bisa mencoba kembali.</p>
+      <h3>Buktikan transfer di kedua komputer</h3>
+      <p>Kirim <strong>0,01 MSV uji</strong>. Salin hash dari “Blok terakhir” di iMac segera setelah kirim. Di kedua Terminal, ganti <code>HASH_BLOK</code> dengan hash itu dan <code>ALAMAT_MACBOOK</code> dengan alamat publik penerima. Angka 1000000 adalah 0,01 MSV dalam atom.</p>
+      <div class="code"><pre><code id="vpn-proof">.venv/bin/python -m maxsave.local --network testnet chain-proof HASH_BLOK ALAMAT_MACBOOK 1000000</code></pre><button type="button" data-copy="vpn-proof">Salin</button></div>
+      <p>Cocokkan <code>genesis</code>, <code>block</code>, <code>recipient</code>, <code>atoms_per_output</code>, dan <code>outputs</code>. Untuk transfer saat MacBook offline, ulangi setelah MacBook kembali online, tanpa <code>chain-push</code>.</p>
     </section>
     <section id="two-macs">
       <h2>Alternatif transfer lewat berkas</h2>

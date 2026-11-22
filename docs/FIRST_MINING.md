@@ -1,10 +1,10 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Jalankan dari checkout branch `prototype/private-mesh-testnet` atau branch
+Jalankan dari checkout branch `prototype/testnet-transfer-proof` atau branch
 yang sudah memuatnya. Gunakan Git dan Python 3.8 atau lebih baru.
 
 ```bash
-git clone --branch prototype/private-mesh-testnet https://github.com/maxtradeadv/MAXSAVE.git
+git clone --branch prototype/testnet-transfer-proof https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -178,6 +178,22 @@ Catat saldo penerima, kirim satu transfer, lalu periksa kenaikan saldo.
 Tutup wallet penerima, kirim lagi, dan buka kembali penerima pada
 alamat dan port yang sama. Pengirim harus tetap berjalan sepanjang
 uji. Antarmuka wallet dan kata sandinya tetap di loopback.
+
+Untuk transfer 0,01 MSV uji, salin hash **Blok terakhir** di iMac segera
+setelah transaksi dicatat. Jalankan perintah berikut di kedua komputer
+dengan hash blok dan alamat publik MacBook yang sama:
+
+```bash
+.venv/bin/python -m maxsave.local --network testnet chain-proof HASH_BLOK ALAMAT_MACBOOK 1000000
+```
+
+Perintah membaca ulang blok yang tervalidasi dan mencari output dengan
+jumlah serta alamat tersebut pada rantai aktif. Bandingkan bidang
+`genesis`, `block`, `recipient`, `atoms_per_output`, dan `outputs`.
+Jumlah konfirmasi boleh berbeda jika salah satu tip lebih maju.
+Verifikasi membuktikan bahwa kedua node mengamati output yang sama.
+Kondisi kedua sambungan internet dan cara transfer blok perlu dicatat
+terpisah dari bukti on-chain. Output pemeriksaan hanya berisi data publik.
 
 Uji cloud mencakup pemilihan alamat, pembatasan IP sumber, transfer,
 dan sambung ulang pada proses terpisah. Rute VPN lintas dua sambungan
