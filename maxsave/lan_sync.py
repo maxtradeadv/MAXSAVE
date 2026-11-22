@@ -14,10 +14,13 @@ def relay_lan(store_path, host, port, *, genesis=GENESIS, interval=3, report=pri
 
     def relay():
         last_error = None
+        store = None
         while not stopped.is_set():
             try:
                 if store_path.is_file():
-                    peer = BlockStore(store_path, genesis=genesis).restore()
+                    if store is None:
+                        store = BlockStore(store_path, genesis=genesis)
+                    peer = store.restore_cached()
                     sent = peer.send_active_branch(port, host=host, stopped=stopped.is_set, vpn=vpn)
                     if stopped.is_set():
                         return

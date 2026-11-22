@@ -14,6 +14,7 @@ class BlockStore:
     def __init__(self, path, *, genesis=GENESIS):
         self.path = path
         self.genesis = genesis
+        self._snapshot = None
         with closing(sqlite3.connect(path)) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
             connection.execute("""
@@ -67,14 +68,34 @@ class BlockStore:
         with closing(sqlite3.connect(self.path, timeout=1)) as connection, connection:
             connection.execute("DELETE FROM pending_transfer WHERE slot = 1")
 
-    def restore(self):
+    def _block_rows(self):
         with closing(sqlite3.connect(self.path)) as connection:
-            rows = connection.execute(_BLOCK_ROWS).fetchall()
-        # Release SQLite's read lock before validating the saved snapshot.
-        return self._replay(rows)
+            connection.execute("BEGIN")
+            row = connection.execute("SELECT genesis_id FROM network_identity WHERE slot = 1").fetchone()
+            if row != (self.genesis.header.block_id,):
+                raise ValueError("Database belongs to a different MAXSAVE network.")
+            return connection.execute(_BLOCK_ROWS).fetchall()
 
-    def _replay(self, rows):
-        peer = LocalPeer(genesis=self.genesis)
+    def restore(self):
+        # Release SQLite's read lock before validating the saved snapshot.
+        return self._replay(self._block_rows())
+
+    def restore_cached(self, *, for_write=False):
+        """Reuse validated history for a sequential reader of this store."""
+        rows = self._block_rows()
+        snapshot, self._snapshot = self._snapshot, None
+        if snapshot is not None and rows[:len(snapshot[0])] == snapshot[0]:
+            previous, peer = snapshot
+            self._replay(rows[len(previous):], peer)
+        else:
+            peer = self._replay(rows)
+        if not for_write:
+            self._snapshot = (rows, peer)
+        return peer
+
+    def _replay(self, rows, peer=None):
+        if peer is None:
+            peer = LocalPeer(genesis=self.genesis)
         for data, in rows:
             peer.add(Block.decode(data))
         return peer

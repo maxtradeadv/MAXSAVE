@@ -174,7 +174,12 @@ async function call(action, body) {
   revision++;
   language.disabled = true;
   for (const button of document.querySelectorAll("button")) button.disabled = true;
-  status.textContent = t("Memproses…", "Working…");
+  const progress = document.querySelector("#send-progress");
+  if (action === "send") {
+    progress.textContent = t("Menyiapkan transfer…", "Preparing transfer…");
+    progress.hidden = false;
+  }
+  status.textContent = action === "send" ? "" : t("Memproses…", "Working…");
   try {
     const data = await request(action, body);
     if (action !== "password") show(data);
@@ -195,6 +200,7 @@ async function call(action, body) {
       }
     }
   } finally {
+    progress.hidden = true;
     busy = false;
     language.disabled = false;
     for (const button of document.querySelectorAll("button")) button.disabled = false;

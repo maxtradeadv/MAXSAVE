@@ -40,6 +40,12 @@ class WalletSession:
         self.genesis = NETWORKS[network]
         self.wallet_path = directory / "wallet.pem"
         self.store_path = directory / "blocks.sqlite3"
+        self._store = None
+
+    def store(self):
+        if self._store is None:
+            self._store = BlockStore(self.store_path, genesis=self.genesis)
+        return self._store
 
     def call(self, action, data):
         if action in ("mine", "send", "cancel") and not self.receive_only:
@@ -58,8 +64,8 @@ class WalletSession:
                 address = _default_address(self.wallet_path)
             except ValueError:
                 return {"wallet_exists": True, "needs_open": True}
-            store = BlockStore(self.store_path, genesis=self.genesis) if self.store_path.is_file() else None
-            peer = store.restore() if store else LocalPeer(genesis=self.genesis)
+            store = self.store() if self.store_path.is_file() else None
+            peer = store.restore_cached() if store else LocalPeer(genesis=self.genesis)
             return {"wallet_exists": True, **_summary(address, peer.tip, store.reward_cutoff() if store else None),
                     "pending_transfer": pending_summary(store) if store else None,
                     "recent_outputs": recent_wallet_outputs(peer, address)}
@@ -103,8 +109,8 @@ class WalletSession:
                 raise ValueError("Pilih 1 sampai 10 blok.")
         else:
             address, count = wallet.address, 1
-        store = BlockStore(self.store_path, genesis=self.genesis)
-        peer = store.restore()
+        store = self.store()
+        peer = store.restore_cached(for_write=True)
         if action == "send":
             atoms = data.get("atoms")
             if not isinstance(atoms, str) or not 1 <= len(atoms) <= 16:
