@@ -26,3 +26,20 @@ migration and the separate effects on PoW as explicit design work.
 The local signed-workload benchmark covers restart, replay and state
 conservation under one bounded load. Its reorg regression checks competing
 signed spends. Neither test establishes public-network security.
+
+## Founder privileges and issuance
+
+The local and isolated testnet genesis profiles start with no spendable
+outputs. The first block names a miner and leaves issuance at zero. Later
+blocks settle capped rewards to the miner named by the preceding block,
+regardless of which wallet that is. Validation has no separate founder
+address, administrative signing key, or path to override a spend signature.
+Test cases check both genesis profiles, swap ordinary reward recipients,
+reject a spend signed by a non-owner, and enforce zero new issuance once
+the cap is reached.
+
+A wallet operator still decides which software to run. A future mainnet
+specification must preserve these properties and receive independent review.
+In the prototype, the caller can select the reward tier. The cap tests
+verify the issuance limit, while fair distribution and production reward
+selection remain separate research work.

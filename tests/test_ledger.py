@@ -4,6 +4,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from maxsave.core import Entry
 from maxsave.ledger import CAP, Coin, LedgerChain, LedgerState, encode_payload, spend_message
+from maxsave.network import NETWORKS
 from test_core import candidate
 
 
@@ -40,6 +41,25 @@ class LedgerTests(unittest.TestCase):
         self.assertLess(self.amount, CAP)
         self.assertEqual(self.chain.tip.state.coins[self.reward],
                          Coin(self.alice_owner, self.amount, 4))
+
+    def test_genesis_has_no_allocation_and_rewards_follow_the_prior_miner(self):
+        for network, genesis in NETWORKS.items():
+            for first_miner, next_miner in (
+                (self.alice_owner, self.bob_owner),
+                (self.bob_owner, self.alice_owner),
+            ):
+                with self.subTest(network=network, first_miner=first_miner):
+                    chain = LedgerChain(genesis=genesis)
+                    self.assertEqual(chain.tip.height, 0)
+                    self.assertIsNone(chain.tip.state)
+                    first, _ = connect(chain, chain.tip_id, first_miner, tier=4)
+                    self.assertEqual(chain.tip.state.issued, 0)
+                    self.assertFalse(chain.tip.state.coins)
+
+                    connect(chain, first, next_miner, tier=4)
+                    state = chain.tip.state
+                    self.assertEqual(state.issued, self.amount)
+                    self.assertEqual(list(state.coins.values()), [Coin(first_miner, self.amount, 4)])
 
     def test_maturity_conservation_and_double_spend(self):
         spend = signed_spend(self.alice, self.reward,
@@ -110,6 +130,12 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(result.issued, CAP)
         self.assertEqual(list(result.coins.values()), [Coin(self.alice_owner, 1, 5)])
         self.assertEqual(state.coins, {})
+
+        capped_parent = Entry(block, 3, 48, result)
+        next_block = candidate(block.header.block_id, encode_payload(self.carol, 4, []))
+        capped = self.chain._next_state(capped_parent, next_block, next_block.header.block_id)
+        self.assertEqual(capped.issued, CAP)
+        self.assertEqual(capped.coins, result.coins)
         with self.assertRaises(TypeError):
             result.coins["new"] = Coin(self.bob_owner, 1, 5)
 
