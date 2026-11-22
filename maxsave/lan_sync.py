@@ -8,7 +8,7 @@ from .core import GENESIS
 
 
 @contextmanager
-def relay_lan(store_path, host, port, *, genesis=GENESIS, interval=3, report=print, vpn=False):
+def relay_lan(store_path, host, port, *, genesis=GENESIS, interval=3, report=print, vpn=False, update=lambda **status: None):
     """Retry the active branch while the sending wallet remains open."""
     stopped = Event()
 
@@ -19,6 +19,10 @@ def relay_lan(store_path, host, port, *, genesis=GENESIS, interval=3, report=pri
                 if store_path.is_file():
                     peer = BlockStore(store_path, genesis=genesis).restore()
                     sent = peer.send_active_branch(port, host=host, stopped=stopped.is_set, vpn=vpn)
+                    if stopped.is_set():
+                        return
+                    if peer.tip.height:
+                        update(state="delivered", height=peer.tip.height)
                     if sent:
                         report(f"LAN: {sent} blok diterima peer.")
                     if last_error:
@@ -26,7 +30,10 @@ def relay_lan(store_path, host, port, *, genesis=GENESIS, interval=3, report=pri
                     last_error = None
             except (OSError, ValueError, sqlite3.Error) as exc:
                 message = str(exc)
-                if not stopped.is_set() and message != last_error:
+                if stopped.is_set():
+                    return
+                update(state="retrying")
+                if message != last_error:
                     report(f"LAN: sinkronisasi tertunda, akan dicoba lagi ({message}).")
                 last_error = message
             stopped.wait(interval)

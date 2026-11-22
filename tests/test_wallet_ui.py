@@ -35,6 +35,12 @@ class WalletUiTests(unittest.TestCase):
                 fields = {"password": password, "confirmation": password}
                 self.assertEqual(request("create", fields, "http://example.test")[0], 403)
                 self.assertEqual(request("status", {}), (200, {"wallet_exists": False}))
+                self.assertEqual(request("sync", {}), (200, {"sync": None}))
+                self.assertEqual(request("sync", {}, "http://example.test")[0], 403)
+                server.relay_status = {"state": "waiting"}
+                self.assertEqual(request("status", {})[1]["sync"], {"state": "waiting"})
+                server.relay_status = {"state": "delivered", "height": 4}
+                self.assertEqual(request("sync", {})[1]["sync"], server.relay_status)
                 status, wallet = request("create", fields)
                 self.assertEqual(status, 200)
                 self.assertEqual(wallet["height"], 0)

@@ -29,6 +29,11 @@ class LanSyncTests(unittest.TestCase):
 
             delivered, disconnected = Event(), Event()
             batches = []
+            sync_status = {}
+
+            def update(**status):
+                sync_status.clear()
+                sync_status.update(status)
 
             def report(message):
                 if "tertunda" in message:
@@ -42,13 +47,15 @@ class LanSyncTests(unittest.TestCase):
                                      persist=receiver_store.append) as port:
                     relay.enter_context(relay_lan(
                         sender_store.path, HOST, port, genesis=genesis,
-                        interval=0.02, report=report, vpn=True,
+                        interval=0.02, report=report, vpn=True, update=update,
                     ))
                     self.assertTrue(delivered.wait(5))
+                    self.assertEqual(sync_status, {"state": "delivered", "height": 3})
                     delivered.clear()
                     self.assertEqual(receiver.tip, sender.tip)
 
                 self.assertTrue(disconnected.wait(5))
+                self.assertEqual(sync_status, {"state": "retrying"})
                 stale = receiver_store.restore()
                 self.assertEqual(stale.tip, sender.tip)
                 spend = payer.transfer(sender.tip, payee.address, 1, genesis_id=sender.genesis_id)
@@ -64,6 +71,7 @@ class LanSyncTests(unittest.TestCase):
 
             restored = receiver_store.restore()
             self.assertEqual(batches, [3, 1])
+            self.assertEqual(sync_status, {"state": "delivered", "height": 4})
             self.assertEqual(restored.tip, sender.tip)
             self.assertEqual(inspect_block(restored, block_hex), inspect_block(sender, block_hex))
             self.assertEqual(payee.balance(restored.tip).spendable_next_block, 1)

@@ -19,6 +19,19 @@ function msvToAtoms(value) {
 }
 
 let receiveOnly = false;
+let relaying = false;
+
+function showRelay(sync) {
+  const element = document.querySelector("#relay-status");
+  relaying = Boolean(sync);
+  element.hidden = !relaying;
+  const message = sync ? {
+    waiting: "Sinkronisasi otomatis aktif. Menunggu blok lokal.",
+    retrying: "Sinkronisasi tertunda. Pengiriman akan dicoba lagi otomatis.",
+    delivered: "Peer sudah mengenal blok hingga tinggi " + sync.height + "."
+  }[sync.state] : "";
+  if (element.textContent !== message) element.textContent = message;
+}
 let busy = false;
 let refreshing = false;
 let revision = 0;
@@ -57,6 +70,7 @@ async function copyValue(value, message) {
 }
 
 function show(data) {
+  if (data.sync !== undefined) showRelay(data.sync);
   document.querySelector("#network-label").textContent =
     data.network === "isolated-testnet" ? "TESTNET TERPISAH · MSV UJI" : "TESTNET LOKAL";
   receiveOnly = data.receive_only === true;
@@ -160,12 +174,15 @@ document.querySelector("#copy").addEventListener("click", () => {
 });
 call("status", {});
 setInterval(async () => {
-  if (!receiveOnly || busy || refreshing) return;
+  if ((!receiveOnly && !relaying) || busy || refreshing) return;
   refreshing = true;
   const version = revision;
   try {
-    const data = await request("status", {});
-    if (version === revision && !busy) show(data);
+    const data = await request(receiveOnly ? "status" : "sync", {});
+    if (version === revision && !busy) {
+      if (receiveOnly) show(data);
+      else showRelay(data.sync);
+    }
   } catch {
     // Retry on the next poll.
   } finally {

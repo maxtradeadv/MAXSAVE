@@ -158,7 +158,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(403, {"error": "Permintaan harus berasal dari antarmuka lokal."})
             return
         action = self.path[5:] if self.path.startswith("/api/") else ""
-        if action not in ("status", "create", "open", "mine", "send", "password", "cancel"):
+        if action not in ("status", "sync", "create", "open", "mine", "send", "password", "cancel"):
             self._json(404, {"error": "Operasi tidak dikenal."})
             return
         try:
@@ -168,7 +168,10 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError("Permintaan JSON tidak valid.")
-            result = self.server.session.call(action, data)
+            if action == "sync":
+                result = {"sync": self.server.relay_status}
+            else:
+                result = self.server.session.call(action, data)
         except FileExistsError:
             self._json(409, {"error": "Wallet sudah ada."})
         except (ValueError, TypeError, RecursionError) as exc:
@@ -176,6 +179,8 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, sqlite3.Error):
             self._json(500, {"error": "Data lokal tidak dapat dibaca atau disimpan."})
         else:
+            if action == "status" and self.server.relay_status is not None:
+                result["sync"] = self.server.relay_status
             if self.server.session.receive_only:
                 result["receive_only"] = True
             if self.server.session.network == "testnet":
@@ -187,6 +192,7 @@ def make_server(directory, port, *, receive_only=False, network="local"):
     server = HTTPServer(("127.0.0.1", port), Handler)
     server.authority = f"127.0.0.1:{server.server_port}"
     server.token = token_urlsafe()
+    server.relay_status = None
     server.session = WalletSession(directory, receive_only=receive_only, network=network)
     return server
 
@@ -233,9 +239,14 @@ def main():
                                                 vpn=args.vpn, allowed_source=source))
                 print(f"Penerima blok LAN: {host}:{args.lan_port}", flush=True)
             elif args.lan_peer:
+                server.relay_status = {"state": "waiting"}
+
+                def update_relay(**status):
+                    server.relay_status = status
+
                 stack.enter_context(relay_lan(store_path, host, args.lan_port, genesis=genesis,
                                               report=lambda message: print(message, flush=True),
-                                              vpn=args.vpn))
+                                              vpn=args.vpn, update=update_relay))
             print(f"Wallet MAXSAVE ({args.network}, MSV uji): http://{server.authority}/", flush=True)
             server.serve_forever()
     except KeyboardInterrupt:

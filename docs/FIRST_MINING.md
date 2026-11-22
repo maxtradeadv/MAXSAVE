@@ -177,13 +177,15 @@ uji baru dan tambang beberapa blok sebelum mengirim.
 1. Kirim 0,01 MSV uji dari iMac ke alamat wallet testnet MacBook.
    Tunggu sampai transfer muncul di **Riwayat transfer masuk** dan catat saldo.
 2. Matikan koneksi internet MacBook. Biarkan wallet iMac berjalan.
-   Kirim 0,02 MSV uji ke alamat yang sama. Tunggu sampai Terminal iMac
-   menampilkan `sinkronisasi tertunda`. Segarkan halaman wallet MacBook
+   Kirim 0,02 MSV uji ke alamat yang sama. Tunggu sampai wallet iMac
+   menampilkan **Sinkronisasi tertunda**. Segarkan halaman wallet MacBook
    dan pastikan transfer 0,02 MSV belum muncul.
 3. Sambungkan MacBook kembali ke hotspot dan VPN. Jika alamat VPN
    berubah, perbarui alamat tujuan di pengirim. Dengan alamat tetap,
-   biarkan kedua aplikasi berjalan. Tunggu hingga Terminal iMac
-   menampilkan `blok diterima peer` dan `koneksi kembali`.
+   biarkan kedua aplikasi berjalan. Tunggu hingga wallet iMac
+   menampilkan **Peer sudah mengenal blok hingga tinggi** dengan tinggi
+   yang mencakup transfer terbaru. Cocokkan hash untuk memastikan blok
+   itu juga berada di rantai aktif MacBook.
    Segarkan wallet MacBook, lalu periksa bahwa transfer 0,02 MSV
    muncul sekali dan saldo naik 0,02 MSV. Salin hash bloknya dan bandingkan
    hasil `chain-proof` pada kedua perangkat seperti di bawah.
