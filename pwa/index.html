@@ -25,7 +25,7 @@
       <h2>Instal miner dan wallet</h2>
       <p>Siapkan Git dan Python 3.8 atau lebih baru. Gunakan Terminal di macOS/Linux atau PowerShell di Windows. Jalankan perintah berurutan. Jika clone dan pembuatan .venv sudah berhasil, lanjutkan dari pembaruan pip.</p>
       <div class="switch" role="group" aria-label="Sistem operasi"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div>
-      <div class="code"><pre><code id="install-command">git clone --branch prototype/isolated-testnet https://github.com/maxtradeadv/MAXSAVE.git
+      <div class="code"><pre><code id="install-command">git clone --branch prototype/private-mesh-testnet https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -73,6 +73,15 @@ python3 -m venv .venv
       <p>Buka alamat lokal yang dicetak masing-masing terminal. Kirim MSV uji dari iMac ke alamat wallet MacBook. Saldo MacBook akan diperbarui otomatis. Saat MacBook offline, biarkan wallet iMac berjalan agar pengiriman blok dicoba kembali.</p>
       <p>Untuk memulai rantai uji baru yang terpisah, tambahkan <code>--network testnet</code> pada kedua perintah. Mode itu memakai wallet dan saldo uji baru. Untuk melanjutkan saldo trial lama, jalankan perintah seperti tertulis di atas.</p>
       <p>Gunakan Wi-Fi tepercaya. Wallet penerima LAN hanya menerima blok. Mining dan transfer keluar tersedia dari wallet iMac pada alur ini.</p>
+    </section>
+    <section id="vpn">
+      <h2>Trial lewat dua jaringan internet</h2>
+      <p>Hubungkan kedua Mac ke VPN privat yang sama sebelum mulai, misalnya satu tailnet Tailscale jika perangkat mendukungnya. Catat alamat IPv4 VPN iMac dan MacBook. Gunakan alamat VPN pada perintah berikut.</p>
+      <p>Di MacBook, buka penerima testnet dengan izin untuk alamat iMac saja.</p>
+      <div class="code"><pre><code id="vpn-receive">.venv/bin/python -m maxsave.wallet_ui --network testnet --vpn --lan-receive IP_VPN_MACBOOK --allow-peer IP_VPN_IMAC</code></pre><button type="button" data-copy="vpn-receive">Salin</button></div>
+      <p>Di iMac, buka pengirim ke alamat VPN MacBook.</p>
+      <div class="code"><pre><code id="vpn-send">.venv/bin/python -m maxsave.wallet_ui --network testnet --vpn --lan-peer IP_VPN_MACBOOK</code></pre><button type="button" data-copy="vpn-send">Salin</button></div>
+      <p>Buat wallet testnet jika diperlukan. Uji satu transfer saat MacBook online dan satu lagi saat MacBook offline. Setelah tersambung kembali, saldo harus diperbarui otomatis. Biarkan pengirim berjalan agar ia bisa mencoba kembali.</p>
     </section>
     <section id="two-macs">
       <h2>Alternatif transfer lewat berkas</h2>

@@ -22,18 +22,20 @@ ACCEPTED = b"\x01"
 REJECTED = b"\x00"
 
 
+VPN_RANGE = IPv4Network("100.64.0.0/10")
 LAN_RANGES = tuple(IPv4Network(network) for network in
                    ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 
 
-def local_host(value):
-    """Accept explicit loopback or RFC 1918 IPv4 addresses only."""
+def local_host(value, *, vpn=False):
+    """Accept local IPv4, with shared VPN address space available by opt-in."""
     try:
         address = IPv4Address(value)
     except ValueError as exc:
         raise ValueError("Gunakan alamat IPv4 lokal, misalnya 192.168.1.42.") from exc
-    if not (address.is_loopback or any(address in network for network in LAN_RANGES)):
-        raise ValueError("Alamat harus berupa IPv4 loopback atau LAN privat.")
+    if not (address.is_loopback or any(address in network for network in LAN_RANGES)
+            or (vpn and address in VPN_RANGE)):
+        raise ValueError("Alamat harus berupa IPv4 privat yang didukung mode ini.")
     return str(address)
 
 
@@ -49,6 +51,9 @@ def _receive(sock, size):
 
 class _BlockServer(TCPServer):
     allow_reuse_address = os.name == "posix"
+
+    def verify_request(self, request, client_address):
+        return self.allowed_source is None or client_address[0] == self.allowed_source
 
 
 class _BlockRequest(BaseRequestHandler):
@@ -75,14 +80,14 @@ class _BlockRequest(BaseRequestHandler):
             pass
 
 
-def send_block(port, block, *, host=HOST, genesis_id=GENESIS.header.block_id):
+def send_block(port, block, *, host=HOST, genesis_id=GENESIS.header.block_id, vpn=False):
     """Return whether a local peer validated the block."""
     payload = block.encode()
-    return _request(port, BLOCK_MARKER + genesis_id + LENGTH.pack(len(payload)) + payload, host)
+    return _request(port, BLOCK_MARKER + genesis_id + LENGTH.pack(len(payload)) + payload, host, vpn)
 
 
-def _request(port, message, host):
-    with socket.create_connection((local_host(host), port), timeout=TIMEOUT) as sock:
+def _request(port, message, host, vpn):
+    with socket.create_connection((local_host(host, vpn=vpn), port), timeout=TIMEOUT) as sock:
         sock.sendall(message)
         response = _receive(sock, 1)
     if response == ACCEPTED:
@@ -125,7 +130,7 @@ class LocalPeer:
         with self._lock:
             return self._ledger.active_blocks()
 
-    def send_active_branch(self, port, *, host=HOST, stopped=lambda: False):
+    def send_active_branch(self, port, *, host=HOST, stopped=lambda: False, vpn=False):
         """Offer this peer's active branch in parent-first order."""
         blocks = self.active_blocks()
         # Known blocks imply known ancestors. Older listeners reject QUERY.
@@ -134,20 +139,25 @@ class LocalPeer:
             if stopped():
                 return 0
             middle = (low + high) // 2
-            if _request(port, QUERY_MARKER + self.genesis_id + blocks[middle].header.block_id, host):
+            if _request(port, QUERY_MARKER + self.genesis_id + blocks[middle].header.block_id, host, vpn):
                 low = middle + 1
             else:
                 high = middle
         for sent, block in enumerate(blocks[low:]):
             if stopped():
                 return sent
-            if not send_block(port, block, host=host, genesis_id=self.genesis_id):
+            if not send_block(port, block, host=host, genesis_id=self.genesis_id, vpn=vpn):
                 raise ValueError("peer rejected active branch block")
         return len(blocks) - low
 
     @contextmanager
-    def listen(self, port=0, *, persist=None, host=HOST):
-        with _BlockServer((local_host(host), port), _BlockRequest) as server:
+    def listen(self, port=0, *, persist=None, host=HOST, vpn=False, allowed_source=None):
+        if vpn and allowed_source is None:
+            raise ValueError("Penerima VPN wajib menentukan alamat pengirim.")
+        bind = local_host(host, vpn=vpn)
+        source = local_host(allowed_source, vpn=vpn) if allowed_source is not None else None
+        with _BlockServer((bind, port), _BlockRequest) as server:
+            server.allowed_source = source
             server.peer = self
             server.persist = persist
             thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})

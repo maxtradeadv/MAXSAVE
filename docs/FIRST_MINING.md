@@ -1,10 +1,10 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Jalankan dari checkout branch `prototype/isolated-testnet` atau branch
+Jalankan dari checkout branch `prototype/private-mesh-testnet` atau branch
 yang sudah memuatnya. Gunakan Git dan Python 3.8 atau lebih baru.
 
 ```bash
-git clone --branch prototype/isolated-testnet https://github.com/maxtradeadv/MAXSAVE.git
+git clone --branch prototype/private-mesh-testnet https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -146,6 +146,42 @@ identitas genesis. SQLite memeriksa identitasnya sebelum membuka rantai.
 Perintah CLI dan node mandiri juga menerima `--network testnet`.
 Profil ini menggunakan difficulty tetap untuk uji serta transport
 loopback atau IPv4 privat. Pengujian internet belum dilakukan.
+
+## Trial lintas jaringan melalui VPN privat
+
+Siapkan VPN privat yang didukung oleh masing-masing perangkat. Hubungkan
+kedua perangkat ke jaringan VPN yang sama, tetapi gunakan sambungan
+internet berbeda. Contohnya Wi-Fi rumah untuk iMac dan hotspot untuk
+MacBook. Ambil IPv4 masing-masing dari aplikasi VPN. Mode ini mendukung
+alamat privat biasa dan rentang `100.64.0.0/10` yang umum dipakai oleh
+VPN mesh. Pemilihan alamat hanya menentukan cara MAXSAVE membuka soket.
+Enkripsi dan autentikasi perangkat bergantung pada VPN yang sudah disetel.
+
+MacBook menerima blok hanya dari alamat iMac yang disebutkan:
+
+```bash
+.venv/bin/python -m maxsave.wallet_ui --network testnet --vpn --lan-receive IP_VPN_MACBOOK --allow-peer IP_VPN_IMAC
+```
+
+iMac mengirim otomatis:
+
+```bash
+.venv/bin/python -m maxsave.wallet_ui --network testnet --vpn --lan-peer IP_VPN_MACBOOK
+```
+
+Buka wallet pada alamat loopback yang dicetak. Pastikan VPN mengizinkan
+iMac mencapai port TCP 18765 pada MacBook. Kedua aplikasi memakai
+profil testnet terpisah. Jika direktori testnet kosong, buat wallet
+uji baru dan tambang beberapa blok sebelum mengirim.
+
+Catat saldo penerima, kirim satu transfer, lalu periksa kenaikan saldo.
+Tutup wallet penerima, kirim lagi, dan buka kembali penerima pada
+alamat dan port yang sama. Pengirim harus tetap berjalan sepanjang
+uji. Antarmuka wallet dan kata sandinya tetap di loopback.
+
+Uji cloud mencakup pemilihan alamat, pembatasan IP sumber, transfer,
+dan sambung ulang pada proses terpisah. Rute VPN lintas dua sambungan
+internet dan kompatibilitas klien VPN pada Catalina belum diuji.
 
 ## Trial transfer antara iMac dan MacBook
 

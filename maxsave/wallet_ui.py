@@ -196,14 +196,24 @@ def main():
     lan = parser.add_mutually_exclusive_group()
     lan.add_argument("--lan-peer", help="send blocks automatically to this private IPv4 peer")
     lan.add_argument("--lan-receive", help="receive blocks on this private IPv4 address")
+    parser.add_argument("--vpn", action="store_true", help="use a preconfigured private VPN for testnet")
+    parser.add_argument("--allow-peer", help="accept block connections only from this IPv4 address")
     parser.add_argument("--lan-port", type=int, default=18765)
     args = parser.parse_args()
     args.data_dir = args.data_dir or default_data_dir(args.network)
     genesis = NETWORKS[args.network]
     if not 0 <= args.port <= 65535 or not 1 <= args.lan_port <= 65535:
         parser.error("port wallet: 0–65535; port LAN: 1–65535")
+    endpoint = args.lan_peer or args.lan_receive
+    if args.vpn and (args.network != "testnet" or not endpoint):
+        parser.error("--vpn memerlukan --network testnet dan mode pengirim atau penerima.")
+    if args.vpn and args.lan_receive and not args.allow_peer:
+        parser.error("Penerima VPN memerlukan --allow-peer dengan alamat VPN pengirim.")
+    if args.allow_peer and not args.lan_receive:
+        parser.error("--allow-peer hanya berlaku pada penerima.")
     try:
-        host = local_host(args.lan_peer or args.lan_receive) if args.lan_peer or args.lan_receive else None
+        host = local_host(endpoint, vpn=args.vpn) if endpoint else None
+        source = local_host(args.allow_peer, vpn=args.vpn) if args.allow_peer else None
     except ValueError as exc:
         parser.error(str(exc))
 
@@ -216,11 +226,13 @@ def main():
                 args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
                 store = BlockStore(store_path, genesis=genesis)
                 peer = store.restore()
-                stack.enter_context(peer.listen(args.lan_port, host=host, persist=store.append))
+                stack.enter_context(peer.listen(args.lan_port, host=host, persist=store.append,
+                                                vpn=args.vpn, allowed_source=source))
                 print(f"Penerima blok LAN: {host}:{args.lan_port}", flush=True)
             elif args.lan_peer:
                 stack.enter_context(relay_lan(store_path, host, args.lan_port, genesis=genesis,
-                                              report=lambda message: print(message, flush=True)))
+                                              report=lambda message: print(message, flush=True),
+                                              vpn=args.vpn))
             print(f"Wallet MAXSAVE ({args.network}, MSV uji): http://{server.authority}/", flush=True)
             server.serve_forever()
     except KeyboardInterrupt:

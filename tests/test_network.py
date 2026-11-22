@@ -12,7 +12,7 @@ from maxsave.ledger import Coin, _apply_transaction, spend_message
 from maxsave.local import main
 from maxsave.miner import mine_on_tip
 from maxsave.network import TESTNET_GENESIS
-from maxsave.peer import LocalPeer, send_block
+from maxsave.peer import LocalPeer, local_host, send_block
 from maxsave.wallet import Wallet
 
 
@@ -32,6 +32,27 @@ class NetworkIsolationTests(unittest.TestCase):
             mine_on_tip(source, owner.address)
             self.assertEqual(source.send_active_branch(port), 1)
         self.assertEqual(testnet.tip, source.tip)
+
+    def test_vpn_ranges_and_source_allowlist(self):
+        with self.assertRaises(ValueError):
+            local_host("100.64.0.2")
+        self.assertEqual(local_host("100.64.0.2", vpn=True), "100.64.0.2")
+        for address in ("8.8.8.8", "0.0.0.0", "100.128.0.1"):
+            with self.subTest(address=address), self.assertRaises(ValueError):
+                local_host(address, vpn=True)
+
+        sender, receiver = (LocalPeer(genesis=TESTNET_GENESIS) for _ in range(2))
+        mine_on_tip(sender, Wallet.generate().address)
+        with self.assertRaisesRegex(ValueError, "wajib"):
+            with receiver.listen(vpn=True):
+                self.fail("must require an allowed sender")
+        with receiver.listen(vpn=True, allowed_source="127.0.0.2") as port:
+            with self.assertRaises((OSError, ValueError)):
+                sender.send_active_branch(port, vpn=True)
+        self.assertEqual(receiver.tip.height, 0)
+        with receiver.listen(vpn=True, allowed_source="127.0.0.1") as port:
+            self.assertEqual(sender.send_active_branch(port, vpn=True), 1)
+        self.assertEqual(receiver.tip, sender.tip)
 
     def test_same_spend_signing_bytes_bind_to_network(self):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
