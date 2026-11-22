@@ -9,7 +9,7 @@ from maxsave.block_store import BlockStore
 from maxsave.local import main
 from maxsave.miner import mine_on_tip
 from maxsave.network import TESTNET_GENESIS
-from maxsave.transfer_proof import recent_wallet_outputs, transfer_receipt
+from maxsave.transfer_proof import inspect_block, recent_wallet_outputs, transfer_receipt
 from maxsave.wallet import Wallet
 
 
@@ -43,6 +43,17 @@ class TransferProofTests(unittest.TestCase):
                     main(["--network", "testnet", "--data-dir", str(path), "chain-proof",
                           block_id, payee.address, "1000000"])
                 receipts.append(json.loads(output.getvalue()))
+            self.assertEqual(inspect_block(sender, block_id), inspect_block(receiver, block_id))
+            inspected = StringIO()
+            with redirect_stdout(inspected):
+                main(["--network", "testnet", "--data-dir", str(paths[1]),
+                      "chain-proof", block_id])
+            view = json.loads(inspected.getvalue())
+            self.assertEqual(view["outputs"][0], {
+                "output": receipts[0]["outputs"][0], "recipient": payee.address,
+                "atoms": 1_000_000, "msv": "0.01000000",
+            })
+            self.assertEqual(view["outputs"][1]["recipient"], owner.address)
             self.assertEqual(receipts[0], receipts[1])
             self.assertEqual(receipts[0]["height"], 4)
             self.assertEqual(receipts[0]["confirmations"], 1)
@@ -51,7 +62,7 @@ class TransferProofTests(unittest.TestCase):
                              [{"height": 4, "block": block_id, "atoms": "1000000"}])
             self.assertEqual(recent_wallet_outputs(receiver, Wallet.generate().address), [])
             self.assertEqual(payee.balance(receiver.tip).spendable_next_block, 1_000_000)
-            with self.assertRaisesRegex(ValueError, "tidak memuat output"):
+            with self.assertRaisesRegex(ValueError, "tidak cocok"):
                 transfer_receipt(receiver, block_id, payee.address, 1_000_001)
 
 

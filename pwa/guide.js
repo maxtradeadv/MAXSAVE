@@ -8,7 +8,7 @@ function render() {
   const python = platform === "windows" ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
   const create = platform === "windows" ? "py -3" : "python3";
   document.querySelector("#install-command").textContent = [
-    "git clone --branch fix/wallet-block-receipts https://github.com/maxtradeadv/MAXSAVE.git",
+    "git clone --branch fix/inspect-transfer-block https://github.com/maxtradeadv/MAXSAVE.git",
     "cd MAXSAVE",
     create + " -m venv .venv",
     python + " -m pip install --upgrade pip",
@@ -32,7 +32,7 @@ function render() {
   document.querySelector("#vpn-send").textContent = python +
     " -m maxsave.wallet_ui --network testnet --vpn --lan-peer IP_VPN_MACBOOK";
   document.querySelector("#vpn-proof").textContent = python +
-    " -m maxsave.local --network testnet chain-proof HASH_BLOK ALAMAT_MACBOOK 1000000";
+    " -m maxsave.local --network testnet chain-proof HASH_BLOK";
   const desktop = platform === "windows" ? "$env:USERPROFILE\\Desktop\\maxsave-trial.msv" : "~/Desktop/maxsave-trial.msv";
   const downloads = platform === "windows" ? "$env:USERPROFILE\\Downloads\\maxsave-trial.msv" : "~/Downloads/maxsave-trial.msv";
   document.querySelector("#export-command").textContent = python + " -m maxsave.local chain-export " + desktop;

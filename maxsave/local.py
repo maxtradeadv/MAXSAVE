@@ -17,7 +17,7 @@ from .miner import mine_on_tip
 from .network import NETWORKS, default_data_dir
 from .peer import local_host
 from .signing import decode_hex
-from .transfer_proof import transfer_receipt
+from .transfer_proof import inspect_block, transfer_receipt
 from .wallet import Wallet, balance_for
 
 
@@ -177,8 +177,8 @@ def main(argv=None):
     push.add_argument("port", type=int)
     proof = commands.add_parser("chain-proof", help="verify a transfer in the active test chain")
     proof.add_argument("block")
-    proof.add_argument("recipient")
-    proof.add_argument("atoms", type=int)
+    proof.add_argument("recipient", nargs="?")
+    proof.add_argument("atoms", type=int, nargs="?")
     args = parser.parse_args(argv)
     genesis = NETWORKS[args.network]
     args.data_dir = args.data_dir or default_data_dir(args.network)
@@ -195,7 +195,12 @@ def main(argv=None):
             if not store_path.is_file():
                 raise ValueError("Rantai lokal belum tersedia.")
             peer = BlockStore(store_path, genesis=genesis).restore()
-            result = transfer_receipt(peer, args.block, args.recipient, args.atoms)
+            if (args.recipient is None) != (args.atoms is None):
+                raise ValueError("Isi hash saja, atau isi hash, alamat penerima, dan jumlah atom.")
+            if args.recipient is None:
+                result = inspect_block(peer, args.block)
+            else:
+                result = transfer_receipt(peer, args.block, args.recipient, args.atoms)
             print(json.dumps({"network": network, **result}))
             return
         if args.command == "chain-push":

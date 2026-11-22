@@ -1,10 +1,10 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Jalankan dari checkout branch `fix/wallet-block-receipts` atau branch
+Jalankan dari checkout branch `fix/inspect-transfer-block` atau branch
 yang sudah memuatnya. Gunakan Git dan Python 3.8 atau lebih baru.
 
 ```bash
-git clone --branch fix/wallet-block-receipts https://github.com/maxtradeadv/MAXSAVE.git
+git clone --branch fix/inspect-transfer-block https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -183,20 +183,20 @@ Untuk transfer 0,01 MSV uji yang sudah diterima, buka **Riwayat transfer
 masuk** di MacBook. Pilih baris dengan nominal dan tinggi blok yang sesuai,
 lalu klik **Salin hash blok**. Daftar menampilkan hingga sepuluh output dari
 transaksi pada rantai aktif, termasuk kembalian. Profil di bagian atas
-wallet menunjukkan rantai yang sedang dibaca. Jalankan perintah berikut di kedua komputer
-dengan hash blok dan alamat publik MacBook yang sama:
+wallet menunjukkan rantai yang sedang dibaca. Tempel hash yang sama
+pada perintah ini di kedua komputer:
 
 ```bash
-.venv/bin/python -m maxsave.local --network testnet chain-proof HASH_BLOK ALAMAT_MACBOOK 1000000
+.venv/bin/python -m maxsave.local --network testnet chain-proof HASH_BLOK
 ```
 
-Perintah membaca ulang blok yang tervalidasi dan mencari output dengan
-jumlah serta alamat tersebut pada rantai aktif. Bandingkan bidang
-`genesis`, `block`, `recipient`, `atoms_per_output`, dan `outputs`.
-Jumlah konfirmasi boleh berbeda jika salah satu tip lebih maju.
-Verifikasi membuktikan bahwa kedua node mengamati output yang sama.
-Kondisi kedua sambungan internet dan cara transfer blok perlu dicatat
-terpisah dari bukti on-chain. Output pemeriksaan hanya berisi data publik.
+Perintah menampilkan hash, tinggi, dan output transaksi pada blok yang
+sudah divalidasi. Bandingkan bidang `genesis`, `block`, dan `outputs`.
+Jumlah konfirmasi dapat berbeda jika salah satu tip lebih maju. Jika
+transfer memakai profil LAN lama, hilangkan `--network testnet`.
+Untuk memverifikasi satu output secara khusus, alamat penerima dan
+jumlah atom dapat ditambahkan setelah hash. Kondisi kedua sambungan
+internet perlu dicatat terpisah dari bukti on-chain.
 
 Uji cloud mencakup pemilihan alamat, pembatasan IP sumber, transfer,
 dan sambung ulang pada proses terpisah. Rute VPN lintas dua sambungan
