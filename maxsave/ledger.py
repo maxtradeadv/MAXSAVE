@@ -12,6 +12,7 @@ CAP = 99_000_000 * 100_000_000
 TARGET_BLOCKS = 26_034_485
 RAW_TENTHS = (0, 2, 10, 100, 1000)
 MATURITY = 2
+MAX_INPUTS = 128
 
 
 def encode_payload(miner, tier, transactions):
@@ -61,16 +62,31 @@ class LedgerState:
 def _apply_transaction(coins, transaction, height):
     if not isinstance(transaction, list) or len(transaction) != 3:
         raise ValueError("expected a signed transaction")
-    input_id, outputs, signature = transaction
-    if not isinstance(input_id, str) or input_id not in coins:
-        raise ValueError("unknown or spent input")
-    coin = coins[input_id]
-    if height < coin.unlock_height:
-        raise ValueError("input is immature")
+    inputs, outputs, signatures = transaction
+    if isinstance(inputs, str):
+        input_ids = [inputs]
+        signature_list = [signatures]
+    elif (isinstance(inputs, list) and 2 <= len(inputs) <= MAX_INPUTS
+          and isinstance(signatures, list) and len(signatures) == len(inputs)):
+        input_ids, signature_list = inputs, signatures
+    else:
+        raise ValueError("invalid transaction inputs or signatures")
+    if not all(isinstance(input_id, str) for input_id in input_ids):
+        raise ValueError("invalid input identifier")
+    if len(set(input_ids)) != len(input_ids):
+        raise ValueError("duplicate transaction input")
+    sources = []
+    for input_id in input_ids:
+        coin = coins.get(input_id)
+        if coin is None:
+            raise ValueError("unknown or spent input")
+        if height < coin.unlock_height:
+            raise ValueError("input is immature")
+        sources.append(coin)
     if not isinstance(outputs, list) or not outputs:
         raise ValueError("transaction must have outputs")
     created = {}
-    unsigned = _encode([input_id, outputs])
+    unsigned = _encode([inputs, outputs])
     tx_id = sha256d(signing_message(unsigned)).hex()
     total = 0
     for index, output in enumerate(outputs):
@@ -85,10 +101,12 @@ def _apply_transaction(coins, transaction, height):
             raise ValueError("output ID collision")
         created[output_id] = Coin(owner, amount, height)
         total += amount
-    if total != coin.atoms:
-        raise ValueError("outputs must equal the input amount")
-    verify_spend(coin.owner, signature, unsigned)
-    del coins[input_id]
+    if total != sum(coin.atoms for coin in sources):
+        raise ValueError("outputs must equal the total input amount")
+    for coin, signature in zip(sources, signature_list):
+        verify_spend(coin.owner, signature, unsigned)
+    for input_id in input_ids:
+        del coins[input_id]
     coins.update(created)
 
 

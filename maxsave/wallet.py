@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from .ledger import CAP, spend_message
+from .ledger import CAP, MAX_INPUTS, spend_message
 from .signing import decode_hex
 
 
@@ -32,22 +32,35 @@ class Wallet:
         return balance_for(self.address, tip)
 
     def transfer(self, tip, recipient, atoms):
-        """Build a signed single-input transfer against a snapshot."""
+        """Build a signed transfer using spendable outputs from the snapshot."""
         decode_hex(recipient, 32)
         if type(atoms) is not int or not 0 < atoms <= CAP:
             raise ValueError("invalid transfer amount")
 
-        eligible = ((coin.atoms, coin_id) for coin_id, coin in self._owned_coins(tip)
-                    if coin.unlock_height <= tip.height + 1 and coin.atoms >= atoms)
-        selected = min(eligible, default=None)
-        if selected is None:
-            raise ValueError("no single spendable output covers this transfer")
-        available, input_id = selected
+        eligible = [(coin.atoms, coin_id) for coin_id, coin in self._owned_coins(tip)
+                    if coin.unlock_height <= tip.height + 1]
+        selected = min((entry for entry in eligible if entry[0] >= atoms), default=None)
+        if selected is not None:
+            available, input_id = selected
+            inputs = input_id
+        else:
+            if sum(value for value, _ in eligible) < atoms:
+                raise ValueError("Saldo reward yang bisa dikirim tidak cukup.")
+            available = 0
+            inputs = []
+            for value, coin_id in sorted(eligible, key=lambda entry: (-entry[0], entry[1]))[:MAX_INPUTS]:
+                inputs.append(coin_id)
+                available += value
+                if available >= atoms:
+                    break
+            if available < atoms:
+                raise ValueError("Saldo tersebar di terlalu banyak bagian. Kurangi jumlah per transfer.")
         outputs = [[recipient, atoms]]
         if available > atoms:
             outputs.append([self.address, available - atoms])
-        signature = self._private_key.sign(spend_message(input_id, outputs)).hex()
-        return [input_id, outputs, signature]
+        signature = self._private_key.sign(spend_message(inputs, outputs)).hex()
+        signatures = [signature] * len(inputs) if isinstance(inputs, list) else signature
+        return [inputs, outputs, signatures]
 
 
 def balance_for(address, tip):

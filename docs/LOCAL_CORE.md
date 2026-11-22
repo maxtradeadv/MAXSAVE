@@ -43,8 +43,13 @@ and the compact ASCII JSON encoding of `[input_id,outputs]`. The verifier
 uses the public key stored on the spent coin. The transaction ID is the
 double SHA-256 of the signed message bytes, excluding the signature. The
 output IDs append a colon and the zero-based output index.
-Amounts are integer atoms, and outputs must sum exactly to the consumed
-input. Earlier transactions in the same block can create inputs for
+A multi-input transfer uses `[[input_id, ...], outputs, [signature, ...]]`
+with 2 to 128 distinct inputs. Each input owner authorizes the same ordered
+input list and outputs. Every input must be unspent and mature. Older
+single-input blocks keep their original encoding and can still be replayed.
+Nodes running the older software must upgrade before accepting multi-input
+blocks. Amounts are integer atoms, and outputs must sum exactly to the
+total of the consumed inputs. Earlier transactions in the same block can create inputs for
 later ones. Missing, spent or immature inputs invalidate the entire block.
 
 Each block settles its parent's pending reward, except at height one.

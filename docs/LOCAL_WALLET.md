@@ -6,10 +6,10 @@ report integer atoms spendable in the next block and atoms still immature.
 A pending miner commitment has no issued output and is excluded.
 
 A transfer selects the smallest eligible output covering the amount,
-breaking ties by output ID. It signs the ledger's canonical message and
+breaking ties by output ID. If no single output is sufficient, it selects
+spendable outputs largest-first, up to 128 per transfer. It signs the ledger's canonical message and
 returns the transaction for block inclusion. Any change goes back to the
-sender. The local transaction format has one input and no fees. Balances
-spread across several outputs may exceed the largest supported transfer.
+sender. The local transaction format has no fees.
 A transaction built against a snapshot may need to be recreated if the
 selected output is consumed or disappears in a reorg.
 

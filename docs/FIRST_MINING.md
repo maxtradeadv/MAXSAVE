@@ -1,10 +1,10 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Jalankan dari checkout branch `fix/wallet-reward-label` atau branch
+Jalankan dari checkout branch `prototype/multi-input-wallet` atau branch
 yang sudah memuatnya. Gunakan Git dan Python 3.8 atau lebih baru.
 
 ```bash
-git clone --branch fix/wallet-reward-label https://github.com/maxtradeadv/MAXSAVE.git
+git clone --branch prototype/multi-input-wallet https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -39,8 +39,9 @@ sebagai fixture testnet lokal. Semua reward hanya untuk pengujian.
 dan memasukkan transfer ke blok lokal berikutnya. Cek hasil dengan
 `balance ALAMAT_PENERIMA` pada direktori data rantai yang sama.
 CLI menyimpan metadata alamat publik terpisah agar mining tidak perlu
-membuka kunci privat. Transaksi mendukung
-satu input dan kembalian. Gunakan satu proses per direktori data.
+membuka kunci privat. Wallet dapat menggabungkan hingga 128 bagian saldo
+yang sudah bisa dibelanjakan. Kembalian dikirim ke alamat pengirim.
+Perbarui kedua Mac sebelum menyinkronkan blok berisi transfer multi-input. Gunakan satu proses per direktori data.
 Simpan cadangan `wallet.pem` terenkripsi beserta kata sandi secara
 terpisah dari database blok. Pemulihan wallet memerlukan berkas kunci dan kata sandi. Default direktori data adalah
 `~/.maxsave-local`. Untuk memisahkan percobaan, tambahkan

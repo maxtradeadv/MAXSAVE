@@ -25,7 +25,7 @@
       <h2>Instal miner dan wallet</h2>
       <p>Siapkan Git dan Python 3.8 atau lebih baru. Gunakan Terminal di macOS/Linux atau PowerShell di Windows. Jalankan perintah berurutan. Jika clone dan pembuatan .venv sudah berhasil, lanjutkan dari pembaruan pip.</p>
       <div class="switch" role="group" aria-label="Sistem operasi"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div>
-      <div class="code"><pre><code id="install-command">git clone --branch fix/wallet-reward-label https://github.com/maxtradeadv/MAXSAVE.git
+      <div class="code"><pre><code id="install-command">git clone --branch prototype/multi-input-wallet https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -61,7 +61,7 @@ python3 -m venv .venv
       <p>Bagian ini untuk CLI. Minta alamat publik wallet penerima. Ganti <code>ALAMAT_PENERIMA</code> dan jumlah atom, lalu masukkan kata sandi wallet pengirim di terminal.</p>
       <div class="code"><pre><code id="send-command">.venv/bin/python -m maxsave.local send ALAMAT_PENERIMA 1
 .venv/bin/python -m maxsave.local balance ALAMAT_PENERIMA</code></pre><button type="button" data-copy="send-command">Salin</button></div>
-      <p>CLI menandatangani transfer dan memasukkannya ke blok lokal berikutnya. Periksa saldo penerima pada rantai lokal yang sama. Untuk wallet lama, jalankan <code>wallet-open</code> sekali agar alamat otomatis tersedia.</p>
+      <p>Wallet bisa menggabungkan beberapa reward yang sudah bisa dikirim dan mengembalikan kembalian ke pengirim. CLI menandatangani transfer dan memasukkannya ke blok lokal berikutnya. Periksa saldo penerima pada rantai lokal yang sama. Untuk wallet lama, jalankan <code>wallet-open</code> sekali agar alamat otomatis tersedia.</p>
     </section>
     <section id="lan">
       <h2>Kirim transfer lewat Wi-Fi lokal</h2>
@@ -70,7 +70,7 @@ python3 -m venv .venv
       <div class="code"><pre><code id="lan-receive">.venv/bin/python -m maxsave.node --store ~/.maxsave-local/blocks.sqlite3 --bind IP_MACBOOK --port 18765</code></pre><button type="button" data-copy="lan-receive">Salin</button></div>
       <p>Di iMac, jalankan pengiriman blok ke alamat MacBook yang sama.</p>
       <div class="code"><pre><code id="lan-send">.venv/bin/python -m maxsave.local chain-push IP_MACBOOK 18765</code></pre><button type="button" data-copy="lan-send">Salin</button></div>
-      <p>Setelah pengiriman selesai, hentikan node MacBook dan buka kembali wallet untuk melihat saldo. Pakai jaringan tepercaya. Akses LAN hanya membawa blok uji, sementara antarmuka wallet tetap di komputer masing-masing.</p>
+      <p>Perbarui kedua Mac ke branch terbaru sebelum mengirim transaksi yang menggabungkan beberapa reward. Setelah pengiriman selesai, hentikan node MacBook dan buka kembali wallet untuk melihat saldo. Pakai jaringan tepercaya. Akses LAN hanya membawa blok uji, sementara antarmuka wallet tetap di komputer masing-masing.</p>
     </section>
     <section id="two-macs">
       <h2>Alternatif transfer lewat berkas</h2>

@@ -2,7 +2,7 @@
 
 const scope = self.registration.scope;
 const prefix = "maxsave-guide:" + scope + ":";
-const cacheName = prefix + "v9";
+const cacheName = prefix + "v10";
 const files = ["./", "./index.html", "./styles.css", "./guide.js", "./manifest.webmanifest",
   "./icon-192.png", "./icon-512.png"];
 
