@@ -1,7 +1,8 @@
 # Pratinjau publik MAXSAVE
 
 MAXSAVE dapat dicoba sebagai prototipe untuk menambang dan mengirim MSV
-uji. Mulai dari [panduan wallet dan mining](FIRST_MINING.md). Profil
+uji. Buka [PWA MAXSAVE](https://maxsave.maxsave-shop.workers.dev/) atau
+[panduan wallet dan mining](FIRST_MINING.md). Profil
 `testnet` memakai genesis dan penyimpanan sendiri. MSV uji hanya berlaku
 di rantai uji tersebut dan tidak mewakili dana nyata.
 
@@ -17,6 +18,18 @@ Ulangi pengujian lokal dengan `./scripts/check-local-testnet.sh` setelah
 menginstal dependensi. Catat versi sistem operasi, Python, commit, tinggi
 blok sebelum dan sesudah percobaan, serta hash blok saat melaporkan hasil.
 Simpan kata sandi dan file `wallet.pem` di perangkat masing-masing.
+
+## Pembaruan bukti uji per 23 November 2026
+
+| Skenario | Hasil dan status |
+| --- | --- |
+| Discovery di Mac, sekitar 21 ribu blok | Operator melaporkan miner berjalan hingga tinggi 21.098 dan kemudian keluar ketika SQLite terkunci. Transfer juga dilaporkan sudah punya hash saat saldo penerima belum berubah. Database Mac belum diuji ulang dari lingkungan cloud. |
+| Dua wallet Discovery di Linux | Bukti transfer tersedia di pengirim. Ekspor dan impor blok tervalidasi membuat bukti dan saldo dapat dibaca di database penerima. |
+| Reconnect signed di Linux | 175 blok, 172 transfer, dan tiga kali restart. Setiap restart menyusul 25 blok. Sinkronisasi ulang langsung mengirim nol blok. |
+| SQLite dan reorg di Linux | Uji mencatat transfer sekali setelah lock dilepas. ID permintaan tetap dikenali setelah restart. Bukti yang keluar dari rantai aktif ditandai terpisah. |
+
+Lihat [metode dan hasil benchmark](TESTNET_RECONNECT_BENCHMARK.md) dan
+[prosedur staging PWA di Cloudflare](CLOUDFLARE_PREVIEW.md).
 
 ## Sebelum membuka node ke internet
 

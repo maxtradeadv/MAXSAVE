@@ -67,6 +67,12 @@ separate regression test checks that conflicting signed spends on competing
 branches settle only on the winning branch, and that the losing spend
 cannot be replayed after its input is consumed there.
 
+On 23 November 2026, a clean `local`-profile run with `--blocks 100
+--rounds 3 --offline-blocks 25 --signed` reached height 175 with 172 signed
+transfers and 346 UTXOs. Every restart recovered its prior tip and caught up
+by 25 blocks. The immediate second sync submitted zero blocks in all three
+rounds. This run used loopback processes on one Linux x86-64 host.
+
 ## Automatic relay
 
 `test_signed_transfer_is_retried_after_receiver_returns` verifies the
@@ -76,6 +82,12 @@ sender records a signed payment while the receiver is offline. The
 receiver restores its SQLite state and the running sender relays one
 missing block automatically. Both peers must report the same active
 tip and receipt, and the recipient must have exactly the amount sent.
+
+`test_relay_reports_known_sender_tip_on_inactive_branch` verifies that the
+receiver can store the sender's tip while it still follows a different branch
+at the same height. Relay reports the sender's tip as inactive until the
+receiver adopts its branch. A listener from before the active-branch query
+can acknowledge blocks and reports no active-branch confirmation.
 
 For the two-device check over separate internet connections, follow
 [the private VPN procedure](FIRST_MINING.md#trial-lintas-jaringan-melalui-vpn-privat).
@@ -93,6 +105,42 @@ In one Linux cloud run with 1,900 test reward blocks, full replay took
 a median of 0.112 s and a warm unchanged snapshot returned in 0.001 s
 (three samples each). These timings cover store reads and replay only.
 They do not establish Windows-to-Mac transfer or relay latency.
+
+### Bounded Discovery replay
+
+On 23 November 2026, Linux x86-64 with an Intel Xeon Platinum 8573C and
+Python 3.12.14 replayed three synthetic Discovery histories. Each started
+from `DISCOVERY_GENESIS`, used `mine_on_tip` and the same synthetic reward
+address (`"11" * 32`), and saved the resulting active blocks with `BlockStore.append_batch`.
+Three fresh Python processes opened each database and timed the first and
+second `restore_cached()` calls. Every replay matched the expected tip and
+the sum of the UTXOs matched issuance. These are median times and median
+peak resident memory of the reader process. The first call had an empty
+validated snapshot cache. The filesystem cache was uncontrolled.
+
+| Discovery height | UTXOs | First replay | Warm unchanged read | Peak RSS | SQLite file |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 500 | 297 | 20.4 ms | 1.7 ms | 19,840 KiB | 256 KiB |
+| 1,000 | 597 | 43.1 ms | 3.5 ms | 26,624 KiB | 448 KiB |
+| 2,000 | 1,161 | 149.1 ms | 7.5 ms | 52,224 KiB | 828 KiB |
+
+After changing the cache to read only appended rows, the same workload
+gave these three-process medians:
+
+| Discovery height | UTXOs | First replay | Warm unchanged read | Peak RSS |
+| ---: | ---: | ---: | ---: | ---: |
+| 500 | 297 | 14.7 ms | 0.51 ms | 21,248 KiB |
+| 1,000 | 597 | 47.4 ms | 0.61 ms | 27,996 KiB |
+| 2,000 | 1,161 | 135.7 ms | 0.79 ms | 53,204 KiB |
+
+This workload covers reward UTXO growth and omits signed transfers, forks,
+concurrent writers, browsers, and network I/O. Each retained block state has
+its own UTXO map. The warm-read improvement leaves cold replay and its
+memory cost in place. The measurements end at height 2,000. The approximately 21,000-block Discovery
+trial on a Mac was reported by the operator. The audit did not rerun or
+measure its replay, memory use, lock recovery, or transfer delivery. Collect
+those measurements on a representative copy before setting preview load
+expectations.
 
 ## Wallet send while mining
 
