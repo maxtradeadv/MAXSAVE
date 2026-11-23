@@ -24,6 +24,7 @@ header span, p, dt { color: var(--muted); }
 main { width: min(100% - 2rem, 53rem); margin: 1.5rem auto 3rem; }
 h1 { font-size: clamp(1.35rem, 5vw, 2rem); line-height: 1.15; letter-spacing: -.035em; margin: 0; }
 .wallet-brand { display: flex; align-items: center; gap: .6rem; }
+.creator-credit { margin: .2rem 0 0; font-size: .875rem; }
 #network-label { font-size: .875rem; }
 .secondary { font-size: .875rem; }
 .secondary h2 { font-size: 1.05rem; margin-bottom: .45rem; }

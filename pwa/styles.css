@@ -59,3 +59,8 @@ h1 {
 .language select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); padding: .35rem; }
 .code pre { text-align: left; }
 html[dir="rtl"] h1 { letter-spacing: 0; }
+
+.wallet-link { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.wallet-link .jump { margin-top: 0; }
+.wallet-link .jump[aria-disabled="true"] { opacity: .55; }
+.wallet-link input { width: 6rem; margin-inline-start: .35rem; }

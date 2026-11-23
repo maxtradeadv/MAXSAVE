@@ -330,7 +330,8 @@ def _mine_continuously(store, address, network, output_format):
         logo = MINER_LOGO.strip("\n")
         print(f"\033[1;33m{logo}\033[0m" if color else logo)
         print(MINER_INTRO)
-    print(f"Miner CPU · {network} · {address} · Ctrl+C untuk berhenti", flush=True)
+    print(f"Miner CPU · {network} · {address} · Dibuat oleh Satoshi Sakurata · Ctrl+C untuk berhenti",
+          flush=True)
     if table:
         print("Tanggal dan jam     | Status    |   Tinggi | Hash blok    | "
               "Hash gagal | Tier          Reward (MSV) | Saldo tersedia", flush=True)

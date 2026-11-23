@@ -3,6 +3,7 @@
 // Each row uses the same language order as the codes below.
 const languageCodes = ["ru", "zh-CN", "ja", "ko", "th", "ar", "es", "fr", "it"];
 const translations = {
+  "Created by Satoshi Sakurata": ["Автор — Satoshi Sakurata", "由 Satoshi Sakurata 创建", "制作者 Satoshi Sakurata", "제작자 Satoshi Sakurata", "สร้างโดย Satoshi Sakurata", "من إنشاء Satoshi Sakurata", "Creado por Satoshi Sakurata", "Créé par Satoshi Sakurata", "Creato da Satoshi Sakurata"],
   "Reload wallet": ["Перезагрузить кошелёк","重新加载钱包","ウォレットを再読み込み","지갑 새로고침","โหลดกระเป๋าใหม่","أعد تحميل المحفظة","Recargar billetera","Recharger le portefeuille","Ricarica il portafoglio"],
   "The wallet session has ended. Reload the page before sending.": ["Сеанс кошелька завершён. Перезагрузите страницу перед отправкой.","钱包会话已结束。请重新加载页面后再发送。","ウォレットのセッションが終了しました。送信前にページを再読み込みしてください。","지갑 세션이 종료되었습니다. 전송 전에 페이지를 새로고침하세요.","เซสชันกระเป๋าสิ้นสุดแล้ว โหลดหน้าใหม่ก่อนส่ง","انتهت جلسة المحفظة. أعد تحميل الصفحة قبل الإرسال.","La sesión de la billetera ha terminado. Recarga la página antes de enviar.","La session du portefeuille est terminée. Rechargez la page avant d’envoyer.","La sessione del portafoglio è terminata. Ricarica la pagina prima di inviare."],
   "Transaction history": ["История транзакций","交易记录","取引履歴","거래 내역","ประวัติธุรกรรม","سجل المعاملات","Historial de transacciones","Historique des transactions","Cronologia delle transazioni"],

@@ -47,13 +47,13 @@ function render() {
   const python = platform === "windows" ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
   const create = platform === "windows" ? "py -3" : "python3";
   document.querySelector("#install-command").textContent = [
-    "git clone --branch feat/wallet-global-languages https://github.com/maxtradeadv/MAXSAVE.git",
+    "git clone --branch feat/wallet-launch-and-creator https://github.com/maxtradeadv/MAXSAVE.git",
     "cd MAXSAVE",
     create + " -m venv .venv",
     python + " -m pip install --upgrade pip",
     python + " -m pip install --only-binary=:all: -r requirements-local.txt"
   ].join("\n");
-  document.querySelector("#wallet-app-command").textContent = python + " -m maxsave.wallet_ui";
+  document.querySelector("#wallet-app-command").textContent = python + " -m maxsave.wallet_ui --open-browser";
   document.querySelector("#wallet-command").textContent = python + " -m maxsave.local wallet-create";
   document.querySelector("#mine-command").textContent = python + " -m maxsave.local mine-cpu ALAMAT_WALLET";
   document.querySelector("#send-command").textContent = [
@@ -83,6 +83,19 @@ for (const button of document.querySelectorAll("[data-copy]")) {
     }
   });
 }
+
+const walletPort = document.querySelector("#wallet-port");
+const walletLink = document.querySelector("#open-wallet");
+document.querySelector("#wallet-port-label").hidden = false;
+walletPort.addEventListener("input", () => {
+  if (walletPort.validity.valid) {
+    walletLink.href = "http://127.0.0.1:" + walletPort.valueAsNumber + "/";
+    walletLink.removeAttribute("aria-disabled");
+  } else {
+    walletLink.removeAttribute("href");
+    walletLink.setAttribute("aria-disabled", "true");
+  }
+});
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js").catch(() => {

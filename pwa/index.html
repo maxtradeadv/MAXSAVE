@@ -10,8 +10,8 @@
   <link rel="icon" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="stylesheet" href="./styles.css">
-  <script src="./languages-v24.js" defer></script>
-  <script src="./guide-v24.js" defer></script>
+  <script src="./languages-v28.js" defer></script>
+  <script src="./guide-v28.js" defer></script>
 </head>
 <body>
   <header>
@@ -64,6 +64,7 @@
     </section>
     <section id="pernyataan">
       <h2 data-message="founder">Pernyataan pendiri</h2>
+      <p data-message="creator">MAXSAVE diciptakan oleh Satoshi Sakurata.</p>
       <p data-message="intent">MAXSAVE dibuat dengan niat baik untuk membuka kesempatan dan mendorong kepedulian. Perjalanan sekitar 99 tahun bisa melampaui usia para pengembangnya. Sebagian dari kami mungkin sudah meninggal ketika penambangan masih berlangsung. Semoga manfaat MAXSAVE menjadi amal jariyah dan terus membawa kebaikan.</p>
       <p data-message="liability">Penyalahgunaan koin bertentangan dengan niat pendiri. Kami tidak menghendaki perbuatan buruk itu menjadi keburukan jariyah dari pengembang. Pengembang tidak bertanggung jawab atas penyalahgunaan oleh pihak lain sejauh diizinkan hukum yang berlaku. Setiap orang bertanggung jawab atas tindakannya sendiri.</p>
     </section>
@@ -72,7 +73,7 @@
       <p data-message="testOnly">Panduan ini memakai prototipe lokal. Reward dan transfer hanya menggunakan MSV uji.</p>
       <p data-message="requirements">Siapkan Git dan Python 3.8 atau lebih baru. Gunakan Terminal di macOS/Linux atau PowerShell di Windows. Jalankan perintah berurutan. Jika clone dan pembuatan .venv sudah berhasil, lanjutkan dari pembaruan pip.</p>
       <div class="switch" role="group" aria-label="Sistem operasi"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div>
-      <div class="code"><pre dir="ltr" translate="no"><code id="install-command">git clone --branch feat/wallet-global-languages https://github.com/maxtradeadv/MAXSAVE.git
+      <div class="code"><pre dir="ltr" translate="no"><code id="install-command">git clone --branch feat/wallet-launch-and-creator https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -80,8 +81,15 @@ python3 -m venv .venv
     </section>
     <section id="wallet-app">
       <h2 data-message="open">2. Buka wallet dan salin alamat</h2>
-      <p data-message="openSteps">Jalankan perintah ini dan biarkan Terminal terbuka. Buka alamat yang dicetak di browser. Buat wallet jika diminta, lalu klik <strong>Salin alamat</strong> atau <strong>Salin perintah miner</strong>.</p>
-      <div class="code"><pre dir="ltr" translate="no"><code id="wallet-app-command">.venv/bin/python -m maxsave.wallet_ui</code></pre><button type="button" data-copy="wallet-app-command" data-message="copy">Salin</button></div>
+      <p data-message="openSteps">Di folder MAXSAVE, klik dua kali <code>open-wallet.command</code> di macOS atau <code>open-wallet.cmd</code> di Windows. Anda juga bisa menjalankan perintah berikut dari terminal. Biarkan jendela terminal tetap terbuka.</p>
+      <div class="code"><pre dir="ltr" translate="no"><code id="wallet-app-command">.venv/bin/python -m maxsave.wallet_ui --open-browser</code></pre></div>
+      <p data-message="openRunningWallet">Tombol di bawah membuka wallet yang sudah berjalan di komputer ini. Jika wallet memakai port lain, masukkan port yang dicetak oleh terminal. Di halaman wallet, buat wallet jika diminta, lalu salin alamat atau perintah miner.</p>
+      <div class="wallet-link">
+        <a class="jump" id="open-wallet" href="http://127.0.0.1:8765/" target="_blank" rel="noopener" data-message="openWallet">Buka Wallet</a>
+        <label for="wallet-port" id="wallet-port-label" hidden><span data-message="walletPort">Port wallet</span>
+          <input id="wallet-port" type="number" min="1" max="65535" step="1" value="8765" inputmode="numeric" dir="ltr" required>
+        </label>
+      </div>
     </section>
     <section id="mining">
       <h2 data-message="mine">3. Tambang ke alamat wallet</h2>
