@@ -180,12 +180,11 @@ class TransferQueue:
     def status(self):
         with self._lock:
             current = self._job
-        if current is not None and current.get("stage") != "miner":
+        if current is not None and current["state"] == "succeeded":
             return current
         saved = BlockStore.read_mining_payment(self._session.store_path)
-        if saved is not None:
-            if saved[1] is None and current is not None:
-                return current
+        # SQLite is authoritative once this exact submission was persisted.
+        if saved is not None and (current is None or saved[3] == current["submitted_at"]):
             recipient, atoms = json.loads(saved[0])[-1][1][0]
             details = {"recipient": recipient, "atoms": str(atoms), "submitted_at": saved[3]}
             state = json.loads(saved[1]) if saved[1] is not None else {"state": "queued", "stage": "miner"}
@@ -196,9 +195,11 @@ class TransferQueue:
         with self._lock:
             if self._closed.is_set():
                 raise ValueError("Wallet sedang ditutup.")
+            saved = BlockStore.read_mining_payment(self._session.store_path)
+            if saved is not None and saved[1] is None:
+                raise ValueError("Masih ada transfer bertanda tangan dalam antrean miner.")
             if self._job is not None and self._job["state"] == "queued":
-                saved = BlockStore.read_mining_payment(self._session.store_path)
-                if self._job["stage"] != "miner" or saved is None or saved[1] is None:
+                if saved is None or saved[3] != self._job["submitted_at"]:
                     raise ValueError("Masih ada transfer dalam antrean wallet.")
             _, recipient, atoms = prepared
             details = {"recipient": recipient, "atoms": str(atoms),

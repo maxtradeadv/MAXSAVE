@@ -39,20 +39,31 @@ def transfer_receipt(peer, block_hex, recipient, atoms):
 
 
 def recent_wallet_outputs(peer, address, limit=10):
-    """Return recent confirmed transfers to this address, including change."""
-    chain = peer.active_blocks()
+    """Return received payments, excluding a wallet's change and consolidations."""
+    chain = peer.active_entries()
     results = []
-    for height in range(len(chain), 0, -1):
-        block = chain[height - 1]
+    for height in range(len(chain) - 1, 0, -1):
+        block = chain[height].block
         _, _, transactions = json.loads(block.payload)
-        block_hex = None
-        for _, outputs, _ in reversed(transactions):
-            for owner, atoms in outputs:
-                if owner != address:
-                    continue
-                if block_hex is None:
-                    block_hex = block.header.block_id.hex()
-                results.append({"height": height, "block": block_hex, "atoms": str(atoms)})
+        if not transactions:
+            continue
+        parent = chain[height - 1].state
+        previous = parent.coins if parent else {}
+        created_owners = {}
+        incoming = []
+        for inputs, outputs, _ in transactions:
+            input_ids = (inputs,) if isinstance(inputs, str) else inputs
+            if not any(created_owners.get(input_id) == address
+                       or (input_id in previous and previous[input_id].owner == address)
+                       for input_id in input_ids):
+                incoming.append([atoms for owner, atoms in outputs if owner == address])
+            if len(transactions) > 1:
+                tx_id = sha256d(spend_message(inputs, outputs, peer.genesis_id)).hex()
+                created_owners.update((f"{tx_id}:{index}", owner)
+                                      for index, (owner, _) in enumerate(outputs))
+        for amounts in reversed(incoming):
+            for atoms in amounts:
+                results.append({"height": height, "block": block.header.block_id.hex(), "atoms": str(atoms)})
                 if len(results) == limit:
                     return results
     return results

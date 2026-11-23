@@ -143,6 +143,10 @@ class LocalPeer:
         with self._lock:
             return self._ledger.accepted_blocks()
 
+    def active_entries(self):
+        with self._lock:
+            return self._ledger.active_entries()
+
     def active_blocks(self):
         with self._lock:
             return self._ledger.active_blocks()

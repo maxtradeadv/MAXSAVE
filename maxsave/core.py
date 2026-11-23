@@ -113,13 +113,14 @@ class Chain:
     def accepted_blocks(self):
         return tuple(entry.block for entry in self._entries.values() if entry.height)
 
+    def active_entries(self):
+        entries = [self.tip]
+        while entries[-1].height:
+            entries.append(self._entries[entries[-1].block.header.parent])
+        return tuple(reversed(entries))
+
     def active_blocks(self):
-        blocks = []
-        entry = self.tip
-        while entry.height:
-            blocks.append(entry.block)
-            entry = self._entries[entry.block.header.parent]
-        return tuple(reversed(blocks))
+        return tuple(entry.block for entry in self.active_entries()[1:])
 
     def _next_state(self, parent, block, block_id):
         return None

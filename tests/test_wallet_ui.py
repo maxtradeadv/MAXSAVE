@@ -11,7 +11,7 @@ from unittest.mock import patch
 from maxsave.block_store import BlockStore
 from maxsave.local import MINER_LOCK, mine_saved, wallet_writer
 from maxsave.miner import mine_on_tip
-from maxsave.transfer_proof import inspect_block
+from maxsave.transfer_proof import inspect_block, recent_wallet_outputs
 from maxsave.wallet import Wallet
 from maxsave.wallet_ui import TransferQueue, WalletSession, make_server
 
@@ -96,8 +96,16 @@ class WalletUiTests(unittest.TestCase):
             self.assertEqual(outcome["state"], "succeeded")
             self.assertEqual(outcome["atoms"], available)
             self.assertEqual(outcome["submitted_at"], accepted["submitted_at"])
-            self.assertEqual(wallet.call("status", {})["payment_receipts"], [outcome])
-            receipt = inspect_block(store.restore(), outcome["block"])
+            snapshot = wallet.call("status", {})
+            self.assertEqual(snapshot["payment_receipts"], [outcome])
+            self.assertEqual(snapshot["recent_outputs"], [])
+            restored = store.restore()
+            self.assertEqual(recent_wallet_outputs(restored, recipient), [{
+                "height": outcome["height"], "block": outcome["block"], "atoms": available,
+            }])
+            restarted._job = {**accepted, "state": "failed", "error": "simulated stale worker error"}
+            self.assertEqual(restarted.status(), outcome)
+            receipt = inspect_block(restored, outcome["block"])
             self.assertEqual([(row["recipient"], row["atoms"]) for row in receipt["outputs"]],
                              [(recipient, int(available))])
             self.assertIsNone(store.mining_payment(queued_only=True))
@@ -227,6 +235,7 @@ class WalletUiTests(unittest.TestCase):
                 self.assertEqual(saved["send_job"]["atoms"], "1")
                 self.assertNotIn("reserved_transfer_atoms", saved)
                 self.assertEqual(saved["payment_receipts"], [saved["send_job"]])
+                self.assertEqual(saved["recent_outputs"], [])
 
                 excess = str(int(saved["spendable_next_block_atoms"]) + 1)
                 self.assertEqual(request("send-queue", {**spend, "atoms": excess})[0], 202)

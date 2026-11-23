@@ -87,3 +87,9 @@ determines the balance and the wallet removes the reservation without
 deducting twice. The submission date, amount, destination and block
 hash are saved in outgoing receipts. The wallet shows receipts for the
 active branch. Older queued transactions may lack a saved date.
+
+Incoming history shows third-party payments. A wallet's own change and
+reward consolidations stay in the chain and remain inspectable by block
+hash. They do not appear as new incoming payments in the wallet. If the
+wallet's in-memory result disagrees with the stored result for the same
+submission, status uses the durable result.
