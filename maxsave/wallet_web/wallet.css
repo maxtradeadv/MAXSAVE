@@ -44,8 +44,8 @@ dd { margin: 0; font-size: 1.15rem; font-weight: 700; }
 .label { margin-bottom: .2rem; }
 code, #block, #receipt { overflow-wrap: anywhere; }
 
-#incoming { list-style: none; margin: 0; padding: 0; }
-#incoming li { display: grid; gap: .4rem; padding: .8rem 0; border-top: 1px solid var(--line); }
+#incoming, #outgoing-receipts { list-style: none; margin: 0; padding: 0; }
+#incoming li, #outgoing-receipts li { overflow-wrap: anywhere; display: grid; gap: .4rem; padding: .8rem 0; border-top: 1px solid var(--line); }
 
 .wallet-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 .wallet-meta label { flex: initial; font-size: .875rem; }
@@ -70,3 +70,5 @@ code, #block, #receipt { overflow-wrap: anywhere; }
 #send-progress { border-inline-start: 3px solid var(--accent); color: var(--accent); }
 #send-progress[data-state="succeeded"] { color: #a6e4ae; border-color: currentColor; }
 #send-progress[data-state="failed"] { color: #ffc1aa; border-color: currentColor; }
+
+#send-progress { overflow-wrap: anywhere; }

@@ -113,6 +113,41 @@ async function copyValue(value, message) {
   }
 }
 
+let renderedReceipts = "";
+
+function transferDetails(job) {
+  if (!job.recipient || !job.atoms) return "";
+  const date = job.submitted_at ? new Date(job.submitted_at).toLocaleString(language.value) : "";
+  return (date ? date + " · " : "") + formatMsv(job.atoms) +
+    t(" ke ", " to ") + job.recipient;
+}
+
+function showReceipts(receipts) {
+  const snapshot = language.value + JSON.stringify(receipts);
+  if (snapshot === renderedReceipts) return;
+  renderedReceipts = snapshot;
+  document.querySelector("#outgoing").hidden = receipts.length === 0;
+  const list = document.querySelector("#outgoing-receipts");
+  list.textContent = "";
+  for (const receipt of receipts) {
+    const item = document.createElement("li");
+    item.textContent = transferDetails(receipt) + t(" · Blok ", " · Block ") + receipt.height;
+    const row = document.createElement("div");
+    row.className = "copy-row";
+    const hash = document.createElement("code");
+    hash.dir = "ltr";
+    hash.translate = false;
+    hash.textContent = receipt.block;
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.textContent = t("Salin hash blok", "Copy block hash");
+    copy.addEventListener("click", () => copyValue(receipt.block, t("Hash blok disalin.", "Block hash copied.")));
+    row.append(hash, copy);
+    item.append(row);
+    list.appendChild(item);
+  }
+}
+
 function show(data) {
   if (data.sync !== undefined) showRelay(data.sync);
   document.querySelector("#network-label").textContent = data.network === "discovery-testnet" ?
@@ -134,10 +169,14 @@ function show(data) {
   document.querySelector("#address").textContent = data.address;
   document.querySelector("#miner-command").textContent =
     python + " -m maxsave.local" + network + " mine-cpu " + data.address;
-  document.querySelector("#spendable").textContent = formatMsv(data.spendable_next_block_atoms);
+  document.querySelector("#spendable").textContent =
+    formatMsv(data.available_after_reservation_atoms ?? data.spendable_next_block_atoms);
+  document.querySelector("#transfer-reserve-row").hidden = !data.reserved_transfer_atoms;
+  document.querySelector("#transfer-reserve").textContent = formatMsv(data.reserved_transfer_atoms || "0");
   document.querySelector("#immature").textContent = formatMsv(data.immature_atoms);
   document.querySelector("#height").textContent = data.height;
   showOutputs(data.recent_outputs || []);
+  showReceipts(data.payment_receipts || []);
   const block = document.querySelector("#block");
   if (data.last_block) {
     block.textContent = t("Blok terakhir ", "Latest block ") + data.last_block;
@@ -201,7 +240,7 @@ function showSendNotice(state, message) {
 }
 
 function showSendJob(job, force = false) {
-  const fingerprint = JSON.stringify(job || null);
+  const fingerprint = language.value + JSON.stringify(job || null);
   if (!force && fingerprint === lastSendJob) return;
   lastSendJob = fingerprint;
   sendQueued = job?.state === "queued";
@@ -221,7 +260,8 @@ function showSendJob(job, force = false) {
   } else {
     message = t("Transfer gagal. ", "Transfer failed. ") + job.error;
   }
-  showSendNotice(job.state, message);
+  const details = transferDetails(job);
+  showSendNotice(job.state, details ? details + " · " + message : message);
 }
 
 async function submitTransfer(body) {

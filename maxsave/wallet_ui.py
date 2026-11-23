@@ -1,6 +1,7 @@
 """Serve the MAXSAVE test wallet on IPv4 loopback."""
 import argparse
 from contextlib import ExitStack
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -97,8 +98,14 @@ class WalletSession:
                 return {"wallet_exists": True, "needs_open": True}
             store = self.store() if self.store_path.is_file() else None
             peer = store.restore_cached() if store else LocalPeer(genesis=self.genesis)
+            receipts = [json.loads(record) for record in store.payment_receipts()] if store else []
+            if receipts:
+                active = peer.active_blocks()
+                receipts = [row for row in receipts if 0 < row["height"] <= len(active)
+                            and active[row["height"] - 1].header.block_id.hex() == row["block"]]
             return {"wallet_exists": True, **_summary(address, peer.tip, store.reward_cutoff() if store else None),
                     "pending_transfer": pending_summary(store) if store else None,
+                    "payment_receipts": receipts,
                     "recent_outputs": recent_wallet_outputs(peer, address)}
 
         if action == "cancel":
@@ -172,28 +179,39 @@ class TransferQueue:
 
     def status(self):
         with self._lock:
-            if self._job is not None:
-                return self._job
+            current = self._job
+        if current is not None and current.get("stage") != "miner":
+            return current
         saved = BlockStore.read_mining_payment(self._session.store_path)
         if saved is not None:
-            return json.loads(saved[1]) if saved[1] is not None else {"state": "queued", "stage": "miner"}
-        return None
+            if saved[1] is None and current is not None:
+                return current
+            recipient, atoms = json.loads(saved[0])[-1][1][0]
+            details = {"recipient": recipient, "atoms": str(atoms), "submitted_at": saved[3]}
+            state = json.loads(saved[1]) if saved[1] is not None else {"state": "queued", "stage": "miner"}
+            return {**details, **state}
+        return current
 
     def submit(self, prepared):
         with self._lock:
             if self._closed.is_set():
                 raise ValueError("Wallet sedang ditutup.")
             if self._job is not None and self._job["state"] == "queued":
-                raise ValueError("Masih ada transfer dalam antrean wallet.")
-            queued = {"state": "queued", "stage": "signing"}
+                saved = BlockStore.read_mining_payment(self._session.store_path)
+                if self._job["stage"] != "miner" or saved is None or saved[1] is None:
+                    raise ValueError("Masih ada transfer dalam antrean wallet.")
+            _, recipient, atoms = prepared
+            details = {"recipient": recipient, "atoms": str(atoms),
+                       "submitted_at": datetime.now(timezone.utc).isoformat()}
+            queued = {**details, "state": "queued", "stage": "signing"}
             self._job = queued
-            self._worker = Thread(target=self._run, args=(list(prepared),), daemon=True)
+            self._worker = Thread(target=self._run, args=(list(prepared), details), daemon=True)
             self._worker.start()
             return queued
 
-    def _run(self, prepared):
+    def _run(self, prepared, details):
         try:
-            result = self._process(prepared)
+            result = self._process(prepared, details)
         except (ValueError, TypeError) as exc:
             result = {"state": "failed", "error": str(exc)}
         except (OSError, sqlite3.Error):
@@ -203,20 +221,21 @@ class TransferQueue:
             result = {"state": "failed",
                       "error": "Proses transfer terhenti. Periksa riwayat sebelum mencoba lagi."}
         with self._lock:
-            self._job = result
+            if self._job["submitted_at"] == details["submitted_at"]:
+                self._job = {**details, **result}
         if result["state"] == "succeeded":
             self._notify()
 
-    def _process(self, prepared):
+    def _process(self, prepared, details):
         wallet, recipient, atoms = prepared
         prepared.clear()
         address = wallet.address
-        store = self._session.store()
+        store = BlockStore(self._session.store_path, genesis=self._session.genesis)
         data = prepare_mining_payment(store.restore_cached(), store, wallet, recipient, atoms)
         del wallet
-        store.queue_mining_payment(data)
+        store.queue_mining_payment(data, details["submitted_at"])
         with self._lock:
-            self._job = {"state": "queued", "stage": "miner"}
+            self._job = {**details, "state": "queued", "stage": "miner"}
         while not self._closed.is_set():
             payment = store.mining_payment()
             if payment is None or payment[0] != data:
@@ -296,8 +315,8 @@ class Handler(BaseHTTPRequestHandler):
         if action not in ("status", "sync", "create", "open", "mine", "send", "send-queue", "send-status", "password", "cancel"):
             self._json(404, {"error": "Operasi tidak dikenal."})
             return
-        job = self.server.transfer_queue.status() if action in ("status", "send-status") else None
         try:
+            job = self.server.transfer_queue.status() if action in ("status", "send-status") else None
             size = int(self.headers.get("Content-Length", "0"))
             if not 1 <= size <= 8192 or self.headers.get_content_type() != "application/json":
                 raise ValueError("Permintaan JSON tidak valid.")
@@ -314,6 +333,12 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 with self.server.session_lock:
                     result = self.server.session.call(action, data)
+            if action == "status":
+                latest_job = self.server.transfer_queue.status()
+                # Pair the reservation with the balance snapshot. A commit after the
+                # read still needs its reservation until the new height is visible.
+                if latest_job and latest_job.get("height", 0) <= result.get("height", 0):
+                    job = latest_job
         except InvalidWalletPassword as exc:
             self._json(400, {"code": "invalid_wallet_password", "error": str(exc)})
         except WalletWriterBusy as exc:
@@ -332,6 +357,11 @@ class Handler(BaseHTTPRequestHandler):
                     result["sync"] = self.server.relay_status
                 if job is not None:
                     result["send_job"] = job
+                    if job.get("stage") == "miner" and job["state"] == "queued" and "address" in result:
+                        raw = int(result["spendable_next_block_atoms"])
+                        reserved = int(job["atoms"])
+                        result["reserved_transfer_atoms"] = str(reserved)
+                        result["available_after_reservation_atoms"] = str(max(0, raw - reserved))
             if self.server.session.receive_only:
                 result["receive_only"] = True
             if self.server.session.network != "local":

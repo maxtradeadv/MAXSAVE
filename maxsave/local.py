@@ -184,14 +184,19 @@ def mine_saved(peer, store, address, *, transfer=None, reward_cutoff=None,
 
     def persist(block):
         settled = None
+        receipt = None
         if mining_payment is not None:
             data, index, final_payment = mining_payment
             outcome = json.dumps({
                 "state": "succeeded", "height": height,
                 "block": block.header.block_id.hex(), "atoms": str(transaction[1][0][1]),
+                "recipient": transaction[1][0][0], "submitted_at": queued[3],
             }) if final_payment else None
+            if outcome is not None:
+                receipt = (block.header.block_id.hex(), outcome)
             settled = (data, index, outcome)
-        store.append(block, pending=pending, reward_cutoff=reward_cutoff, mining_payment=settled)
+        store.append(block, pending=pending, reward_cutoff=reward_cutoff,
+                     mining_payment=settled, receipt=receipt)
 
     block = mine_on_tip(peer, address, tier=tier,
                         transactions=[transaction] if transaction else (), persist=persist,

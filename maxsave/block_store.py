@@ -57,6 +57,16 @@ class BlockStore:
                 )
             """)
 
+            columns = {column[1] for column in connection.execute("PRAGMA table_info(mining_payment)")}
+            if "submitted_at" not in columns:
+                connection.execute("ALTER TABLE mining_payment ADD COLUMN submitted_at TEXT")
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS wallet_payment_receipts (
+                    block_id TEXT PRIMARY KEY,
+                    data TEXT NOT NULL
+                )
+            """)
+
             if row is None:
                 existing = connection.execute("SELECT 1 FROM blocks LIMIT 1").fetchone()
                 if existing and genesis_id != GENESIS.header.block_id:
@@ -81,7 +91,7 @@ class BlockStore:
         if queued_only:
             with closing(sqlite3.connect(self.path)) as connection:
                 return connection.execute(
-                    "SELECT data, outcome, next_index FROM mining_payment WHERE slot = 1 AND outcome IS NULL"
+                    "SELECT data, outcome, next_index, submitted_at FROM mining_payment WHERE slot = 1 AND outcome IS NULL"
                 ).fetchone()
         return self.read_mining_payment(self.path)
 
@@ -90,19 +100,22 @@ class BlockStore:
         if not path.is_file():
             return None
         with closing(sqlite3.connect(path)) as connection:
-            if connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'mining_payment'").fetchone():
+            columns = {column[1] for column in connection.execute("PRAGMA table_info(mining_payment)")}
+            if columns:
+                timestamp = "submitted_at" if "submitted_at" in columns else "NULL"
                 return connection.execute(
-                    "SELECT data, outcome, next_index FROM mining_payment WHERE slot = 1"
+                    f"SELECT data, outcome, next_index, {timestamp} FROM mining_payment WHERE slot = 1"
                 ).fetchone()
         return None
 
-    def queue_mining_payment(self, data):
+    def queue_mining_payment(self, data, submitted_at):
         with closing(sqlite3.connect(self.path)) as connection, connection:
             changed = connection.execute("""
-                INSERT INTO mining_payment(slot, data, outcome) VALUES (1, ?, NULL)
-                ON CONFLICT(slot) DO UPDATE SET data = excluded.data, outcome = NULL, next_index = 0
+                INSERT INTO mining_payment(slot, data, outcome, submitted_at) VALUES (1, ?, NULL, ?)
+                ON CONFLICT(slot) DO UPDATE SET data = excluded.data, outcome = NULL,
+                    next_index = 0, submitted_at = excluded.submitted_at
                 WHERE mining_payment.outcome IS NOT NULL
-            """, (data,))
+            """, (data, submitted_at))
             if changed.rowcount != 1:
                 raise ValueError("Masih ada transfer dalam antrean miner.")
 
@@ -118,6 +131,12 @@ class BlockStore:
         """, (outcome, data, index))
         if changed.rowcount != 1:
             raise ValueError("Antrean miner berubah. Coba lagi.")
+
+    def payment_receipts(self, limit=10):
+        with closing(sqlite3.connect(self.path)) as connection:
+            return [data for data, in connection.execute(
+                "SELECT data FROM wallet_payment_receipts ORDER BY rowid DESC LIMIT ?", (limit,)
+            )]
 
     def _block_rows(self):
         with closing(sqlite3.connect(self.path)) as connection:
@@ -166,11 +185,11 @@ class BlockStore:
                 added += 1
         return peer, added
 
-    def append(self, block, *, pending=None, reward_cutoff=_UNCHANGED, mining_payment=None):
+    def append(self, block, *, pending=None, reward_cutoff=_UNCHANGED, mining_payment=None, receipt=None):
         self.append_batch((block,), pending=pending, reward_cutoff=reward_cutoff,
-                          mining_payment=mining_payment)
+                          mining_payment=mining_payment, receipt=receipt)
 
-    def append_batch(self, blocks, *, pending=None, reward_cutoff=_UNCHANGED, mining_payment=None):
+    def append_batch(self, blocks, *, pending=None, reward_cutoff=_UNCHANGED, mining_payment=None, receipt=None):
         """Commit blocks and wallet bookkeeping together."""
         try:
             with closing(sqlite3.connect(self.path, timeout=5)) as connection, connection:
@@ -183,6 +202,8 @@ class BlockStore:
                         raise ValueError("Antrean transfer berubah. Coba tambang lagi.")
                 if mining_payment is not None:
                     self._finish_payment(connection, *mining_payment)
+                if receipt is not None:
+                    connection.execute("INSERT INTO wallet_payment_receipts VALUES (?, ?)", receipt)
                 if reward_cutoff is None:
                     connection.execute("DELETE FROM wallet_reward_policy WHERE slot = 1")
                 elif reward_cutoff is not _UNCHANGED:

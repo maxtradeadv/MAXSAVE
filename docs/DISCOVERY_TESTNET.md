@@ -79,3 +79,11 @@ testnet database. Existing peer connections relay validated blocks.
 Broadcasting pending transactions to independent miners and handling
 replacement, queue limits and reorg reconciliation are future public
 network work.
+
+After a signed package is saved, the wallet reserves its payment amount
+in the available-balance display. It keeps the on-chain balance separate.
+On failure, the reservation is released. On success, the payment block
+determines the balance and the wallet removes the reservation without
+deducting twice. The submission date, amount, destination and block
+hash are saved in outgoing receipts. The wallet shows receipts for the
+active branch. Older queued transactions may lack a saved date.

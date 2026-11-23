@@ -71,6 +71,7 @@
         <p data-en="Address and balance are public. The password authorizes sending and changing the key encryption.">Alamat dan saldo bersifat publik. Kata sandi diperlukan untuk mengirim atau mengganti enkripsi kunci.</p>
         <dl>
           <div><dt data-en="Available balance">Saldo reward</dt><dd id="spendable">0 MSV</dd></div>
+          <div id="transfer-reserve-row" hidden><dt data-en="Reserved for transfer">Dicadangkan untuk transfer</dt><dd id="transfer-reserve">0 MSV</dd></div>
           <div><dt data-en="Pending mining rewards">Reward mining menunggu konfirmasi</dt><dd id="immature">0 MSV</dd></div>
           <div><dt data-en="Block height">Tinggi blok</dt><dd id="height">0</dd></div>
         </dl>
@@ -96,6 +97,10 @@
         <p data-en="Incoming transfers and change sent to this wallet address.">Transfer masuk dan kembalian ke alamat wallet ini.</p>
         <p id="no-incoming" data-en="No incoming transfers on this chain yet.">Belum ada transfer tercatat di rantai yang ditampilkan.</p>
         <ul id="incoming"></ul>
+        <div id="outgoing" hidden>
+          <h3 data-en="Outgoing transfer receipts">Bukti transfer keluar</h3>
+          <ul id="outgoing-receipts"></ul>
+        </div>
       </section>
       <section>
         <h2 data-en="Change password">Ganti kata sandi</h2>

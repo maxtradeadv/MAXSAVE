@@ -69,8 +69,10 @@ class WalletUiTests(unittest.TestCase):
             fields = {"password": password, "recipient": recipient, "atoms": available}
             with wallet_writer(path, lock_name=MINER_LOCK), wallet_writer(path):
                 try:
-                    self.assertEqual(queue.submit(wallet.prepare_send(fields)),
-                                     {"state": "queued", "stage": "signing"})
+                    accepted = queue.submit(wallet.prepare_send(fields))
+                    self.assertEqual((accepted["state"], accepted["stage"]), ("queued", "signing"))
+                    self.assertEqual(accepted["recipient"], recipient)
+                    self.assertEqual(accepted["atoms"], available)
                     deadline = monotonic() + 5
                     while store.mining_payment() is None and monotonic() < deadline:
                         sleep(0.02)
@@ -84,13 +86,17 @@ class WalletUiTests(unittest.TestCase):
                     queue.close()
 
                 restarted = TransferQueue(wallet, lambda: None)
-                self.assertEqual(restarted.status(), {"state": "queued", "stage": "miner"})
+                pending = restarted.status()
+                self.assertEqual((pending["state"], pending["stage"]), ("queued", "miner"))
+                self.assertEqual(pending["submitted_at"], accepted["submitted_at"])
                 while store.mining_payment(queued_only=True) is not None:
                     mine_saved(peer, store, address)
                 outcome = restarted.status()
 
             self.assertEqual(outcome["state"], "succeeded")
             self.assertEqual(outcome["atoms"], available)
+            self.assertEqual(outcome["submitted_at"], accepted["submitted_at"])
+            self.assertEqual(wallet.call("status", {})["payment_receipts"], [outcome])
             receipt = inspect_block(store.restore(), outcome["block"])
             self.assertEqual([(row["recipient"], row["atoms"]) for row in receipt["outputs"]],
                              [(recipient, int(available))])
@@ -185,11 +191,12 @@ class WalletUiTests(unittest.TestCase):
                 self.assertEqual(int(confirmed["spendable_next_block_atoms"]),
                                  int(sent["spendable_next_block_atoms"]) + int(sent["immature_atoms"]))
 
-                def wait_for_job(state):
+                def wait_for_job(state, stage=None):
                     deadline = monotonic() + 5
                     while monotonic() < deadline:
                         _, snapshot = request("status", {})
-                        if snapshot.get("send_job", {}).get("state") == state:
+                        job = snapshot.get("send_job", {})
+                        if job.get("state") == state and (stage is None or job.get("stage") == stage):
                             return snapshot
                         sleep(0.02)
                     self.fail(f"transfer job did not reach {state}")
@@ -197,22 +204,29 @@ class WalletUiTests(unittest.TestCase):
                 before_queue = request("status", {})[1]
                 with wallet_writer(Path(directory)):
                     with server.session_lock:
-                        self.assertEqual(request("send-queue", spend),
-                                         (202, {"send_job": {"state": "queued", "stage": "signing"}}))
+                        accepted, envelope = request("send-queue", spend)
+                        self.assertEqual(accepted, 202)
+                        self.assertEqual(envelope["send_job"]["stage"], "signing")
+                        self.assertEqual(envelope["send_job"]["recipient"], recipient)
                         status, job_status = request("send-status", {})
                         self.assertEqual((status, job_status["send_job"]["state"]), (200, "queued"))
                         self.assertIn(job_status["send_job"]["stage"], ("signing", "miner"))
                     self.assertEqual(request("send-queue", spend)[0], 400)
-                    queued = wait_for_job("queued")
+                    queued = wait_for_job("queued", stage="miner")
                     self.assertEqual(queued["height"], before_queue["height"])
                     self.assertEqual(queued["spendable_next_block_atoms"],
                                      before_queue["spendable_next_block_atoms"])
                     self.assertNotIn("password", queued["send_job"])
+                    self.assertEqual(queued["reserved_transfer_atoms"], "1")
+                    self.assertEqual(int(queued["available_after_reservation_atoms"]),
+                                     int(before_queue["spendable_next_block_atoms"]) - 1)
                 saved = wait_for_job("succeeded")
                 self.assertEqual(request("send-status", {})[1]["send_job"], saved["send_job"])
                 self.assertEqual(saved["height"], before_queue["height"] + 1)
                 self.assertEqual(saved["send_job"]["height"], saved["height"])
                 self.assertEqual(saved["send_job"]["atoms"], "1")
+                self.assertNotIn("reserved_transfer_atoms", saved)
+                self.assertEqual(saved["payment_receipts"], [saved["send_job"]])
 
                 excess = str(int(saved["spendable_next_block_atoms"]) + 1)
                 self.assertEqual(request("send-queue", {**spend, "atoms": excess})[0], 202)
@@ -220,6 +234,21 @@ class WalletUiTests(unittest.TestCase):
                 self.assertIn("tidak cukup", failed["send_job"]["error"])
                 self.assertEqual(failed["height"], saved["height"])
                 self.assertEqual(failed["spendable_next_block_atoms"], saved["spendable_next_block_atoms"])
+
+                with wallet_writer(Path(directory)):
+                    self.assertEqual(request("send-queue", spend)[0], 202)
+                    reserved = wait_for_job("queued", stage="miner")
+                    self.assertEqual(reserved["reserved_transfer_atoms"], "1")
+                    store = server.session.store()
+                    payment = store.mining_payment(queued_only=True)
+                    store.reject_mining_payment(payment[0], payment[2], json.dumps({
+                        "state": "failed", "error": "Input sudah berubah.",
+                    }))
+                    released = wait_for_job("failed")
+                    self.assertNotIn("reserved_transfer_atoms", released)
+                    self.assertEqual(released["spendable_next_block_atoms"],
+                                     reserved["spendable_next_block_atoms"])
+                    self.assertEqual(released["payment_receipts"], saved["payment_receipts"])
             finally:
                 connection.close()
                 server.shutdown()
