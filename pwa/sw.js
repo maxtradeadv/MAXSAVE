@@ -3,6 +3,7 @@
 const scope = self.registration.scope;
 const prefix = "maxsave-guide:" + scope + ":";
 const cacheName = prefix + "v29";
+const navigationTimeout = 2500;
 const files = ["./", "./index.html", "./styles.css", "./guide-v29.js", "./languages-v29.js", "./manifest.webmanifest",
   "./icon-192.png", "./icon-512.png", "./coin.png"];
 
@@ -17,12 +18,26 @@ self.addEventListener("activate", (event) => {
       .map((key) => caches.delete(key)))
   ).then(() => self.clients.claim()));
 });
+async function loadPage(request) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), navigationTimeout);
+  try {
+    const response = await fetch(request, {signal: controller.signal});
+    // Keep the deadline active if the server sends headers but stalls the HTML.
+    await response.clone().arrayBuffer();
+    return response;
+  } catch {
+    return (await caches.match("./index.html", {cacheName})) || Response.error();
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET" || !event.request.url.startsWith(scope)) return;
   const url = new URL(event.request.url);
   if (event.request.mode === "navigate") {
-    event.respondWith(fetch(event.request).catch(() =>
-      caches.open(cacheName).then((cache) => cache.match("./index.html"))));
+    event.respondWith(loadPage(event.request));
   } else if (files.some((file) => new URL(file, scope).href === url.href)) {
     event.respondWith(caches.open(cacheName).then(async (cache) =>
       (await cache.match(event.request)) || fetch(event.request)));
