@@ -2,8 +2,8 @@
 
 const scope = self.registration.scope;
 const prefix = "maxsave-guide:" + scope + ":";
-const cacheName = prefix + "v28";
-const files = ["./", "./index.html", "./styles.css", "./guide-v28.js", "./languages-v28.js", "./manifest.webmanifest",
+const cacheName = prefix + "v29";
+const files = ["./", "./index.html", "./styles.css", "./guide-v29.js", "./languages-v29.js", "./manifest.webmanifest",
   "./icon-192.png", "./icon-512.png", "./coin.png"];
 
 self.addEventListener("install", (event) => {

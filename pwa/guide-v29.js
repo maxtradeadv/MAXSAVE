@@ -47,13 +47,22 @@ function render() {
   const python = platform === "windows" ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
   const create = platform === "windows" ? "py -3" : "python3";
   document.querySelector("#install-command").textContent = [
-    "git clone --branch feat/wallet-launch-and-creator https://github.com/maxtradeadv/MAXSAVE.git",
+    "git clone --branch fix/online-readiness https://github.com/maxtradeadv/MAXSAVE.git",
     "cd MAXSAVE",
     create + " -m venv .venv",
     python + " -m pip install --upgrade pip",
     python + " -m pip install --only-binary=:all: -r requirements-local.txt"
   ].join("\n");
+  document.querySelector("#update-command").textContent = [
+    "git fetch origin",
+    "git switch fix/online-readiness",
+    "git merge --ff-only origin/fix/online-readiness",
+    python + " -m pip install --upgrade pip",
+    python + " -m pip install --only-binary=:all: -r requirements-local.txt"
+  ].join("\n");
   document.querySelector("#wallet-app-command").textContent = python + " -m maxsave.wallet_ui --open-browser";
+  document.querySelector("#discovery-command").textContent =
+    python + ' -m maxsave.wallet_ui --network discovery --data-dir "FOLDER_DATA_DISCOVERY" --port 8767 --open-browser';
   document.querySelector("#wallet-command").textContent = python + " -m maxsave.local wallet-create";
   document.querySelector("#mine-command").textContent = python + " -m maxsave.local mine-cpu ALAMAT_WALLET";
   document.querySelector("#send-command").textContent = [

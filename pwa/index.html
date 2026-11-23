@@ -6,12 +6,13 @@
   <meta name="theme-color" content="#101916">
   <meta name="description" content="Filosofi MAXSAVE, ikrar berbagi 2,5%, dan panduan mencoba mining serta wallet dengan MSV uji.">
   <title>MAXSAVE (MSV) — Koin untuk semua</title>
+  <link rel="canonical" href="https://maxsave.maxsave-shop.workers.dev/">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="stylesheet" href="./styles.css">
-  <script src="./languages-v28.js" defer></script>
-  <script src="./guide-v28.js" defer></script>
+  <script src="./languages-v29.js" defer></script>
+  <script src="./guide-v29.js" defer></script>
 </head>
 <body>
   <header>
@@ -71,18 +72,26 @@
     <section id="install">
       <h2 data-message="install">1. Instal miner dan wallet</h2>
       <p data-message="testOnly">Panduan ini memakai prototipe lokal. Reward dan transfer hanya menggunakan MSV uji.</p>
-      <p data-message="requirements">Siapkan Git dan Python 3.8 atau lebih baru. Gunakan Terminal di macOS/Linux atau PowerShell di Windows. Jalankan perintah berurutan. Jika clone dan pembuatan .venv sudah berhasil, lanjutkan dari pembaruan pip.</p>
+      <p data-message="requirements">Siapkan Git dan Python 3.8 atau lebih baru. Gunakan Terminal di macOS/Linux atau PowerShell di Windows. Untuk instalasi baru, jalankan perintah berikut satu per satu.</p>
       <div class="switch" role="group" aria-label="Sistem operasi"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div>
-      <div class="code"><pre dir="ltr" translate="no"><code id="install-command">git clone --branch feat/wallet-launch-and-creator https://github.com/maxtradeadv/MAXSAVE.git
+      <div class="code"><pre dir="ltr" translate="no"><code id="install-command">git clone --branch fix/online-readiness https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
 .venv/bin/python -m pip install --only-binary=:all: -r requirements-local.txt</code></pre><button type="button" data-copy="install-command" data-message="copy">Salin</button></div>
+      <p data-message="updateSteps">Sudah punya checkout MAXSAVE? Jalankan perintah pembaruan satu per satu dari folder MAXSAVE. Jika belum ada <code>.venv</code>, buat dengan perintah instalasi di atas. Berhenti jika salah satu perintah gagal.</p>
+      <div class="code"><pre dir="ltr" translate="no"><code id="update-command">git fetch origin
+git switch fix/online-readiness
+git merge --ff-only origin/fix/online-readiness
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/python -m pip install --only-binary=:all: -r requirements-local.txt</code></pre><button type="button" data-copy="update-command" data-message="copy">Salin</button></div>
     </section>
     <section id="wallet-app">
       <h2 data-message="open">2. Buka wallet dan salin alamat</h2>
       <p data-message="openSteps">Di folder MAXSAVE, klik dua kali <code>open-wallet.command</code> di macOS atau <code>open-wallet.cmd</code> di Windows. Anda juga bisa menjalankan perintah berikut dari terminal. Biarkan jendela terminal tetap terbuka.</p>
       <div class="code"><pre dir="ltr" translate="no"><code id="wallet-app-command">.venv/bin/python -m maxsave.wallet_ui --open-browser</code></pre></div>
+      <p data-message="discoverySteps">Untuk membuka wallet Discovery yang sudah ada, ganti <code>FOLDER_DATA_DISCOVERY</code> dengan folder wallet tersebut. Contoh ini memakai port <code>8767</code>. Pilih port lain jika sudah digunakan.</p>
+      <div class="code"><pre dir="ltr" translate="no"><code id="discovery-command">.venv/bin/python -m maxsave.wallet_ui --network discovery --data-dir "FOLDER_DATA_DISCOVERY" --port 8767 --open-browser</code></pre></div>
       <p data-message="openRunningWallet">Tombol di bawah membuka wallet yang sudah berjalan di komputer ini. Jika wallet memakai port lain, masukkan port yang dicetak oleh terminal. Di halaman wallet, buat wallet jika diminta, lalu salin alamat atau perintah miner.</p>
       <div class="wallet-link">
         <a class="jump" id="open-wallet" href="http://127.0.0.1:8765/" target="_blank" rel="noopener" data-message="openWallet">Buka Wallet</a>
@@ -95,7 +104,7 @@ python3 -m venv .venv
       <h2 data-message="mine">3. Tambang ke alamat wallet</h2>
       <p data-message="mineSteps">Buka aplikasi wallet lokal dan lihat <strong>Saldo uji → Alamat wallet</strong>. Klik <strong>Salin perintah miner</strong> agar alamat dan profil jaringan terisi otomatis. Untuk mengisinya sendiri, klik <strong>Salin alamat</strong> dan ganti <code>ALAMAT_WALLET</code> pada perintah ini. Jalankan di tab Terminal baru dari folder MAXSAVE.</p>
       <div class="code"><pre dir="ltr" translate="no"><code id="mine-command">.venv/bin/python -m maxsave.local mine-cpu ALAMAT_WALLET</code></pre><button type="button" data-copy="mine-command" data-message="copy">Salin</button></div>
-      <p data-message="mineResult">Miner mencetak blok yang tersimpan. Saldo wallet diperbarui otomatis dan reward bisa dikirim setelah matang. Jika wallet dibuka dengan <code>--network testnet</code>, gunakan opsi yang sama sebelum <code>mine-cpu</code>. Tekan Ctrl+C untuk berhenti atau sebelum mengirim dari wallet yang sama. Reward berupa MSV uji.</p>
+      <p data-message="mineResult">Miner mencetak blok yang tersimpan. Saldo wallet diperbarui otomatis dan reward bisa dikirim setelah matang. Gunakan profil jaringan yang sama dengan wallet. Jika wallet memakai folder data khusus, tambahkan <code>--data-dir</code> dengan folder yang sama sebelum <code>mine-cpu</code>, termasuk saat memakai perintah yang disalin dari wallet. Tekan Ctrl+C untuk berhenti atau sebelum mengirim dari wallet yang sama. Reward berupa MSV uji.</p>
     </section>
     <section id="wallet">
       <h2 data-message="terminalWallet">Alternatif buat wallet lewat Terminal</h2>
@@ -117,7 +126,7 @@ python3 -m venv .venv
     <section id="network">
       <h2 data-message="sync">Status sinkronisasi</h2>
       <p data-message="syncDetail">Sinkronisasi otomatis lewat internet umum masih dalam pengembangan. Tujuannya agar wallet menemukan node, mengejar blok yang tertinggal, dan memperbarui saldo ketika koneksi kembali. Panduan ini bisa dipakai untuk mencoba mining dan transfer pada rantai uji lokal.</p>
-      <p><a href="https://github.com/maxtradeadv/MAXSAVE/blob/feat/wallet-global-languages/docs/FIRST_MINING.md#trial-transfer-otomatis-lewat-wi-fi-privat" data-message="technical">Dokumentasi teknis uji antarperangkat</a></p>
+      <p><a href="https://github.com/maxtradeadv/MAXSAVE/blob/fix/online-readiness/docs/FIRST_MINING.md#trial-transfer-otomatis-lewat-wi-fi-privat" data-message="technical">Dokumentasi teknis uji antarperangkat</a></p>
     </section>
     <p id="status" class="status" role="status"></p>
   </main>
