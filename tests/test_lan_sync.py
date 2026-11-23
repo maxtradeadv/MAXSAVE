@@ -50,7 +50,8 @@ class LanSyncTests(unittest.TestCase):
                         interval=0.02, report=report, vpn=True, update=update,
                     ))
                     self.assertTrue(delivered.wait(5))
-                    self.assertEqual(sync_status, {"state": "delivered", "height": 3})
+                    self.assertEqual(sync_status, {"state": "delivered", "height": 3,
+                                                   "confirmation": "active"})
                     delivered.clear()
                     self.assertEqual(receiver.tip, sender.tip)
 
@@ -68,10 +69,11 @@ class LanSyncTests(unittest.TestCase):
                 with stale.listen(port, host=HOST, vpn=True, allowed_source=HOST,
                                   persist=receiver_store.append):
                     self.assertTrue(delivered.wait(5))
+                    self.assertEqual(sync_status, {"state": "delivered", "height": 4,
+                                                   "confirmation": "active"})
 
             restored = receiver_store.restore()
             self.assertEqual(batches, [3, 1])
-            self.assertEqual(sync_status, {"state": "delivered", "height": 4})
             self.assertEqual(restored.tip, sender.tip)
             self.assertEqual(inspect_block(restored, block_hex), inspect_block(sender, block_hex))
             self.assertEqual(payee.balance(restored.tip).spendable_next_block, 1)
@@ -95,6 +97,37 @@ class LanSyncTests(unittest.TestCase):
                     wake()
                     self.assertTrue(delivered.wait(5))
                     self.assertEqual(recipient.tip, sender.tip)
+
+    def test_relay_reports_known_sender_tip_on_inactive_branch(self):
+        with TemporaryDirectory() as directory:
+            store = BlockStore(Path(directory) / "sender.sqlite3", genesis=TESTNET_GENESIS)
+            sender = store.restore()
+            receiver = LocalPeer(genesis=TESTNET_GENESIS)
+            first = mine_on_tip(sender, Wallet.generate().address, persist=store.append)
+            other = mine_on_tip(receiver, Wallet.generate().address)
+            delivered = Event()
+            statuses = []
+
+            def update(**status):
+                statuses.append(status)
+                delivered.set()
+
+            with receiver.listen() as port:
+                with relay_lan(store.path, HOST, port, genesis=TESTNET_GENESIS, interval=60,
+                               update=update, report=lambda _: None) as wake:
+                    self.assertTrue(delivered.wait(5))
+                    self.assertEqual(statuses[-1], {"state": "delivered", "height": 1,
+                                                    "confirmation": "inactive"})
+                    self.assertTrue(receiver.knows(first.header.block_id))
+                    self.assertEqual(receiver.tip.block, other)
+
+                    delivered.clear()
+                    mine_on_tip(sender, Wallet.generate().address, persist=store.append)
+                    wake()
+                    self.assertTrue(delivered.wait(5))
+                    self.assertEqual(statuses[-1], {"state": "delivered", "height": 2,
+                                                    "confirmation": "active"})
+                    self.assertEqual(receiver.tip, sender.tip)
 
     def test_receive_only_wallet_rejects_chain_writes(self):
         with TemporaryDirectory() as directory:

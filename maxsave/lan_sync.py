@@ -27,7 +27,14 @@ def relay_lan(store_path, host, port, *, genesis=GENESIS, interval=3, report=pri
                     if stopped.is_set():
                         return
                     if peer.tip.height:
-                        update(state="delivered", height=peer.tip.height)
+                        try:
+                            confirmation = peer.confirm_active_tip(port, host=host, vpn=vpn)
+                        except (OSError, ValueError):
+                            # The block relay was acknowledged before this optional check failed.
+                            confirmation = "unknown"
+                        if stopped.is_set():
+                            return
+                        update(state="delivered", height=peer.tip.height, confirmation=confirmation)
                     if sent:
                         report(f"LAN: {sent} blok diterima peer.")
                     if last_error:

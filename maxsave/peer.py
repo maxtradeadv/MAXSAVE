@@ -19,11 +19,14 @@ TIMEOUT = 2
 FRAME_TIMEOUT = 2
 BLOCK_MARKER = b"MSVBLOCK\x01"
 QUERY_MARKER = b"MSVKNOWN\x01"
+ACTIVE_MARKER = b"MSVACTIV\x01"
 MAGIC = BLOCK_MARKER + GENESIS.header.block_id
 QUERY = QUERY_MARKER + GENESIS.header.block_id
 LENGTH = struct.Struct(">I")
 ACCEPTED = b"\x01"
 REJECTED = b"\x00"
+ACTIVE = b"\x02"
+INACTIVE = b"\x03"
 
 
 VPN_RANGE = IPv4Network("100.64.0.0/10")
@@ -74,6 +77,10 @@ class _BlockRequest(BaseRequestHandler):
             if marker == QUERY_MARKER + self.server.peer.genesis_id:
                 if self.server.peer.knows(read(32)):
                     result = ACCEPTED
+            elif marker == ACTIVE_MARKER + self.server.peer.genesis_id:
+                # Old listeners reject the marker before the client sends the block ID.
+                self.request.sendall(ACCEPTED)
+                result = ACTIVE if self.server.peer.is_active(read(32)) else INACTIVE
             elif marker == BLOCK_MARKER + self.server.peer.genesis_id:
                 size, = LENGTH.unpack(read(LENGTH.size))
                 if not FORMAT.size <= size <= FORMAT.size + MAX_PAYLOAD:
@@ -99,7 +106,11 @@ def send_block(port, block, *, host=HOST, genesis_id=GENESIS.header.block_id, vp
 def _request(port, message, host, vpn):
     with socket.create_connection((local_host(host, vpn=vpn), port), timeout=TIMEOUT) as sock:
         sock.sendall(message)
-        response = _receive(sock, 1)
+        return _read_response(sock)
+
+
+def _read_response(sock):
+    response = _receive(sock, 1)
     if response == ACCEPTED:
         return True
     if response == REJECTED:
@@ -139,6 +150,15 @@ class LocalPeer:
         with self._lock:
             return self._ledger.knows(block_id)
 
+    def is_active(self, block_id):
+        with self._lock:
+            if self._ledger.tip_id == block_id:
+                return True
+            if not self._ledger.knows(block_id):
+                return False
+            return any(entry.block.header.block_id == block_id
+                       for entry in self._ledger.active_entries())
+
     def accepted_blocks(self):
         with self._lock:
             return self._ledger.accepted_blocks()
@@ -170,6 +190,16 @@ class LocalPeer:
             if not send_block(port, block, host=host, genesis_id=self.genesis_id, vpn=vpn):
                 raise ValueError("peer rejected active branch block")
         return len(blocks) - low
+
+    def confirm_active_tip(self, port, *, host=HOST, vpn=False):
+        """Check whether the recipient has this peer's tip on its active branch."""
+        block_id = self.tip.block.header.block_id
+        with socket.create_connection((local_host(host, vpn=vpn), port), timeout=TIMEOUT) as sock:
+            sock.sendall(ACTIVE_MARKER + self.genesis_id)
+            if not _read_response(sock):
+                return "unknown"
+            sock.sendall(block_id)
+            return {ACTIVE: "active", INACTIVE: "inactive"}.get(_receive(sock, 1), "unknown")
 
     @contextmanager
     def listen(self, port=0, *, persist=None, host=HOST, vpn=False, allowed_source=None):
