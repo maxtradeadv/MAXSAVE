@@ -111,15 +111,19 @@ def _default_address(wallet_path):
     raise ValueError("jalankan wallet-open sekali untuk memperbarui alamat otomatis")
 
 
+class WalletWriterBusy(ValueError):
+    pass
+
+
 @contextmanager
-def wallet_writer(directory):
+def wallet_writer(directory, *, timeout=0):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with closing(sqlite3.connect(directory / "wallet-writer.sqlite3", timeout=0)) as lock:
+    with closing(sqlite3.connect(directory / "wallet-writer.sqlite3", timeout=timeout)) as lock:
         try:
             lock.execute("BEGIN IMMEDIATE")
         except sqlite3.OperationalError as exc:
             if "locked" in str(exc).lower():
-                raise ValueError("Direktori wallet sedang dipakai. Hentikan miner dengan Ctrl+C sebelum menulis.") from exc
+                raise WalletWriterBusy("Direktori wallet sedang menyimpan blok atau transfer. Coba lagi sebentar.") from exc
             raise
         yield
 
@@ -253,7 +257,7 @@ def _mining_line(result, balance, *, color=False):
             f"{tier_label} {amount:>10} | {_format_msv(balance['spendable_next_block_atoms'])} MSV")
 
 
-def _mine_continuously(peer, store, address, network, output_format):
+def _mine_continuously(store, address, network, output_format):
     terminal = sys.stdout.isatty()
     table = output_format == "table" or (output_format == "auto" and terminal)
     color = (terminal and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
@@ -268,8 +272,14 @@ def _mine_continuously(peer, store, address, network, output_format):
         print("Tanggal dan jam     | Status    |   Tinggi | Hash blok    | "
               "Hash gagal | Tier          Reward (MSV) | Saldo tersedia", flush=True)
     while True:
-        result = mine_saved(peer, store, address, attempts=NONCE_SPACE)
-        balance = account_summary(address, peer.tip, network=network)
+        try:
+            with wallet_writer(store.path.parent):
+                peer = store.restore_cached(for_write=True)
+                result = mine_saved(peer, store, address, attempts=NONCE_SPACE)
+                balance = account_summary(address, peer.tip, network=network)
+        except WalletWriterBusy:
+            sleep(1)
+            continue
         # Current continuous searches start at zero and stop at the first valid nonce.
         line = _mining_line(result, balance, color=color) if table else json.dumps(
             {**result, "network": network, "balance": balance,
@@ -398,11 +408,15 @@ def main(argv=None):
                                              network=network)))
             return
 
-        with wallet_writer(args.data_dir):
+        if args.command == "mine-cpu":
+            args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            store = BlockStore(store_path, genesis=genesis)
+            _mine_continuously(store, address, network, args.format)
+            return
+
+        with wallet_writer(args.data_dir, timeout=5):
             store = BlockStore(store_path, genesis=genesis)
             peer = store.restore()
-            if args.command == "mine-cpu":
-                _mine_continuously(peer, store, address, network, args.format)
             if args.command == "send":
                 print(json.dumps({**send_saved(peer, store, wallet, args.recipient, args.atoms),
                                   "network": network}))

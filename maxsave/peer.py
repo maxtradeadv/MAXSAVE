@@ -1,5 +1,6 @@
 """Local TCP block exchange for the signed local ledger."""
 from contextlib import contextmanager
+from copy import copy
 from functools import partial
 from ipaddress import IPv4Address, IPv4Network
 import os
@@ -111,6 +112,13 @@ class LocalPeer:
         self._ledger = LedgerChain(genesis=genesis)
         self.genesis_id = self._ledger.genesis_id
         self._lock = Lock()
+
+    def copy(self):
+        with self._lock:
+            peer = copy(self)
+            peer._ledger = self._ledger.copy()
+            peer._lock = Lock()
+            return peer
 
     @property
     def tip(self):

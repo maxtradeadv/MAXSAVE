@@ -49,7 +49,7 @@ class WalletSession:
 
     def call(self, action, data):
         if action in ("mine", "send", "cancel") and not self.receive_only:
-            with wallet_writer(self.directory):
+            with wallet_writer(self.directory, timeout=5):
                 return self._call(action, data)
         return self._call(action, data)
 

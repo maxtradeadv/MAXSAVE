@@ -1,4 +1,5 @@
 """In-memory block validation for the MAXSAVE local prototype."""
+from copy import copy
 from dataclasses import dataclass
 import hashlib
 import struct
@@ -91,6 +92,12 @@ class Chain:
         self._entries = {genesis_id: Entry(genesis, 0, 0)}
         self._tip_id = genesis_id
         self._target_for_parent = target_for_parent
+
+    def copy(self):
+        # Entries and ledger states are immutable after validation.
+        branch = copy(self)
+        branch._entries = self._entries.copy()
+        return branch
 
     @property
     def tip_id(self):

@@ -11,6 +11,7 @@ from maxsave.block_store import BlockStore
 from maxsave.core import sha256d
 from maxsave.local import _mining_line, change_wallet_password, create_wallet, main, open_wallet, wallet_writer
 from maxsave.wallet import Wallet
+from maxsave.wallet_ui import WalletSession
 
 
 def run(data_dir, *args):
@@ -28,7 +29,7 @@ class LocalCommandsTests(unittest.TestCase):
                 address, = run(path, "wallet-create")
 
             def check_writer_blocked():
-                with self.assertRaisesRegex(ValueError, "Hentikan miner"):
+                with self.assertRaisesRegex(ValueError, "sedang menyimpan"):
                     with wallet_writer(path):
                         self.fail("a second writer acquired the directory")
 
@@ -45,6 +46,35 @@ class LocalCommandsTests(unittest.TestCase):
             self.assertEqual(BlockStore(path / "blocks.sqlite3").restore().tip.height, 4)
             with wallet_writer(path):
                 check_writer_blocked()
+
+    def test_wallet_can_send_between_blocks_without_stopping_continuous_miner(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory)
+            wallet = WalletSession(path, network="testnet")
+            password = Wallet.generate().address
+            wallet.call("create", {"password": password, "confirmation": password})
+            for _ in range(2):
+                wallet.call("mine", {"blocks": 10})
+            recipient = Wallet.generate().address
+            results = []
+
+            def between_blocks(_):
+                if results:
+                    raise KeyboardInterrupt
+                results.append(wallet.call("send", {"password": password,
+                                                     "recipient": recipient, "atoms": "1"}))
+
+            with patch("maxsave.local.sleep", side_effect=between_blocks):
+                lines = run(path, "--network", "testnet", "mine-cpu", "--format", "json")
+            mined = [json.loads(line) for line in lines if line.startswith("{")]
+            self.assertEqual([block["height"] for block in mined], [21, 23])
+            self.assertEqual(results[0]["height"], 22)
+            self.assertEqual(results[0]["recipient_balance"]["spendable_next_block_atoms"], "1")
+
+            store = BlockStore(wallet.store_path, genesis=wallet.genesis)
+            tip = store.restore().tip
+            self.assertEqual(tip.block.header.parent.hex(), results[0]["last_block"])
+            self.assertEqual(tip.block.header.block_id.hex(), mined[-1]["block"])
 
     def test_continuous_miner_pays_explicit_address(self):
         recipient = Wallet.generate().address

@@ -53,3 +53,9 @@ maturity rules. Use `mine-cpu --format json` to see the full hash and
 `settled_reward` in atoms. Redirected output keeps the legacy format.
 Press Ctrl+C to stop. To view the original trial in parallel, use
 `--network testnet --port 8766` in another terminal.
+
+The interactive wallet can send from the same directory while the CPU
+miner is running. Both processes take turns writing to SQLite. After a
+transfer commits, the miner reads the new tip before starting its next
+block. Update and restart both processes together when upgrading from a
+miner version that held the write lock for its whole lifetime.

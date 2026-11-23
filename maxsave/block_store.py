@@ -89,9 +89,8 @@ class BlockStore:
             self._replay(rows[len(previous):], peer)
         else:
             peer = self._replay(rows)
-        if not for_write:
-            self._snapshot = (rows, peer)
-        return peer
+        self._snapshot = (rows, peer)
+        return peer.copy() if for_write else peer
 
     def _replay(self, rows, peer=None):
         if peer is None:

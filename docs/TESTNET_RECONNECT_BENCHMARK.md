@@ -86,8 +86,8 @@ Wallet and relay readers compare the saved block rows with their previously
 validated snapshot. An unchanged prefix is retained and new rows are
 validated after SQLite closes its read transaction. The first load still
 validates the complete history, and a changed or shortened prefix starts
-a fresh replay. A writable wallet operation takes the snapshot out of
-the cache before making changes, so aborted writes cannot pollute reads.
+a fresh replay. A writable wallet operation uses a separate copy of the validated
+snapshot, so aborted writes cannot pollute reads.
 
 In one Linux cloud run with 1,900 test reward blocks, full replay took
 a median of 0.112 s and a warm unchanged snapshot returned in 0.001 s

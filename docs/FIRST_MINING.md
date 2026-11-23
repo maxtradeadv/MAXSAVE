@@ -33,7 +33,8 @@ wallet lewat Terminal adalah `maxsave.local wallet-create`.
 Miner mencari blok terus menerus dan menampilkan hash, tinggi, dan saldo
 sesudah setiap blok disimpan. Tekan Ctrl+C untuk berhenti. Wallet yang
 terbuka pada profil dan direktori yang sama menampilkan perubahan saldo
-secara otomatis. Hentikan miner sebelum mengirim dari wallet tersebut.
+secara otomatis. Saat wallet mengirim, miner memberi giliran tulis dan
+melanjutkan dari blok terbaru sesudah transfer tersimpan.
 Untuk profil terpisah, tempatkan `--network testnet` sebelum `mine-cpu`.
 Miner memakai SHA-256d dan tier Dust sebagai fixture testnet lokal.
 Semua reward hanya untuk pengujian.
