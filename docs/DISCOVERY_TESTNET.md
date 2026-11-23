@@ -54,26 +54,28 @@ maturity rules. Use `mine-cpu --format json` to see the full hash and
 Press Ctrl+C to stop. To view the original trial in parallel, use
 `--network testnet --port 8766` in another terminal.
 
-The interactive wallet can send from the same directory while the CPU
-miner is running. Both processes take turns writing to SQLite. After a
-transfer commits, the miner reads the new tip before starting its next
-block. Update and restart both processes together when upgrading from a
-miner version that held the write lock for its whole lifetime.
+## Signed transfer queue
 
-The browser queues one authorized transfer in the running wallet server.
-It displays the queued status immediately and updates it with the saved
-block or a failure reason. The worker waits up to 60 seconds for the
-writer and checks the latest spendable balance before signing. The
-unlocked key stays only in process memory while the request waits and
-the password is neither queued nor written to disk. Reloading the page
-keeps the status available while the server stays running. Restarting
-the server clears its in-memory queue. Check the chain if the server
-stops unexpectedly during a transfer.
+The wallet checks the available balance on a validated snapshot and
+signs the payment. If needed, it first signs self-consolidations to fit
+the existing input limit. It stores only the signed transactions in a
+SQLite queue, without taking the miner's directory writer lock. A
+continuous miner takes the next queued transaction when building a
+block. The block and queue progress commit together. The wallet shows
+success only after the final payment block commits. Earlier blocks in a
+large payment may consolidate funds back to the sender. If inputs are
+no longer valid when the miner checks them, the wallet reports a failure.
 
-Queue acceptance and result checks are independent of the wallet's
-balance and history reads. The browser checks the queued job every
-400 milliseconds and displays its result beside the send form. On a
-Linux Chromium test with an intentionally blocked status read, the
-queued notice appeared after 78 ms and the success notice appeared
-700 ms after the SQLite writer lock was released. Those values measure
-one local rehearsal.
+There is one queued payment package per data directory. Once signed and
+saved, it survives restarting the browser, wallet, or miner. The
+password is never stored in the queue. If no continuous miner is running,
+the open wallet can mine queued transactions using the existing local
+test mode. After a wallet restart, an already signed package is visible
+and can be processed by starting `mine-cpu`. Restart both apps when
+upgrading from a miner that held the directory lock for its lifetime.
+
+This is a local signed queue shared by the wallet and miner on the same
+testnet database. Existing peer connections relay validated blocks.
+Broadcasting pending transactions to independent miners and handling
+replacement, queue limits and reorg reconciliation are future public
+network work.

@@ -1,6 +1,7 @@
 """MAXSAVE local mining and encrypted test wallet commands."""
 import argparse
 from contextlib import closing, contextmanager
+from dataclasses import replace
 from datetime import datetime
 from getpass import getpass
 from hashlib import sha256
@@ -17,7 +18,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from .block_store import BlockStore
 from .checkpoint import load_checkpoint, save_checkpoint
-from .ledger import TARGET_BLOCKS, discovery_tier
+from .ledger import TARGET_BLOCKS, _apply_transaction, discovery_tier
 from .miner import DEFAULT_ATTEMPTS, NONCE_SPACE, mine_on_tip
 from .network import DISCOVERY_GENESIS_ID, NETWORKS, NETWORK_LABELS, default_data_dir
 from .peer import local_host
@@ -116,9 +117,9 @@ class WalletWriterBusy(ValueError):
 
 
 @contextmanager
-def wallet_writer(directory, *, timeout=0):
+def wallet_writer(directory, *, timeout=0, lock_name="wallet-writer.sqlite3"):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with closing(sqlite3.connect(directory / "wallet-writer.sqlite3", timeout=timeout)) as lock:
+    with closing(sqlite3.connect(directory / lock_name, timeout=timeout)) as lock:
         try:
             lock.execute("BEGIN IMMEDIATE")
         except sqlite3.OperationalError as exc:
@@ -128,16 +129,71 @@ def wallet_writer(directory, *, timeout=0):
         yield
 
 
-def mine_saved(peer, store, address, *, transfer=None, reward_cutoff=None, attempts=DEFAULT_ATTEMPTS):
+MINER_LOCK = "wallet-miner.sqlite3"
+
+
+def prepare_mining_payment(peer, store, wallet, recipient, atoms):
+    """Sign a payment and any self-consolidations from a validated snapshot."""
+    tip = peer.tip
+    cutoff = store.reward_cutoff()
+    eligible_height = tip.height + 1
+    if cutoff is not None:
+        eligible_height = min(cutoff, eligible_height)
+    transactions = []
+    working = tip
+    while True:
+        try:
+            final = wallet.transfer(working, recipient, atoms, reward_cutoff=eligible_height,
+                                    genesis_id=peer.genesis_id)
+        except FragmentedBalance as exc:
+            consolidation = wallet.transfer(working, wallet.address, exc.limit,
+                                            reward_cutoff=eligible_height, genesis_id=peer.genesis_id)
+            if not transactions:
+                working = replace(tip, state=replace(tip.state, coins=dict(tip.state.coins)))
+            _apply_transaction(working.state.coins, consolidation, tip.height + 1, peer.genesis_id)
+            transactions.append(consolidation)
+        else:
+            return json.dumps([*transactions, final], separators=(",", ":"))
+
+
+def mine_saved(peer, store, address, *, transfer=None, reward_cutoff=None,
+               attempts=DEFAULT_ATTEMPTS, tier=1):
     pending = store.pending()
     if transfer is not None and pending is not None:
         raise ValueError("Ada antrean dari versi lama. Tambang satu blok atau batalkan antrean.")
     transaction = transfer if transfer is not None else (json.loads(pending) if pending else None)
+    queued = store.mining_payment(queued_only=True) if transaction is None else None
+    mining_payment = None
+    if queued is not None:
+        package = json.loads(queued[0])
+        index = queued[2]
+        signed = package[index]
+        state = peer.tip.state
+        try:
+            _apply_transaction(dict(state.coins) if state else {}, signed, peer.tip.height + 1,
+                               peer.genesis_id)
+        except ValueError:
+            store.reject_mining_payment(queued[0], index, json.dumps({
+                "state": "failed", "error": "Saldo atau input transfer berubah sebelum masuk blok.",
+            }))
+        else:
+            transaction = signed
+            mining_payment = (queued[0], index, index == len(package) - 1)
+
+    height = peer.tip.height + 1
 
     def persist(block):
-        store.append(block, pending=pending, reward_cutoff=reward_cutoff)
+        settled = None
+        if mining_payment is not None:
+            data, index, final_payment = mining_payment
+            outcome = json.dumps({
+                "state": "succeeded", "height": height,
+                "block": block.header.block_id.hex(), "atoms": str(transaction[1][0][1]),
+            }) if final_payment else None
+            settled = (data, index, outcome)
+        store.append(block, pending=pending, reward_cutoff=reward_cutoff, mining_payment=settled)
 
-    block = mine_on_tip(peer, address, tier=1,
+    block = mine_on_tip(peer, address, tier=tier,
                         transactions=[transaction] if transaction else (), persist=persist,
                         attempts=attempts)
     if block is None:
@@ -162,6 +218,8 @@ def send_saved(peer, store, wallet, recipient, atoms):
         eligible_height = min(cutoff, eligible_height)
     if store.pending() is not None:
         raise ValueError("Ada antrean dari versi lama. Tambang satu blok atau batalkan antrean.")
+    if store.mining_payment(queued_only=True) is not None:
+        raise ValueError("Masih ada transfer dalam antrean miner.")
 
     blocks = []
     while True:
@@ -413,7 +471,8 @@ def main(argv=None):
         if args.command == "mine-cpu":
             args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
             store = BlockStore(store_path, genesis=genesis)
-            _mine_continuously(store, address, network, args.format)
+            with wallet_writer(args.data_dir, lock_name=MINER_LOCK):
+                _mine_continuously(store, address, network, args.format)
             return
 
         with wallet_writer(args.data_dir, timeout=5):

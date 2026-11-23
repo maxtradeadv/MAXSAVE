@@ -48,6 +48,15 @@ class BlockStore:
                 )
             """)
 
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS mining_payment (
+                    slot INTEGER PRIMARY KEY CHECK (slot = 1),
+                    data TEXT NOT NULL,
+                    outcome TEXT,
+                    next_index INTEGER NOT NULL DEFAULT 0
+                )
+            """)
+
             if row is None:
                 existing = connection.execute("SELECT 1 FROM blocks LIMIT 1").fetchone()
                 if existing and genesis_id != GENESIS.header.block_id:
@@ -67,6 +76,48 @@ class BlockStore:
     def clear_pending(self):
         with closing(sqlite3.connect(self.path, timeout=1)) as connection, connection:
             connection.execute("DELETE FROM pending_transfer WHERE slot = 1")
+
+    def mining_payment(self, *, queued_only=False):
+        if queued_only:
+            with closing(sqlite3.connect(self.path)) as connection:
+                return connection.execute(
+                    "SELECT data, outcome, next_index FROM mining_payment WHERE slot = 1 AND outcome IS NULL"
+                ).fetchone()
+        return self.read_mining_payment(self.path)
+
+    @staticmethod
+    def read_mining_payment(path):
+        if not path.is_file():
+            return None
+        with closing(sqlite3.connect(path)) as connection:
+            if connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'mining_payment'").fetchone():
+                return connection.execute(
+                    "SELECT data, outcome, next_index FROM mining_payment WHERE slot = 1"
+                ).fetchone()
+        return None
+
+    def queue_mining_payment(self, data):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            changed = connection.execute("""
+                INSERT INTO mining_payment(slot, data, outcome) VALUES (1, ?, NULL)
+                ON CONFLICT(slot) DO UPDATE SET data = excluded.data, outcome = NULL, next_index = 0
+                WHERE mining_payment.outcome IS NOT NULL
+            """, (data,))
+            if changed.rowcount != 1:
+                raise ValueError("Masih ada transfer dalam antrean miner.")
+
+    def reject_mining_payment(self, data, index, outcome):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            self._finish_payment(connection, data, index, outcome)
+
+    @staticmethod
+    def _finish_payment(connection, data, index, outcome):
+        changed = connection.execute("""
+            UPDATE mining_payment SET outcome = ?, next_index = next_index + 1
+            WHERE slot = 1 AND data = ? AND outcome IS NULL AND next_index = ?
+        """, (outcome, data, index))
+        if changed.rowcount != 1:
+            raise ValueError("Antrean miner berubah. Coba lagi.")
 
     def _block_rows(self):
         with closing(sqlite3.connect(self.path)) as connection:
@@ -115,10 +166,11 @@ class BlockStore:
                 added += 1
         return peer, added
 
-    def append(self, block, *, pending=None, reward_cutoff=_UNCHANGED):
-        self.append_batch((block,), pending=pending, reward_cutoff=reward_cutoff)
+    def append(self, block, *, pending=None, reward_cutoff=_UNCHANGED, mining_payment=None):
+        self.append_batch((block,), pending=pending, reward_cutoff=reward_cutoff,
+                          mining_payment=mining_payment)
 
-    def append_batch(self, blocks, *, pending=None, reward_cutoff=_UNCHANGED):
+    def append_batch(self, blocks, *, pending=None, reward_cutoff=_UNCHANGED, mining_payment=None):
         """Commit blocks and wallet bookkeeping together."""
         try:
             with closing(sqlite3.connect(self.path, timeout=5)) as connection, connection:
@@ -129,6 +181,8 @@ class BlockStore:
                     )
                     if removed.rowcount != 1:
                         raise ValueError("Antrean transfer berubah. Coba tambang lagi.")
+                if mining_payment is not None:
+                    self._finish_payment(connection, *mining_payment)
                 if reward_cutoff is None:
                     connection.execute("DELETE FROM wallet_reward_policy WHERE slot = 1")
                 elif reward_cutoff is not _UNCHANGED:

@@ -7,13 +7,12 @@ from pathlib import Path
 from secrets import compare_digest, token_urlsafe
 import sqlite3
 from threading import Event, Lock, Thread
-from time import monotonic
 
 from .block_store import BlockStore
 from .lan_sync import relay_lan
 from .ledger import CAP
 from .local import (
-    WalletWriterBusy, _default_address, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet, pending_summary, send_saved, wallet_writer,
+    MINER_LOCK, WalletWriterBusy, _default_address, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet, pending_summary, prepare_mining_payment, send_saved, wallet_writer,
 )
 from .network import NETWORKS, NETWORK_LABELS, default_data_dir
 from .peer import LocalPeer, local_host
@@ -158,11 +157,10 @@ class WalletSession:
 class TransferQueue:
     """One authorized transfer per running wallet server."""
 
-    def __init__(self, session, notify, *, wait_seconds=60):
+    def __init__(self, session, notify):
         # The HTTP server and worker use separate store snapshots.
         self._session = WalletSession(session.directory, network=session.network)
         self._notify = notify
-        self._wait_seconds = wait_seconds
         self._lock = Lock()
         self._closed = Event()
         self._job = None
@@ -170,7 +168,12 @@ class TransferQueue:
 
     def status(self):
         with self._lock:
-            return self._job
+            if self._job is not None:
+                return self._job
+        saved = BlockStore.read_mining_payment(self._session.store_path)
+        if saved is not None:
+            return json.loads(saved[1]) if saved[1] is not None else {"state": "queued"}
+        return None
 
     def submit(self, prepared):
         with self._lock:
@@ -180,36 +183,55 @@ class TransferQueue:
                 raise ValueError("Masih ada transfer dalam antrean wallet.")
             queued = {"state": "queued"}
             self._job = queued
-            self._worker = Thread(target=self._run, args=prepared, daemon=True)
+            self._worker = Thread(target=self._run, args=(list(prepared),), daemon=True)
             self._worker.start()
             return queued
 
-    def _run(self, wallet, recipient, atoms):
-        deadline = monotonic() + self._wait_seconds
-        result = {"state": "failed",
-                  "error": "Antrean kedaluwarsa. Wallet belum mendapat giliran menyimpan transfer."}
-        while not self._closed.is_set() and monotonic() < deadline:
-            try:
-                with wallet_writer(self._session.directory):
-                    receipt, _ = self._session.commit_send(wallet, recipient, atoms)
-            except WalletWriterBusy:
-                self._closed.wait(0.25)
-                continue
-            except (ValueError, TypeError) as exc:
-                result = {"state": "failed", "error": str(exc)}
-            except (OSError, sqlite3.Error):
-                result = {"state": "failed",
-                          "error": "Penyimpanan transfer gagal. Periksa riwayat sebelum mencoba lagi."}
-            except Exception:
-                result = {"state": "failed",
-                          "error": "Proses transfer terhenti. Periksa riwayat sebelum mencoba lagi."}
-            else:
-                result = {"state": "succeeded", "height": receipt["height"],
-                          "block": receipt["block"], "atoms": str(atoms)}
-                self._notify()
-            break
+    def _run(self, prepared):
+        try:
+            result = self._process(prepared)
+        except (ValueError, TypeError) as exc:
+            result = {"state": "failed", "error": str(exc)}
+        except (OSError, sqlite3.Error):
+            result = {"state": "failed",
+                      "error": "Penyimpanan transfer gagal. Periksa riwayat sebelum mencoba lagi."}
+        except Exception:
+            result = {"state": "failed",
+                      "error": "Proses transfer terhenti. Periksa riwayat sebelum mencoba lagi."}
         with self._lock:
             self._job = result
+        if result["state"] == "succeeded":
+            self._notify()
+
+    def _process(self, prepared):
+        wallet, recipient, atoms = prepared
+        prepared.clear()
+        address = wallet.address
+        store = self._session.store()
+        data = prepare_mining_payment(store.restore_cached(), store, wallet, recipient, atoms)
+        del wallet
+        store.queue_mining_payment(data)
+        while not self._closed.is_set():
+            payment = store.mining_payment()
+            if payment is None or payment[0] != data:
+                raise ValueError("Antrean miner berubah. Periksa riwayat.")
+            if payment[1] is not None:
+                return json.loads(payment[1])
+            try:
+                with wallet_writer(self._session.directory, lock_name=MINER_LOCK):
+                    with wallet_writer(self._session.directory):
+                        if store.mining_payment() == payment:
+                            peer = store.restore_cached(for_write=True)
+                            cutoff = store.reward_cutoff()
+                            eligible = peer.tip.height + 1
+                            if cutoff is not None:
+                                eligible = min(cutoff, eligible)
+                            mine_saved(peer, store, address, reward_cutoff=eligible,
+                                       tier=1 if payment[2] == 0 else 0)
+            except WalletWriterBusy:
+                pass
+            self._closed.wait(0.20)
+        return {"state": "queued"}
 
     def close(self):
         with self._lock:

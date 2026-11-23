@@ -9,11 +9,11 @@ import unittest
 from unittest.mock import patch
 
 from maxsave.block_store import BlockStore
-from maxsave.local import wallet_writer
+from maxsave.local import MINER_LOCK, mine_saved, wallet_writer
 from maxsave.miner import mine_on_tip
 from maxsave.transfer_proof import inspect_block
 from maxsave.wallet import Wallet
-from maxsave.wallet_ui import WalletSession, make_server
+from maxsave.wallet_ui import TransferQueue, WalletSession, make_server
 
 
 class WalletUiTests(unittest.TestCase):
@@ -52,6 +52,48 @@ class WalletUiTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "tidak cukup"):
                 wallet.call("send", {**fields, "atoms": "1"})
             self.assertEqual(store.restore().tip, restored.tip)
+
+    def test_signed_full_balance_survives_wallet_restart_and_miner_includes_it(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory)
+            wallet = WalletSession(path, network="testnet")
+            password = Wallet.generate().address
+            recipient = Wallet.generate().address
+            address = wallet.call("create", {"password": password, "confirmation": password})["address"]
+            store = wallet.store()
+            peer = store.restore()
+            store.append_batch(mine_on_tip(peer, address, tier=1) for _ in range(350))
+            before = wallet.call("status", {})
+            available = before["spendable_next_block_atoms"]
+            queue = TransferQueue(wallet, lambda: None)
+            fields = {"password": password, "recipient": recipient, "atoms": available}
+            with wallet_writer(path, lock_name=MINER_LOCK), wallet_writer(path):
+                try:
+                    self.assertEqual(queue.submit(wallet.prepare_send(fields)), {"state": "queued"})
+                    deadline = monotonic() + 5
+                    while store.mining_payment() is None and monotonic() < deadline:
+                        sleep(0.02)
+                    payment = store.mining_payment()
+                    self.assertIsNotNone(payment)
+                    self.assertIsNone(payment[1])
+                    self.assertEqual(payment[2], 0)
+                    self.assertGreater(len(json.loads(payment[0])), 1)
+                    self.assertNotIn(password, payment[0])
+                finally:
+                    queue.close()
+
+                restarted = TransferQueue(wallet, lambda: None)
+                self.assertEqual(restarted.status(), {"state": "queued"})
+                while store.mining_payment(queued_only=True) is not None:
+                    mine_saved(peer, store, address)
+                outcome = restarted.status()
+
+            self.assertEqual(outcome["state"], "succeeded")
+            self.assertEqual(outcome["atoms"], available)
+            receipt = inspect_block(store.restore(), outcome["block"])
+            self.assertEqual([(row["recipient"], row["atoms"]) for row in receipt["outputs"]],
+                             [(recipient, int(available))])
+            self.assertIsNone(store.mining_payment(queued_only=True))
 
     def test_http_wallet_flow_and_cross_origin_rejection(self):
         with TemporaryDirectory() as directory, make_server(Path(directory), 0) as server:
