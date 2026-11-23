@@ -1,5 +1,6 @@
 """Wallet operations for the signed local test ledger."""
 from dataclasses import dataclass
+from heapq import nsmallest
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -54,7 +55,7 @@ class Wallet:
                 raise ValueError("Saldo reward yang bisa dikirim tidak cukup.")
             available = 0
             inputs = []
-            for value, coin_id in sorted(eligible, key=lambda entry: (-entry[0], entry[1]))[:MAX_INPUTS]:
+            for value, coin_id in nsmallest(MAX_INPUTS, eligible, key=lambda entry: (-entry[0], entry[1])):
                 inputs.append(coin_id)
                 available += value
                 if available >= atoms:

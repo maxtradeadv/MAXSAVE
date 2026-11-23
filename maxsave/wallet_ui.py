@@ -125,13 +125,14 @@ class WalletSession:
                 result = mine_saved(peer, store, address)
                 if "confirmed_transfer" in result:
                     confirmation = {**result["confirmed_transfer"], "height": result["height"]}
-        summary = {"wallet_exists": True, **_summary(address, peer.tip, store.reward_cutoff()),
+        cutoff = store.reward_cutoff()
+        summary = {"wallet_exists": True, **_summary(address, peer.tip, cutoff),
                    "last_block": result["block"], "blocks_mined": count,
                    "pending_transfer": pending_summary(store),
                    "recent_outputs": recent_wallet_outputs(peer, address)}
         if confirmation:
             summary["confirmed_transfer"] = confirmation
-            summary["recipient_balance"] = _summary(confirmation["recipient"], peer.tip, store.reward_cutoff())
+            summary["recipient_balance"] = _summary(confirmation["recipient"], peer.tip, cutoff)
         return summary
 
 
@@ -193,6 +194,8 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, sqlite3.Error):
             self._json(500, {"error": "Data lokal tidak dapat dibaca atau disimpan."})
         else:
+            if action == "send" and self.server.wake_relay is not None:
+                self.server.wake_relay()
             if action == "status" and self.server.relay_status is not None:
                 result["sync"] = self.server.relay_status
             if self.server.session.receive_only:
@@ -207,6 +210,7 @@ def make_server(directory, port, *, receive_only=False, network="local"):
     server.authority = f"127.0.0.1:{server.server_port}"
     server.token = token_urlsafe()
     server.relay_status = None
+    server.wake_relay = None
     server.session = WalletSession(directory, receive_only=receive_only, network=network)
     return server
 
@@ -258,9 +262,10 @@ def main():
                 def update_relay(**status):
                     server.relay_status = status
 
-                stack.enter_context(relay_lan(store_path, host, args.lan_port, genesis=genesis,
-                                              report=lambda message: print(message, flush=True),
-                                              vpn=args.vpn, update=update_relay))
+                server.wake_relay = stack.enter_context(
+                    relay_lan(store_path, host, args.lan_port, genesis=genesis,
+                              report=lambda message: print(message, flush=True),
+                              vpn=args.vpn, update=update_relay))
             print(f"Wallet MAXSAVE ({args.network}, MSV uji): http://{server.authority}/", flush=True)
             server.serve_forever()
     except KeyboardInterrupt:

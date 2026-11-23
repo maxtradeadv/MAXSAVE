@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
 import unittest
 
 from maxsave.block_store import BlockStore
@@ -98,15 +98,19 @@ class WalletUiTests(unittest.TestCase):
                 self.assertEqual(after["address"], mined["address"])
                 self.assertEqual(after["spendable_next_block_atoms"],
                                  mined["spendable_next_block_atoms"])
+                relayed = Event()
+                server.wake_relay = relayed.set
                 recipient = Wallet.generate().address
                 spend = {"password": password, "recipient": recipient, "atoms": "1"}
                 self.assertEqual(request("send", spend)[0], 400)
                 spend["password"] = replacement
                 self.assertEqual(request("send", spend, session_token="")[0], 403)
                 self.assertEqual(request("send", spend, "http://example.test")[0], 403)
+                self.assertFalse(relayed.is_set())
                 self.assertEqual(request("status", {})[1], after)
                 status, sent = request("send", spend)
                 self.assertEqual((status, sent["height"]), (200, 5))
+                self.assertTrue(relayed.is_set())
                 self.assertEqual(int(sent["spendable_next_block_atoms"]),
                                  int(mined["spendable_next_block_atoms"]) - 1)
                 self.assertEqual(int(sent["immature_atoms"]), int(mined["immature_atoms"]) * 2)

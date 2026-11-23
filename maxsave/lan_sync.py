@@ -11,11 +11,13 @@ from .core import GENESIS
 def relay_lan(store_path, host, port, *, genesis=GENESIS, interval=3, report=print, vpn=False, update=lambda **status: None):
     """Retry the active branch while the sending wallet remains open."""
     stopped = Event()
+    wake = Event()
 
     def relay():
         last_error = None
         store = None
         while not stopped.is_set():
+            wake.clear()
             try:
                 if store_path.is_file():
                     if store is None:
@@ -39,12 +41,14 @@ def relay_lan(store_path, host, port, *, genesis=GENESIS, interval=3, report=pri
                 if message != last_error:
                     report(f"LAN: sinkronisasi tertunda, akan dicoba lagi ({message}).")
                 last_error = message
-            stopped.wait(interval)
+            if not stopped.is_set():
+                wake.wait(interval)
 
     worker = Thread(target=relay, daemon=True)
     worker.start()
     try:
-        yield
+        yield wake.set
     finally:
         stopped.set()
+        wake.set()
         worker.join(timeout=3)

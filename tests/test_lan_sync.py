@@ -76,6 +76,26 @@ class LanSyncTests(unittest.TestCase):
             self.assertEqual(inspect_block(restored, block_hex), inspect_block(sender, block_hex))
             self.assertEqual(payee.balance(restored.tip).spendable_next_block, 1)
 
+    def test_committed_block_can_wake_relay_before_next_poll(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "sender.sqlite3"
+            store = BlockStore(path, genesis=TESTNET_GENESIS)
+            sender = store.restore()
+            recipient = LocalPeer(genesis=TESTNET_GENESIS)
+            address = Wallet.generate().address
+            mine_on_tip(sender, address, persist=store.append)
+            delivered = Event()
+
+            with recipient.listen() as port:
+                with relay_lan(path, HOST, port, genesis=TESTNET_GENESIS, interval=60,
+                               report=lambda message: delivered.set()) as wake:
+                    self.assertTrue(delivered.wait(5))
+                    delivered.clear()
+                    mine_on_tip(sender, address, persist=store.append)
+                    wake()
+                    self.assertTrue(delivered.wait(5))
+                    self.assertEqual(recipient.tip, sender.tip)
+
     def test_receive_only_wallet_rejects_chain_writes(self):
         with TemporaryDirectory() as directory:
             session = WalletSession(Path(directory), receive_only=True)

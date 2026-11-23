@@ -93,3 +93,18 @@ In one Linux cloud run with 1,900 test reward blocks, full replay took
 a median of 0.112 s and a warm unchanged snapshot returned in 0.001 s
 (three samples each). These timings cover store reads and replay only.
 They do not establish Windows-to-Mac transfer or relay latency.
+
+## Wallet send while mining
+
+An accepted wallet send wakes the configured relay immediately. Periodic
+retries continue for offline peers and blocks written by the separate CPU
+miner. The receiving browser updates on its next status poll.
+
+A Linux loopback rehearsal began with 1,900 Discovery Testnet blocks
+already synchronized and a separate continuous miner running. Sending
+one atom more than the current spendable balance was rejected in 10 ms.
+Sending the full 7,207.09257450 MSV test balance returned its local
+receipt in 163 ms and reached the receiving node in 491 ms from request
+start. The miner resumed automatically on the transfer block. The
+receiver verified one output for the entire requested amount. Times
+exclude the browser refresh and apply to this run.
