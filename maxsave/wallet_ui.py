@@ -4,13 +4,15 @@ from contextlib import ExitStack
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
 import sqlite3
 from threading import Event, Lock, Thread
+from uuid import UUID
 import webbrowser
 
-from .block_store import BlockStore
+from .block_store import BlockStore, BlockStoreBusy, is_sqlite_busy
 from .lan_sync import relay_lan
 from .ledger import CAP
 from .local import (
@@ -36,6 +38,25 @@ def _summary(address, tip, reward_cutoff=None):
         summary[key] = str(summary[key])
     return summary
 
+
+def _request_id(data):
+    value = data.get("request_id")
+    if value is not None:
+        if not isinstance(value, str) or len(value) != 36 or str(UUID(value)) != value:
+            raise ValueError("ID permintaan transfer tidak valid.")
+    return value
+
+
+def _payment_block_is_active(payment, active):
+    height = payment["height"]
+    return 0 < height <= len(active) and active[height - 1].header.block_id.hex() == payment["block"]
+
+
+def _job_on_active_chain(job, active):
+    if (job is not None and job["state"] == "succeeded" and active is not None
+            and not _payment_block_is_active(job, active)):
+        return {**job, "state": "reorged"}
+    return job
 
 class InvalidWalletPassword(ValueError):
     pass
@@ -100,13 +121,13 @@ class WalletSession:
         peer = store.restore_cached(for_write=True)
         return send_saved(peer, store, wallet, recipient, atoms), peer
 
-    def call(self, action, data):
+    def call(self, action, data, *, include_active=False):
         if action in ("mine", "send", "cancel") and not self.receive_only:
             with wallet_writer(self.directory, timeout=5):
                 return self._call(action, data)
-        return self._call(action, data)
+        return self._call(action, data, include_active=include_active)
 
-    def _call(self, action, data):
+    def _call(self, action, data, *, include_active=False):
         if self.receive_only and action in ("mine", "send"):
             raise ValueError("Mode penerima LAN hanya menerima blok.")
 
@@ -120,20 +141,32 @@ class WalletSession:
             store = self.store() if self.store_path.is_file() else None
             peer = store.restore_cached() if store else LocalPeer(genesis=self.genesis)
             receipts = [json.loads(record) for record in store.payment_receipts()] if store else []
+            active = peer.active_blocks() if receipts or include_active else None
+            reorged = []
             if receipts:
-                active = peer.active_blocks()
-                receipts = [row for row in receipts if 0 < row["height"] <= len(active)
-                            and active[row["height"] - 1].header.block_id.hex() == row["block"]]
+                confirmed = []
+                for receipt in receipts:
+                    if _payment_block_is_active(receipt, active):
+                        confirmed.append(receipt)
+                    else:
+                        reorged.append({**receipt, "state": "reorged"})
+                receipts = confirmed
             incoming = recent_wallet_outputs(peer, address)
             dates = store.block_dates([row["block"] for row in incoming]) if store else {}
             for row in incoming:
                 if row["block"] in dates:
                     row["received_at"] = dates[row["block"]]
             failures = [json.loads(record) for record in store.payment_failures()] if store else []
-            return {"wallet_exists": True, **_summary(address, peer.tip, store.reward_cutoff() if store else None),
-                    "pending_transfer": pending_summary(store) if store else None,
-                    "payment_receipts": receipts, "failed_payments": failures,
-                    "recent_outputs": incoming}
+            snapshot = {"wallet_exists": True,
+                        **_summary(address, peer.tip, store.reward_cutoff() if store else None),
+                        "pending_transfer": pending_summary(store) if store else None,
+                        "payment_receipts": receipts, "failed_payments": failures,
+                        "recent_outputs": incoming}
+            if reorged:
+                snapshot["reorged_payments"] = reorged
+            if include_active:
+                snapshot["_active_blocks"] = active
+            return snapshot
 
         if action == "cancel":
             if self.store_path.is_file():
@@ -204,15 +237,27 @@ class TransferQueue:
         self._job = None
         self._worker = None
 
-    def status(self):
+    def status(self, request_id=None):
         with self._lock:
             current = self._job
+        return self._status(current, request_id)
+
+    def _status(self, current, request_id):
+        if request_id is not None:
+            persisted = BlockStore.read_payment_request(self._session.store_path, request_id=request_id)
+            if persisted is not None:
+                return persisted
+            return current if current is not None and current.get("request_id") == request_id else None
         if current is not None and current["state"] == "succeeded":
             return current
         saved = BlockStore.read_mining_payment(self._session.store_path)
         # SQLite is authoritative once this exact submission was persisted.
         if saved is not None and (current is None or saved[3] == current["submitted_at"]):
             state = json.loads(saved[1]) if saved[1] is not None else {"state": "queued", "stage": "miner"}
+            if saved[3] is not None:
+                persisted = BlockStore.read_payment_request(self._session.store_path, submitted_at=saved[3])
+                if persisted is not None:
+                    state["request_id"] = persisted["request_id"]
             return {**self._saved_details(saved), **state}
         return current
 
@@ -235,12 +280,23 @@ class TransferQueue:
             except ValueError:
                 return  # Try again when the user opens the wallet and restores its public metadata.
             details = self._saved_details(saved)
+            if saved[3] is not None:
+                persisted = BlockStore.read_payment_request(self._session.store_path, submitted_at=saved[3])
+                if persisted is not None:
+                    details["request_id"] = persisted["request_id"]
             self._start(details, "miner", self._resume_payment, address, saved)
 
     def submit(self, data):
+        request_id = _request_id(data)
         with self._lock:
             if self._closed.is_set():
                 raise ValueError("Wallet sedang ditutup.")
+            if request_id is not None:
+                previous = self._status(self._job, request_id)
+                if previous is not None:
+                    if (previous["recipient"], previous["atoms"]) != (data.get("recipient"), data.get("atoms")):
+                        raise ValueError("ID permintaan sudah digunakan untuk transfer lain.")
+                    return previous
             saved = BlockStore.read_mining_payment(self._session.store_path)
             if saved is not None and saved[1] is None:
                 raise ValueError("Masih ada transfer bertanda tangan dalam antrean miner.")
@@ -252,6 +308,8 @@ class TransferQueue:
             self._session.check_spendable(wallet.address, atoms)
             details = {"recipient": recipient, "atoms": str(atoms),
                        "submitted_at": datetime.now(timezone.utc).isoformat()}
+            if request_id is not None:
+                details["request_id"] = request_id
             return self._start(details, "signing", self._process, list(prepared), details)
 
     def _start(self, details, stage, process, *args):
@@ -291,27 +349,39 @@ class TransferQueue:
         wallet, recipient, atoms = prepared
         prepared.clear()
         address = wallet.address
-        store = BlockStore(self._session.store_path, genesis=self._session.genesis)
-        data = prepare_mining_payment(store.restore_cached(), store, wallet, recipient, atoms)
+        store = self._retry_sqlite(BlockStore, self._session.store_path, genesis=self._session.genesis)
+        peer = self._retry_sqlite(store.restore_cached)
+        data = self._retry_sqlite(prepare_mining_payment, peer, store, wallet, recipient, atoms)
         del wallet
-        store.queue_mining_payment(data, details["submitted_at"])
+        self._retry_sqlite(store.queue_mining_payment, data, details["submitted_at"],
+                           request_id=details.get("request_id"))
         with self._lock:
             self._job = {**details, "state": "queued", "stage": "miner"}
         return self._mine_payment(store, address, data, details["submitted_at"])
 
+    def _retry_sqlite(self, operation, *args, **kwargs):
+        while not self._closed.is_set():
+            try:
+                return operation(*args, **kwargs)
+            except sqlite3.OperationalError as exc:
+                if not is_sqlite_busy(exc):
+                    raise
+                self._closed.wait(0.20)
+        raise ValueError("Wallet ditutup sebelum penyimpanan transfer selesai.")
+
     def _resume_payment(self, address, saved):
-        store = self._session.store()
-        store.restore_cached()
+        store = self._retry_sqlite(BlockStore, self._session.store_path, genesis=self._session.genesis)
+        self._retry_sqlite(store.restore_cached)
         return self._mine_payment(store, address, saved[0], saved[3])
 
     def _mine_payment(self, store, address, data, submitted_at):
         while not self._closed.is_set():
-            payment = store.mining_payment()
-            if payment is None or payment[0] != data or payment[3] != submitted_at:
-                raise ValueError("Antrean miner berubah. Periksa riwayat.")
-            if payment[1] is not None:
-                return json.loads(payment[1])
             try:
+                payment = store.mining_payment()
+                if payment is None or payment[0] != data or payment[3] != submitted_at:
+                    raise ValueError("Antrean miner berubah. Periksa riwayat.")
+                if payment[1] is not None:
+                    return json.loads(payment[1])
                 with wallet_writer(self._session.directory, lock_name=MINER_LOCK):
                     with wallet_writer(self._session.directory):
                         if store.mining_payment() == payment:
@@ -322,8 +392,9 @@ class TransferQueue:
                                 eligible = min(cutoff, eligible)
                             mine_saved(peer, store, address, reward_cutoff=eligible,
                                        tier=1 if payment[2] == 0 else 0)
-            except WalletWriterBusy:
-                pass
+            except (WalletWriterBusy, BlockStoreBusy, sqlite3.OperationalError) as exc:
+                if isinstance(exc, sqlite3.OperationalError) and not is_sqlite_busy(exc):
+                    raise
             self._closed.wait(0.20)
         return {"state": "queued", "stage": "miner"}
 
@@ -389,22 +460,28 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {"error": "Operasi tidak dikenal."})
             return
         try:
-            job = self.server.transfer_queue.status() if action in ("status", "send-status") else None
+            job = self.server.transfer_queue.status() if action == "status" else None
             size = int(self.headers.get("Content-Length", "0"))
             if not 1 <= size <= 8192 or self.headers.get_content_type() != "application/json":
                 raise ValueError("Permintaan JSON tidak valid.")
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError("Permintaan JSON tidak valid.")
-            if action == "send-queue":
-                result = {"send_job": self.server.transfer_queue.submit(data)}
-            elif action == "send-status":
+            if action in ("send-queue", "send-status"):
+                if action == "send-queue":
+                    job = self.server.transfer_queue.submit(data)
+                else:
+                    job = self.server.transfer_queue.status(_request_id(data))
+                if job is not None and job["state"] == "succeeded":
+                    with self.server.session_lock:
+                        peer = self.server.session.store().restore_cached()
+                        job = _job_on_active_chain(job, peer.active_blocks())
                 result = {"send_job": job}
             elif action == "sync":
                 result = {"sync": self.server.relay_status}
             else:
                 with self.server.session_lock:
-                    result = self.server.session.call(action, data)
+                    result = self.server.session.call(action, data, include_active=action == "status")
                 if action == "open":
                     self.server.transfer_queue.resume()
             if action == "status":
@@ -415,6 +492,7 @@ class Handler(BaseHTTPRequestHandler):
                 if (latest_job and latest_job["state"] != "failed"
                         and latest_job.get("height", 0) <= result.get("height", 0)):
                     job = latest_job
+                job = _job_on_active_chain(job, result.pop("_active_blocks", None))
         except InsufficientSpendableBalance as exc:
             self._json(400, {"code": "insufficient_spendable_balance", "error": str(exc),
                              "available_atoms": exc.available, "requested_atoms": exc.requested})
@@ -441,6 +519,11 @@ class Handler(BaseHTTPRequestHandler):
                         reserved = int(job["atoms"])
                         result["reserved_transfer_atoms"] = str(reserved)
                         result["available_after_reservation_atoms"] = str(max(0, raw - reserved))
+            if "address" in result:
+                directory = self.server.session.directory.resolve()
+                if directory != default_data_dir(self.server.session.network).resolve():
+                    result["miner_data_dir"] = str(directory)
+                    result["miner_platform"] = "windows" if os.name == "nt" else "posix"
             if self.server.session.receive_only:
                 result["receive_only"] = True
             if self.server.session.network != "local":

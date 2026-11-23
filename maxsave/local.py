@@ -336,7 +336,14 @@ def _mine_continuously(store, address, network, output_format):
         print("Tanggal dan jam     | Status    |   Tinggi | Hash blok    | "
               "Hash gagal | Tier          Reward (MSV) | Saldo tersedia", flush=True)
     # Replay the cold history before taking the directory writer lock.
-    store.restore_cached()
+    while True:
+        try:
+            store.restore_cached()
+            break
+        except sqlite3.OperationalError as exc:
+            if not is_sqlite_busy(exc):
+                raise
+            sleep(1)
     while True:
         try:
             with wallet_writer(store.path.parent):
@@ -479,8 +486,15 @@ def main(argv=None):
 
         if args.command == "mine-cpu":
             args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-            store = BlockStore(store_path, genesis=genesis)
             with wallet_writer(args.data_dir, lock_name=MINER_LOCK):
+                while True:
+                    try:
+                        store = BlockStore(store_path, genesis=genesis)
+                        break
+                    except sqlite3.OperationalError as exc:
+                        if not is_sqlite_busy(exc):
+                            raise
+                        sleep(1)
                 _mine_continuously(store, address, network, args.format)
             return
 

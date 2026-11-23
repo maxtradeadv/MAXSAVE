@@ -41,11 +41,15 @@ try {
   setLanguage("id");
 }
 
-function formatMsv(value) {
+function formatAmount(value) {
   const digits = value.padStart(9, "0");
   const whole = digits.slice(0, -8).replace(/\B(?=(\d{3})+(?!\d))/g, t(".", ","));
   const fraction = digits.slice(-8).replace(/0+$/, "");
-  return whole + (fraction ? t(",", ".") + fraction : "") + " MSV";
+  return whole + (fraction ? t(",", ".") + fraction : "");
+}
+
+function formatMsv(value) {
+  return formatAmount(value) + " MSV";
 }
 
 function insufficientBalance(available, requested) {
@@ -54,28 +58,59 @@ function insufficientBalance(available, requested) {
     formatMsv(requested) + ".";
 }
 
-function msvToAtoms(value) {
-  const match = /^(\d{1,8})(?:[,.](\d{1,8}))?$/.exec(value.trim());
-  if (!match) throw new Error(t("Masukkan jumlah MSV dengan maksimal 8 angka desimal.", "Enter an MSV amount with up to 8 decimal places."));
-  const amount = (match[1] + (match[2] || "").padEnd(8, "0")).replace(/^0+/, "");
+function msvToAtoms(value, locale = language.value) {
+  const pattern = locale === "id" ?
+    /^(\d{1,8}|[1-9]\d{0,2}(?:\.\d{3})+)(?:,(\d{1,8}))?$/ :
+    /^(\d{1,8}|[1-9]\d{0,2}(?:,\d{3})+)(?:\.(\d{1,8}))?$/;
+  const match = pattern.exec(value.trim());
+  const whole = match?.[1].replace(/[.,]/g, "") || "";
+  if (!whole || whole.length > 8) throw new Error(t(
+    "Periksa format nominal MSV. Gunakan koma untuk desimal, maksimal 8 angka desimal.",
+    "Check the MSV amount format. Use a period for up to 8 decimal places."));
+  const amount = (whole + (match[2] || "").padEnd(8, "0")).replace(/^0+/, "");
   if (!amount) throw new Error(t("Jumlah transfer harus lebih dari 0 MSV.", "The transfer amount must be greater than 0 MSV."));
   return amount;
+}
+
+function minerCommand(data) {
+  const windows = data.miner_platform ? data.miner_platform === "windows" : navigator.platform.startsWith("Win");
+  const python = windows ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
+  const network = {"isolated-testnet": " --network testnet",
+                   "discovery-testnet": " --network discovery"}[data.network] || "";
+  let directory = "";
+  if (data.miner_data_dir) {
+    // PowerShell and POSIX shells both accept single-quoted arguments, with different escaping.
+    const quoted = windows ? data.miner_data_dir.replace(/['‘’]/g, "$&$&") :
+      data.miner_data_dir.replace(/'/g, "'\\''");
+    directory = " --data-dir '" + quoted + "'";
+  }
+  document.querySelector("#miner-powershell").hidden = !windows;
+  return python + " -m maxsave.local" + network + directory + " mine-cpu " + data.address;
 }
 
 let receiveOnly = false;
 let walletOpen = false;
 let spendableAtoms = null;
 let relaying = false;
+let legacyPending = false;
 
 function showRelay(sync) {
   const element = document.querySelector("#relay-status");
   relaying = Boolean(sync);
   element.hidden = !relaying;
-  const message = sync ? {
+  let message = sync ? {
     waiting: t("Sinkronisasi otomatis aktif. Menunggu blok lokal.", "Automatic sync is on. Waiting for local blocks."),
-    retrying: t("Sinkronisasi tertunda. Pengiriman akan dicoba lagi otomatis.", "Sync is delayed. The wallet will retry automatically."),
-    delivered: t("Peer sudah mengenal blok hingga tinggi ", "Peer knows blocks through height ") + sync.height + "."
-  }[sync.state] : "";
+    retrying: t("Sinkronisasi tertunda. Pengiriman akan dicoba lagi otomatis.", "Sync is delayed. The wallet will retry automatically.")
+  }[sync.state] || "" : "";
+  if (sync?.state === "delivered") {
+    const status = {
+      active: t("Peer mengonfirmasi blok ini berada di rantai aktifnya.", "The peer confirms this block is on its active chain."),
+      inactive: t("Blok ini berada di luar rantai aktif peer.", "This block is outside the peer's active chain."),
+      unknown: t("Status rantai aktif peer belum diketahui.", "The peer's active-chain status is unknown.")
+    };
+    message = t("Peer sudah mengenal blok di tinggi ", "The peer knows the block at height ") + sync.height +
+      ". " + (status[sync.confirmation] || status.unknown);
+  }
   if (element.textContent !== message) element.textContent = message;
 }
 let busy = false;
@@ -118,6 +153,7 @@ function showHistory(data) {
   const rows = [
     ...(data.recent_outputs || []).map(row => ({ ...row, recipient: own, state: "succeeded", incoming: true })),
     ...(data.payment_receipts || []),
+    ...(data.reorged_payments || []),
     ...(data.failed_payments || [])
   ];
   rows.sort((a, b) => {
@@ -146,7 +182,9 @@ function showHistory(data) {
     row.insertCell().textContent = formatMsv(entry.atoms);
     const state = row.insertCell();
     state.dataset.state = entry.state;
-    if (entry.state === "failed") {
+    if (entry.state === "reorged") {
+      state.textContent = t("Keluar dari rantai aktif", "Removed from the active chain");
+    } else if (entry.state === "failed") {
       state.textContent = t("Gagal", "Failed");
       state.title = entry.error || "";
     } else {
@@ -154,7 +192,7 @@ function showHistory(data) {
     }
     const proof = row.insertCell();
     proof.dir = "ltr";
-    if (entry.state === "succeeded" && entry.block) {
+    if ((entry.state === "succeeded" || entry.state === "reorged") && entry.block) {
       proof.append(entry.height + " / " + entry.block.slice(0, 12) + "… ");
       const copy = document.createElement("button");
       copy.type = "button";
@@ -177,9 +215,6 @@ function show(data) {
   walletOpen = Boolean(data.address);
   spendableAtoms = data.address ?
     (data.available_after_reservation_atoms ?? data.spendable_next_block_atoms) : null;
-  const network = {"isolated-testnet": " --network testnet",
-                   "discovery-testnet": " --network discovery"}[data.network] || "";
-  const python = navigator.platform.startsWith("Win") ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
   document.querySelector("#receiver-mode").hidden = !receiveOnly;
   for (const section of document.querySelectorAll("[data-local-writer]")) {
     section.hidden = receiveOnly;
@@ -187,10 +222,15 @@ function show(data) {
   document.querySelector("#setup").hidden = data.wallet_exists;
   document.querySelector("#restore").hidden = !data.needs_open;
   document.querySelector("#account").hidden = !data.address;
+  legacyPending = Boolean(data.pending_transfer);
+  if (!walletOpen || receiveOnly || legacyPending || (reviewedTransfer && reviewedTransfer.sender !== data.address)) {
+    closeTransferReview();
+  } else {
+    renderTransferReview();
+  }
   if (!data.address) return;
   document.querySelector("#address").textContent = data.address;
-  document.querySelector("#miner-command").textContent =
-    python + " -m maxsave.local" + network + " mine-cpu " + data.address;
+  document.querySelector("#miner-command").textContent = minerCommand(data);
   document.querySelector("#spendable").textContent =
     formatMsv(spendableAtoms);
   document.querySelector("#transfer-reserve-row").hidden = !data.reserved_transfer_atoms;
@@ -205,7 +245,6 @@ function show(data) {
   }
   const pending = data.pending_transfer;
   document.querySelector("#pending").hidden = !pending;
-  document.querySelector("#send").hidden = Boolean(pending);
   if (pending) {
     document.querySelector("#pending-text").textContent =
       transferDetails(pending) + " · " +
@@ -224,6 +263,7 @@ let sessionExpired = false;
 
 function showExpiredSession() {
   sessionExpired = true;
+  closeTransferReview();
   if (sendProgress.dataset.state === "checking") sendProgress.hidden = true;
   status.textContent = t("Sesi wallet sudah berakhir. Muat ulang halaman sebelum mengirim.",
                          "The wallet session has ended. Reload the page before sending.");
@@ -254,10 +294,40 @@ async function request(action, body, signal) {
 let sendQueued = false;
 let checkingSend = false;
 let lastSendJob;
+let activeRequestId;
+let reviewedTransfer = null;
 const sendForm = document.querySelector("#send");
 const sendButton = sendForm.querySelector("button");
+const transferEntry = document.querySelector("#transfer-entry");
+const confirmationForm = document.querySelector("#confirm-send");
+const confirmationButton = confirmationForm.querySelector('button[type="submit"]');
+const confirmationPassword = confirmationForm.elements.namedItem("password");
 const sendProgress = document.querySelector("#send-progress");
 const passwordStatus = document.querySelector("#password-status");
+
+function renderTransferReview() {
+  transferEntry.hidden = legacyPending || Boolean(reviewedTransfer);
+  confirmationForm.hidden = !reviewedTransfer;
+  if (!reviewedTransfer) return;
+  document.querySelector("#confirm-amount").textContent = formatMsv(reviewedTransfer.atoms);
+  document.querySelector("#confirm-recipient").textContent = reviewedTransfer.recipient;
+  document.querySelector("#confirm-network").textContent = document.querySelector("#network-label").textContent;
+}
+
+function closeTransferReview() {
+  reviewedTransfer = null;
+  confirmationForm.reset();
+  renderTransferReview();
+}
+
+function requestId() {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
 
 function showSendNotice(state, message) {
   sendProgress.dataset.state = state;
@@ -270,7 +340,12 @@ function showSendJob(job, force = false) {
   if (!force && fingerprint === lastSendJob) return;
   lastSendJob = fingerprint;
   sendQueued = job?.state === "queued";
-  sendButton.disabled = sendQueued || busy || sessionExpired;
+  activeRequestId = sendQueued ? job.request_id : undefined;
+  const reviewedRequest = reviewedTransfer?.requestId;
+  const reviewWasAccepted = reviewedRequest && reviewedRequest === job?.request_id;
+  if (reviewWasAccepted) sendForm.reset();
+  if (reviewedTransfer && (sendQueued || reviewWasAccepted)) closeTransferReview();
+  sendButton.disabled = confirmationButton.disabled = sendQueued || busy || sessionExpired;
   sendProgress.hidden = !job;
   if (!job) return;
 
@@ -283,6 +358,9 @@ function showSendJob(job, force = false) {
         "Transfer queued. The wallet is preparing the signature.");
   } else if (job.state === "succeeded") {
     message = t("Transfer berhasil disimpan di blok ", "Transfer saved in block ") + job.height + ".";
+  } else if (job.state === "reorged") {
+    message = t("Blok transfer keluar dari rantai aktif. Periksa riwayat sebelum mengirim ulang.",
+                "The transfer block was removed from the active chain. Check the history before resending.");
   } else {
     message = t("Transfer gagal. ", "Transfer failed. ") + job.error;
   }
@@ -325,7 +403,10 @@ async function call(action, body) {
     } else if (action !== "send") {
       show(data);
     }
-    if (action === "send") sendForm.reset();
+    if (action === "send") {
+      sendForm.reset();
+      closeTransferReview();
+    }
     if (action === "status" || action === "send") showSendJob(data.send_job, action === "send");
     status.textContent = {
       status: "", create: t("Wallet tersimpan.", "Wallet saved."), open: t("Alamat wallet dipulihkan.", "Wallet address restored."),
@@ -351,11 +432,12 @@ async function call(action, body) {
     }
     if (action === "password") passwordStatus.textContent = error.message;
     else if (action !== "send") status.textContent = error.message;
-    if (action === "send" && !error.invalidPassword) {
+    if (action === "send" && !error.invalidPassword && !error.insufficientBalance) {
       try {
-        const snapshot = await request("send-status", {});
-        if (snapshot.send_job?.state === "queued") {
+        const snapshot = await request("send-status", {request_id: body.request_id});
+        if (snapshot.send_job?.request_id === body.request_id) {
           sendForm.reset();
+          closeTransferReview();
           showSendJob(snapshot.send_job);
         }
       } catch (statusError) {
@@ -376,36 +458,71 @@ async function call(action, body) {
     busy = false;
     language.disabled = false;
     for (const button of document.querySelectorAll("button")) button.disabled = sessionExpired;
-    if (sendQueued) sendButton.disabled = true;
+    if (sendQueued) sendButton.disabled = confirmationButton.disabled = true;
   }
 }
 
+function checkAmount(value) {
+  if (spendableAtoms !== null && BigInt(value) > BigInt(spendableAtoms)) {
+    throw new Error(insufficientBalance(spendableAtoms, value));
+  }
+}
+
+sendForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (sessionExpired || busy || sendQueued || legacyPending || receiveOnly || !walletOpen) return;
+  const data = new FormData(sendForm);
+  try {
+    const recipient = data.get("recipient").trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(recipient)) {
+      throw new Error(t("Masukkan alamat wallet penerima yang benar (64 karakter).",
+                        "Enter a valid recipient wallet address (64 characters)."));
+    }
+    const atoms = msvToAtoms(data.get("msv"));
+    checkAmount(atoms);
+    reviewedTransfer = {recipient, atoms, sender: document.querySelector("#address").textContent};
+  } catch (error) {
+    showSendNotice("failed", error.message);
+    return;
+  }
+  sendProgress.hidden = true;
+  renderTransferReview();
+  confirmationPassword.focus();
+});
+
+confirmationForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (sessionExpired || busy || sendQueued || !reviewedTransfer) return;
+  const {recipient, atoms} = reviewedTransfer;
+  const password = confirmationPassword.value;
+  confirmationPassword.value = "";
+  try {
+    checkAmount(atoms);
+    if (!password) {
+      throw new Error(t("Masukkan kata sandi wallet pengirim.", "Enter the sender wallet password."));
+    }
+    reviewedTransfer.requestId = reviewedTransfer.requestId || requestId();
+  } catch (error) {
+    showSendNotice("failed", error.message);
+    return;
+  }
+  call("send", {recipient, atoms, password, request_id: reviewedTransfer.requestId});
+});
+
+document.querySelector("#edit-transfer").addEventListener("click", () => {
+  if (!reviewedTransfer) return;
+  sendForm.elements.namedItem("recipient").value = reviewedTransfer.recipient;
+  sendForm.elements.namedItem("msv").value = formatAmount(reviewedTransfer.atoms);
+  closeTransferReview();
+  sendForm.elements.namedItem("recipient").focus();
+});
+
 for (const form of forms) {
+  if (form === sendForm || form === confirmationForm) continue;
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (sessionExpired || busy || (form.id === "send" && sendQueued)) return;
+    if (sessionExpired || busy) return;
     const data = Object.fromEntries(new FormData(form));
-    if (form.id === "send") {
-      try {
-        data.recipient = data.recipient.trim().toLowerCase();
-        if (!/^[0-9a-f]{64}$/.test(data.recipient)) {
-          throw new Error(t("Masukkan alamat wallet penerima yang benar (64 karakter).",
-                            "Enter a valid recipient wallet address (64 characters)."));
-        }
-        data.atoms = msvToAtoms(data.msv);
-        if (spendableAtoms !== null && BigInt(data.atoms) > BigInt(spendableAtoms)) {
-          throw new Error(insufficientBalance(spendableAtoms, data.atoms));
-        }
-        if (!data.password) {
-          throw new Error(t("Masukkan kata sandi wallet pengirim.",
-                            "Enter the sender wallet password."));
-        }
-        delete data.msv;
-      } catch (error) {
-        showSendNotice("failed", error.message);
-        return;
-      }
-    }
     for (const field of form.querySelectorAll('input[type="password"]')) field.value = "";
     call(form.id, data);
   });
@@ -418,7 +535,18 @@ document.querySelector("#copy-miner").addEventListener("click", () => {
   copyValue(document.querySelector("#miner-command").textContent, t("Perintah miner disalin.", "Miner command copied."));
 });
 language.addEventListener("change", () => {
+  const amount = sendForm.elements.namedItem("msv");
+  let atoms;
+  if (amount.value) {
+    try {
+      atoms = msvToAtoms(amount.value, document.documentElement.lang);
+    } catch {
+      // Keep an unfinished amount available for editing.
+    }
+  }
   setLanguage(language.value);
+  if (atoms) amount.value = formatAmount(atoms);
+  renderTransferReview();
   try {
     localStorage.setItem("maxsave.wallet.language", language.value);
   } catch {
@@ -433,13 +561,16 @@ setInterval(async () => {
   if (!sendQueued || checkingSend || sessionExpired) return;
   checkingSend = true;
   try {
-    const data = await request("send-status", {});
-    if (data.send_job) {
+    const requestAtStart = activeRequestId;
+    const data = await request("send-status", requestAtStart ? {request_id: requestAtStart} : {});
+    if (requestAtStart !== activeRequestId) return;
+    if (data.send_job && (!requestAtStart || data.send_job.request_id === requestAtStart)) {
       if (data.send_job.state !== "queued") revision++;
       showSendJob(data.send_job);
     } else {
       sendQueued = false;
-      sendButton.disabled = sessionExpired;
+      activeRequestId = undefined;
+      sendButton.disabled = confirmationButton.disabled = sessionExpired;
       sendProgress.dataset.state = "failed";
       sendProgress.textContent = t("Status antrean hilang. Periksa riwayat sebelum mengirim ulang.",
                                   "Queue status is unavailable. Check history before sending again.");

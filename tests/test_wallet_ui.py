@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
+from uuid import uuid4
 from time import monotonic, sleep
 import unittest
 from unittest.mock import patch
@@ -160,6 +161,63 @@ class WalletUiTests(unittest.TestCase):
                             restarted.shutdown()
                             thread.join()
 
+    def test_requested_payment_survives_restart_and_reports_reorg(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory)
+            request_id = str(uuid4())
+            recipient = Wallet.generate().address
+            password = Wallet.generate().address
+            fields = {"request_id": request_id, "recipient": recipient,
+                      "atoms": "1", "password": password}
+            with make_server(path, 0, network="discovery") as server:
+                session = server.session
+                session.call("create", {"password": password, "confirmation": password})
+                session.call("mine", {"blocks": 10})
+                branch = session.store().restore()
+                with wallet_writer(path, lock_name=MINER_LOCK):
+                    queued = server.transfer_queue.submit(fields)
+                    self.assertEqual(server.transfer_queue.submit(fields)["submitted_at"],
+                                     queued["submitted_at"])
+                    deadline = monotonic() + 5
+                    while server.session.store().mining_payment() is None and monotonic() < deadline:
+                        sleep(0.02)
+                    self.assertIsNotNone(server.session.store().mining_payment())
+                deadline = monotonic() + 5
+                while server.transfer_queue.status(request_id)["state"] == "queued" and monotonic() < deadline:
+                    sleep(0.02)
+                saved = server.transfer_queue.status(request_id)
+                self.assertEqual(saved["state"], "succeeded")
+
+            with make_server(path, 0, network="discovery") as server:
+                self.assertEqual(server.transfer_queue.submit(fields), saved)
+                self.assertEqual(server.transfer_queue.status(request_id), saved)
+                self.assertEqual(len(server.session.store().payment_receipts()), 1)
+                with self.assertRaisesRegex(ValueError, "ID permintaan"):
+                    server.transfer_queue.submit({**fields, "atoms": "2"})
+                server.session.store().append_batch(
+                    mine_on_tip(branch, recipient, tier=0) for _ in range(2)
+                )
+
+                snapshot = server.session.call("status", {})
+                self.assertEqual(snapshot["payment_receipts"], [])
+                self.assertEqual(snapshot["reorged_payments"][0]["block"], saved["block"])
+                thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
+                thread.start()
+                try:
+                    with closing(HTTPConnection(server.authority, timeout=5)) as connection:
+                        headers = {"Origin": "http://" + server.authority,
+                                   "X-MAXSAVE-Session": server.token,
+                                   "Content-Type": "application/json"}
+                        connection.request("POST", "/api/send-status",
+                                           json.dumps({"request_id": request_id}), headers)
+                        response = connection.getresponse()
+                        self.assertEqual(response.status, 200)
+                        self.assertEqual(json.loads(response.read())["send_job"],
+                                         {**saved, "state": "reorged"})
+                finally:
+                    server.shutdown()
+                    thread.join()
+
     def test_http_wallet_flow_and_cross_origin_rejection(self):
         with TemporaryDirectory() as directory, make_server(Path(directory), 0) as server:
             thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
@@ -197,6 +255,8 @@ class WalletUiTests(unittest.TestCase):
                 status, wallet = request("create", fields)
                 self.assertEqual(status, 200)
                 self.assertEqual(wallet["height"], 0)
+                self.assertEqual(wallet["miner_data_dir"], str(Path(directory).resolve()))
+                self.assertIn(wallet["miner_platform"], ("posix", "windows"))
                 self.assertEqual(request("create", fields)[0], 409)
                 status, mined = request("mine", {"blocks": 4})
                 self.assertEqual((status, mined["height"]), (200, 4))

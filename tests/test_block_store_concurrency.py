@@ -68,3 +68,17 @@ class BlockStoreConcurrencyTests(unittest.TestCase):
             with closing(sqlite3.connect(store.path)) as connection, connection:
                 connection.execute("DELETE FROM blocks WHERE sequence = 2")
             self.assertEqual(store.restore_cached().tip.height, 1)
+
+    def test_cached_restore_revalidates_when_an_earlier_row_changes(self):
+        with TemporaryDirectory() as directory:
+            store = BlockStore(Path(directory) / "blocks.sqlite3", genesis=TESTNET_GENESIS)
+            miner = store.restore()
+            address = Wallet.generate().address
+            for _ in range(3):
+                self.assertIsNotNone(mine_on_tip(miner, address, persist=store.append))
+            self.assertEqual(store.restore_cached().tip, miner.tip)
+
+            with closing(sqlite3.connect(store.path)) as connection, connection:
+                connection.execute("UPDATE blocks SET data = ? WHERE sequence = 1", (b"invalid",))
+            with self.assertRaises(ValueError):
+                store.restore_cached()

@@ -2,6 +2,7 @@
 from contextlib import closing
 from datetime import datetime, timezone
 import json
+from pathlib import Path
 import sqlite3
 
 from .core import Block, GENESIS
@@ -31,7 +32,7 @@ def is_sqlite_busy(error):
 
 class BlockStore:
     def __init__(self, path, *, genesis=GENESIS):
-        self.path = path
+        self.path = Path(path)
         self.genesis = genesis
         self._snapshot = None
         with closing(sqlite3.connect(path)) as connection, connection:
@@ -51,6 +52,30 @@ class BlockStore:
                     sequence INTEGER PRIMARY KEY,
                     data BLOB NOT NULL
                 )
+            """)
+
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS block_snapshot_epoch (
+                    slot INTEGER PRIMARY KEY CHECK (slot = 1),
+                    epoch BLOB NOT NULL
+                )
+            """)
+            connection.execute("INSERT OR IGNORE INTO block_snapshot_epoch VALUES (1, randomblob(16))")
+            # Appends preserve a validated prefix. Any other edit invalidates it.
+            for event in ("UPDATE", "DELETE"):
+                connection.execute(f"""
+                    CREATE TRIGGER IF NOT EXISTS block_snapshot_after_{event.lower()}
+                    AFTER {event} ON blocks
+                    BEGIN
+                        UPDATE block_snapshot_epoch SET epoch = randomblob(16) WHERE slot = 1;
+                    END
+                """)
+            connection.execute("""
+                CREATE TRIGGER IF NOT EXISTS block_snapshot_after_non_tail_insert
+                AFTER INSERT ON blocks WHEN NEW.sequence < (SELECT MAX(sequence) FROM blocks)
+                BEGIN
+                    UPDATE block_snapshot_epoch SET epoch = randomblob(16) WHERE slot = 1;
+                END
             """)
 
             connection.execute("""
@@ -90,6 +115,15 @@ class BlockStore:
                 CREATE TABLE IF NOT EXISTS wallet_payment_failures (
                     submitted_at TEXT PRIMARY KEY,
                     data TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS wallet_payment_requests (
+                    request_id TEXT PRIMARY KEY,
+                    submitted_at TEXT NOT NULL UNIQUE,
+                    recipient TEXT NOT NULL,
+                    atoms TEXT NOT NULL,
+                    outcome TEXT
                 )
             """)
             connection.execute("""
@@ -140,7 +174,7 @@ class BlockStore:
                 ).fetchone()
         return None
 
-    def queue_mining_payment(self, data, submitted_at):
+    def queue_mining_payment(self, data, submitted_at, *, request_id=None):
         with closing(sqlite3.connect(self.path)) as connection, connection:
             changed = connection.execute("""
                 INSERT INTO mining_payment(slot, data, outcome, submitted_at) VALUES (1, ?, NULL, ?)
@@ -150,6 +184,43 @@ class BlockStore:
             """, (data, submitted_at))
             if changed.rowcount != 1:
                 raise ValueError("Masih ada transfer dalam antrean miner.")
+            if request_id is not None:
+                recipient, atoms = json.loads(data)[-1][1][0]
+                recorded = connection.execute("""
+                    INSERT OR IGNORE INTO wallet_payment_requests
+                        (request_id, submitted_at, recipient, atoms)
+                    VALUES (?, ?, ?, ?)
+                """, (request_id, submitted_at, recipient, str(atoms)))
+                if recorded.rowcount != 1:
+                    raise ValueError("Permintaan transfer ini sudah tercatat.")
+
+    @staticmethod
+    def read_payment_request(path, *, request_id=None, submitted_at=None):
+        if not path.is_file():
+            return None
+        with closing(sqlite3.connect(path)) as connection:
+            exists = connection.execute("""
+                SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'wallet_payment_requests'
+            """).fetchone()
+            if not exists:
+                return None
+            if request_id is not None:
+                where, value = "request_id", request_id
+            else:
+                where, value = "submitted_at", submitted_at
+            row = connection.execute(f"""
+                SELECT r.request_id, r.submitted_at, r.recipient, r.atoms,
+                       COALESCE(r.outcome, m.outcome)
+                FROM wallet_payment_requests AS r
+                LEFT JOIN mining_payment AS m ON m.submitted_at = r.submitted_at
+                WHERE r.{where} = ?
+            """, (value,)).fetchone()
+        if row is None:
+            return None
+        request_id, submitted_at, recipient, atoms, outcome = row
+        state = json.loads(outcome) if outcome else {"state": "queued", "stage": "miner"}
+        return {"request_id": request_id, "submitted_at": submitted_at,
+                "recipient": recipient, "atoms": atoms, **state}
 
     def reject_mining_payment(self, data, index, outcome):
         with closing(sqlite3.connect(self.path)) as connection, connection:
@@ -169,6 +240,11 @@ class BlockStore:
         """, (outcome, data, index))
         if changed.rowcount != 1:
             raise ValueError("Antrean miner berubah. Coba lagi.")
+        if outcome is not None:
+            connection.execute("""
+                UPDATE wallet_payment_requests SET outcome = ?
+                WHERE submitted_at = (SELECT submitted_at FROM mining_payment WHERE slot = 1)
+            """, (outcome,))
 
     def payment_receipts(self, limit=10):
         with closing(sqlite3.connect(self.path)) as connection:
@@ -220,15 +296,36 @@ class BlockStore:
         return self._replay(self._block_rows())
 
     def restore_cached(self, *, for_write=False):
-        """Reuse validated history for a sequential reader of this store."""
-        rows = self._block_rows()
+        """Read and validate only newly appended rows while the prefix remains valid."""
         snapshot, self._snapshot = self._snapshot, None
-        if snapshot is not None and rows[:len(snapshot[0])] == snapshot[0]:
-            previous, peer = snapshot
-            self._replay(rows[len(previous):], peer)
-        else:
-            peer = self._replay(rows)
-        self._snapshot = (rows, peer)
+        file_stat = self.path.stat()
+        identity = (file_stat.st_dev, file_stat.st_ino)
+        with closing(sqlite3.connect(self.path)) as connection:
+            connection.execute("BEGIN")
+            row = connection.execute("SELECT genesis_id FROM network_identity WHERE slot = 1").fetchone()
+            if row != (self.genesis.header.block_id,):
+                raise ValueError("Database belongs to a different MAXSAVE network.")
+            has_epoch = connection.execute("""
+                SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'block_snapshot_epoch'
+            """).fetchone()
+            epoch = (connection.execute("SELECT epoch FROM block_snapshot_epoch WHERE slot = 1").fetchone()
+                     if has_epoch else None)
+            peer, last_row = None, None
+            if snapshot is not None and epoch is not None and snapshot[:2] == (identity, epoch):
+                _, _, previous, validated = snapshot
+                if previous is None or connection.execute(
+                    "SELECT data FROM blocks WHERE sequence = ?", (previous[0],)
+                ).fetchone() == (previous[1],):
+                    last_row, peer = previous, validated
+            if last_row is None:
+                rows = connection.execute("SELECT sequence, data FROM blocks ORDER BY sequence").fetchall()
+            else:
+                rows = connection.execute("""
+                    SELECT sequence, data FROM blocks WHERE sequence > ? ORDER BY sequence
+                """, (last_row[0],)).fetchall()
+
+        peer = self._replay(((data,) for _, data in rows), peer)
+        self._snapshot = (identity, epoch, rows[-1] if rows else last_row, peer)
         return peer.copy() if for_write else peer
 
     def _replay(self, rows, peer=None):

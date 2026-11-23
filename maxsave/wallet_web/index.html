@@ -88,13 +88,28 @@
       </section>
       <section data-local-writer>
         <h2 data-en="Send to another wallet">Kirim ke wallet lain</h2>
-        <form id="send" novalidate aria-describedby="send-progress">
-          <label data-en="Recipient address">Alamat penerima <input name="recipient" dir="ltr" spellcheck="false" required></label>
-          <label data-en="Amount in test MSV">Jumlah MSV uji <input name="msv" inputmode="decimal" placeholder="0,00000001" maxlength="17" required></label>
+        <div id="transfer-entry">
+          <form id="send" novalidate aria-describedby="send-progress">
+            <label data-en="Recipient address">Alamat penerima <input name="recipient" dir="ltr" spellcheck="false" required></label>
+            <label data-en="Amount in test MSV">Jumlah MSV uji <input name="msv" inputmode="decimal" dir="ltr" placeholder="0,00000001" maxlength="19" aria-describedby="amount-format" required></label>
+            <button data-en="Review transfer">Periksa transfer</button>
+          </form>
+          <p id="amount-format" data-en="Use a period for decimals and commas for thousands. Example 5,900.25 MSV.">Gunakan koma untuk desimal dan titik untuk ribuan. Contoh 5.900,25 MSV.</p>
+        </div>
+        <form id="confirm-send" novalidate hidden aria-labelledby="confirm-send-title" aria-describedby="send-progress">
+          <div class="transfer-review">
+            <h3 id="confirm-send-title" data-en="Review transfer">Periksa transfer</h3>
+            <dl>
+              <div><dt data-en="Amount">Nominal</dt><dd id="confirm-amount"></dd></div>
+              <div><dt data-en="Network">Jaringan</dt><dd id="confirm-network"></dd></div>
+              <div class="transfer-recipient"><dt data-en="Recipient address">Alamat penerima</dt><dd><code id="confirm-recipient" dir="ltr" translate="no"></code></dd></div>
+            </dl>
+          </div>
           <label data-en="Sender password">Kata sandi pengirim <input name="password" type="password" autocomplete="current-password" required></label>
-          <button data-en="Sign and send">Tandatangani dan kirim</button>
+          <button type="submit" data-en="Sign and send">Tandatangani dan kirim</button>
+          <button id="edit-transfer" type="button" data-en="Edit transfer">Ubah transfer</button>
         </form>
-        <p data-en="The transfer is recorded in a block. Its mining reward stays pending until you mine again.">Transfer langsung masuk ke blok. Reward mining dari blok transfer tetap menunggu sampai kamu menambang sendiri.</p>
+        <p data-en="The signed transfer waits in the queue until a miner includes it in a block.">Transfer yang sudah ditandatangani menunggu di antrean sampai miner memasukkannya ke blok.</p>
       </section>
       <section class="secondary">
         <h2 data-en="Transaction history">Riwayat transaksi</h2>
@@ -129,7 +144,7 @@
         <p data-en="Copy the command with this wallet address and paste it into Terminal from the MAXSAVE folder. Press Ctrl+C to stop.">Salin perintah yang sudah berisi alamat wallet ini. Tempel di Terminal dari folder MAXSAVE. Tekan Ctrl+C untuk berhenti.</p>
         <p><code id="miner-command" dir="ltr" translate="no"></code></p>
         <button id="copy-miner" type="button" data-en="Copy miner command">Salin perintah miner</button>
-        <p data-en="For a custom wallet directory, add &lt;code&gt;--data-dir&lt;/code&gt; before &lt;code&gt;mine-cpu&lt;/code&gt;.">Jika wallet memakai direktori khusus, tambahkan <code>--data-dir</code> sebelum <code>mine-cpu</code>.</p>
+        <p id="miner-powershell" hidden data-en="On Windows, run this command in PowerShell.">Di Windows, jalankan perintah ini di PowerShell.</p>
       </section>
     </div>
   </main>
