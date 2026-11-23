@@ -86,10 +86,23 @@ async function copyValue(value, message) {
 
 let renderedHistory = "";
 
+function formatTransactionTime(value) {
+  if (!value) return "";
+  // Python may store microseconds. Older browsers expect three fractional digits.
+  const date = new Date(value.replace(/(\.\d{3})\d+/, "$1"));
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString(language.value, {
+    day: "numeric", month: "short", year: "numeric",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+    hour12: false, timeZoneName: "short"
+  });
+}
+
 function transferDetails(job) {
   if (!job.recipient || !job.atoms) return "";
-  const date = job.submitted_at ? new Date(job.submitted_at).toLocaleString(language.value) : "";
-  return (date ? date + " · " : "") + formatMsv(job.atoms) +
+  const date = formatTransactionTime(job.submitted_at) ||
+    t("Waktu pengiriman tidak tercatat", "Submission time unavailable");
+  return date + " · " + formatMsv(job.atoms) +
     t(" ke ", " to ") + job.recipient;
 }
 
@@ -116,7 +129,7 @@ function showHistory(data) {
   for (const entry of rows) {
     const row = table.insertRow();
     const date = entry.submitted_at || entry.received_at;
-    row.insertCell().textContent = date ? new Date(date).toLocaleString(language.value) : "—";
+    row.insertCell().textContent = formatTransactionTime(date) || "—";
     row.insertCell().textContent = entry.incoming ? t("Masuk", "Incoming") : t("Keluar", "Outgoing");
     const address = row.insertCell();
     address.dir = "ltr";
@@ -186,7 +199,8 @@ function show(data) {
   document.querySelector("#send").hidden = Boolean(pending);
   if (pending) {
     document.querySelector("#pending-text").textContent =
-      "Transfer " + formatMsv(pending.atoms) + t(" menunggu blok. Jalankan miner untuk mencatatnya.", " is waiting for a block. Run the miner to record it.");
+      transferDetails(pending) + " · " +
+      t("Menunggu miner memasukkannya ke blok.", "Waiting for the miner to include it in a block.");
   }
   const receipt = document.querySelector("#receipt");
   if (pending) receipt.hidden = true;

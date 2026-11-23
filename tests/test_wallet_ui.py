@@ -221,11 +221,13 @@ class WalletUiTests(unittest.TestCase):
                         self.assertEqual(accepted, 202)
                         self.assertEqual(envelope["send_job"]["stage"], "signing")
                         self.assertEqual(envelope["send_job"]["recipient"], recipient)
+                        submitted_at = envelope["send_job"]["submitted_at"]
                         status, job_status = request("send-status", {})
                         self.assertEqual((status, job_status["send_job"]["state"]), (200, "queued"))
                         self.assertIn(job_status["send_job"]["stage"], ("signing", "miner"))
                     self.assertEqual(request("send-queue", spend)[0], 400)
                     queued = wait_for_job("queued", stage="miner")
+                    self.assertEqual(queued["send_job"]["submitted_at"], submitted_at)
                     self.assertEqual(queued["height"], before_queue["height"])
                     self.assertEqual(queued["spendable_next_block_atoms"],
                                      before_queue["spendable_next_block_atoms"])
@@ -238,6 +240,7 @@ class WalletUiTests(unittest.TestCase):
                 self.assertEqual(saved["height"], before_queue["height"] + 1)
                 self.assertEqual(saved["send_job"]["height"], saved["height"])
                 self.assertEqual(saved["send_job"]["atoms"], "1")
+                self.assertEqual(saved["send_job"]["submitted_at"], submitted_at)
                 self.assertNotIn("reserved_transfer_atoms", saved)
                 self.assertEqual(saved["payment_receipts"], [saved["send_job"]])
                 self.assertEqual(saved["recent_outputs"], [])

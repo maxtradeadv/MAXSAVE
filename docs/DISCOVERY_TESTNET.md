@@ -94,6 +94,10 @@ network work.
 
 After a signed package is saved, the wallet reserves its payment amount
 in the available-balance display. It keeps the on-chain balance separate.
+The transfer notice starts with the original submission date and time in
+the browser's time zone. Reloading the page preserves the submission
+time recorded with the signed package. An older pending transfer without
+a saved timestamp shows that its submission time is unavailable.
 On failure, the reservation is released. On success, the payment block
 determines the balance and the wallet removes the reservation without
 deducting twice. The submission date, amount, destination and block
