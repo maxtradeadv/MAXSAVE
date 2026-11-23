@@ -80,11 +80,12 @@ no longer valid when the miner checks them, the wallet reports a failure.
 
 There is one queued payment package per data directory. Once signed and
 saved, it survives restarting the browser, wallet, or miner. The
-password is never stored in the queue. If no continuous miner is running,
-the open wallet can mine queued transactions using the existing local
-test mode. After a wallet restart, an already signed package is visible
-and can be processed by starting `mine-cpu`. Restart both apps when
-upgrading from a miner that held the directory lock for its lifetime.
+password is never stored in the queue. The sending wallet resumes a saved
+signed package when it starts. If a continuous miner holds the miner lock,
+that miner can include the next transaction. When the lock is free, the
+wallet mines the blocks needed for the package in the local test profile.
+Recovery uses the saved signatures and continues from the saved position
+in the package. A receive-only wallet does not start recovery.
 
 This is a local signed queue shared by the wallet and miner on the same
 testnet database. Existing peer connections relay validated blocks.

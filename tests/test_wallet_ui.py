@@ -1,3 +1,4 @@
+from contextlib import closing
 from http.client import HTTPConnection
 import json
 from pathlib import Path
@@ -9,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from maxsave.block_store import BlockStore
-from maxsave.local import MINER_LOCK, mine_saved, wallet_writer
+from maxsave.local import MINER_LOCK, mine_saved, prepare_mining_payment, wallet_writer
 from maxsave.miner import mine_on_tip
 from maxsave.transfer_proof import inspect_block, recent_wallet_outputs
 from maxsave.wallet import Wallet
@@ -110,6 +111,54 @@ class WalletUiTests(unittest.TestCase):
                              [(recipient, int(available))])
             self.assertIn(outcome["block"], store.block_dates([outcome["block"]]))
             self.assertIsNone(store.mining_payment(queued_only=True))
+
+    def test_wallet_server_resumes_legacy_signed_payment_when_miner_stops(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory)
+            wallet = WalletSession(path, network="discovery")
+            password = Wallet.generate().address
+            wallet.call("create", {"password": password, "confirmation": password})
+            wallet.call("mine", {"blocks": 6})
+            store = wallet.store()
+            peer = store.restore()
+            recipient = Wallet.generate().address
+            atoms = 1
+            package = prepare_mining_payment(peer, store, wallet.unlock(password), recipient, atoms)
+            store.queue_mining_payment(package, None)
+
+            with make_server(path, 0, receive_only=True, network="discovery") as receiver:
+                receiver.transfer_queue.resume()
+                self.assertIsNone(receiver.transfer_queue._worker)
+                self.assertEqual(store.mining_payment(queued_only=True), (package, None, 0, None))
+
+            with make_server(path, 0, network="discovery") as restarted:
+                delivered = Event()
+                restarted.wake_relay = delivered.set
+                thread = Thread(target=restarted.serve_forever, kwargs={"poll_interval": 0.05})
+                with patch("maxsave.wallet_ui.open_wallet", side_effect=AssertionError("key reopened")):
+                    try:
+                        with wallet_writer(path, lock_name=MINER_LOCK):
+                            thread.start()
+                            with closing(HTTPConnection(restarted.authority, timeout=5)) as connection:
+                                connection.request("GET", "/")
+                                response = connection.getresponse()
+                                self.assertEqual(response.status, 200)
+                                response.read()
+                            self.assertEqual(restarted.transfer_queue.status()["stage"], "miner")
+                            self.assertEqual(store.restore().tip.height, peer.tip.height)
+                        self.assertTrue(delivered.wait(5))
+                        result = restarted.transfer_queue.status()
+                        self.assertEqual(result["state"], "succeeded")
+                        self.assertEqual(result["recipient"], recipient)
+                        self.assertEqual(result["atoms"], str(atoms))
+                        self.assertIsNone(result["submitted_at"])
+                        self.assertEqual(result["height"], peer.tip.height + 1)
+                        self.assertEqual([json.loads(row) for row in store.payment_receipts()], [result])
+                        self.assertIsNone(store.mining_payment(queued_only=True))
+                    finally:
+                        if thread.ident is not None:
+                            restarted.shutdown()
+                            thread.join()
 
     def test_http_wallet_flow_and_cross_origin_rejection(self):
         with TemporaryDirectory() as directory, make_server(Path(directory), 0) as server:

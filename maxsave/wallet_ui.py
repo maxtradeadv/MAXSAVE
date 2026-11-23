@@ -177,7 +177,7 @@ class TransferQueue:
 
     def __init__(self, session, notify):
         # The HTTP server and worker use separate store snapshots.
-        self._session = WalletSession(session.directory, network=session.network)
+        self._session = WalletSession(session.directory, receive_only=session.receive_only, network=session.network)
         self._notify = notify
         self._lock = Lock()
         self._closed = Event()
@@ -192,11 +192,30 @@ class TransferQueue:
         saved = BlockStore.read_mining_payment(self._session.store_path)
         # SQLite is authoritative once this exact submission was persisted.
         if saved is not None and (current is None or saved[3] == current["submitted_at"]):
-            recipient, atoms = json.loads(saved[0])[-1][1][0]
-            details = {"recipient": recipient, "atoms": str(atoms), "submitted_at": saved[3]}
             state = json.loads(saved[1]) if saved[1] is not None else {"state": "queued", "stage": "miner"}
-            return {**details, **state}
+            return {**self._saved_details(saved), **state}
         return current
+
+    @staticmethod
+    def _saved_details(saved):
+        recipient, atoms = json.loads(saved[0])[-1][1][0]
+        return {"recipient": recipient, "atoms": str(atoms), "submitted_at": saved[3]}
+
+    def resume(self):
+        if self._session.receive_only:
+            return
+        with self._lock:
+            if self._closed.is_set() or (self._worker is not None and self._worker.is_alive()):
+                return
+            saved = BlockStore.read_mining_payment(self._session.store_path)
+            if saved is None or saved[1] is not None:
+                return
+            try:
+                address = _default_address(self._session.wallet_path)
+            except ValueError:
+                return  # Try again when the user opens the wallet and restores its public metadata.
+            details = self._saved_details(saved)
+            self._start(details, "miner", self._resume_payment, address, saved)
 
     def submit(self, prepared):
         with self._lock:
@@ -211,15 +230,17 @@ class TransferQueue:
             _, recipient, atoms = prepared
             details = {"recipient": recipient, "atoms": str(atoms),
                        "submitted_at": datetime.now(timezone.utc).isoformat()}
-            queued = {**details, "state": "queued", "stage": "signing"}
-            self._job = queued
-            self._worker = Thread(target=self._run, args=(list(prepared), details), daemon=True)
-            self._worker.start()
-            return queued
+            return self._start(details, "signing", self._process, list(prepared), details)
 
-    def _run(self, prepared, details):
+    def _start(self, details, stage, process, *args):
+        self._job = {**details, "state": "queued", "stage": stage}
+        self._worker = Thread(target=self._run, args=(details, process, *args), daemon=True)
+        self._worker.start()
+        return self._job
+
+    def _run(self, details, process, *args):
         try:
-            result = self._process(prepared, details)
+            result = process(*args)
         except (ValueError, TypeError) as exc:
             result = {"state": "failed", "error": str(exc)}
         except (OSError, sqlite3.Error):
@@ -228,7 +249,7 @@ class TransferQueue:
         except Exception:
             result = {"state": "failed",
                       "error": "Proses transfer terhenti. Periksa riwayat sebelum mencoba lagi."}
-        if result["state"] == "failed":
+        if result["state"] == "failed" and details["submitted_at"] is not None:
             try:
                 saved = BlockStore.read_mining_payment(self._session.store_path)
                 if saved is None or saved[3] != details["submitted_at"]:
@@ -254,9 +275,17 @@ class TransferQueue:
         store.queue_mining_payment(data, details["submitted_at"])
         with self._lock:
             self._job = {**details, "state": "queued", "stage": "miner"}
+        return self._mine_payment(store, address, data, details["submitted_at"])
+
+    def _resume_payment(self, address, saved):
+        store = self._session.store()
+        store.restore_cached()
+        return self._mine_payment(store, address, saved[0], saved[3])
+
+    def _mine_payment(self, store, address, data, submitted_at):
         while not self._closed.is_set():
             payment = store.mining_payment()
-            if payment is None or payment[0] != data:
+            if payment is None or payment[0] != data or payment[3] != submitted_at:
                 raise ValueError("Antrean miner berubah. Periksa riwayat.")
             if payment[1] is not None:
                 return json.loads(payment[1])
@@ -285,6 +314,10 @@ class TransferQueue:
 
 
 class WalletHTTPServer(ThreadingHTTPServer):
+    def serve_forever(self, poll_interval=0.5):
+        self.transfer_queue.resume()
+        super().serve_forever(poll_interval)
+
     def server_close(self):
         if hasattr(self, "transfer_queue"):
             self.transfer_queue.close()
@@ -351,11 +384,15 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 with self.server.session_lock:
                     result = self.server.session.call(action, data)
+                if action == "open":
+                    self.server.transfer_queue.resume()
             if action == "status":
                 latest_job = self.server.transfer_queue.status()
                 # Pair the reservation with the balance snapshot. A commit after the
                 # read still needs its reservation until the new height is visible.
-                if latest_job and latest_job.get("height", 0) <= result.get("height", 0):
+                # Leave a newly observed failure for the next snapshot with its history.
+                if (latest_job and latest_job["state"] != "failed"
+                        and latest_job.get("height", 0) <= result.get("height", 0)):
                     job = latest_job
         except InvalidWalletPassword as exc:
             self._json(400, {"code": "invalid_wallet_password", "error": str(exc)})
