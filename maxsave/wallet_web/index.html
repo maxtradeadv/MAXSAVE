@@ -35,10 +35,20 @@
     </div>
   </header>
   <main>
-    <p id="receiver-mode" hidden data-en="Receive mode. Balances update as blocks arrive.">Mode penerima. Saldo diperbarui saat blok masuk.</p>
-    <p id="relay-status" role="status" hidden></p>
-    <p id="status" role="status">Membaca wallet…</p>
-    <p id="session-recovery" hidden><a href="/" data-en="Reload wallet">Muat ulang wallet</a></p>
+    <div id="notices">
+      <p id="receiver-mode" hidden data-en="Receive mode. Balances update as blocks arrive.">Mode penerima. Saldo diperbarui saat blok masuk.</p>
+      <p id="relay-status" role="status" hidden></p>
+      <p id="status" role="status">Membaca wallet…</p>
+      <p id="session-recovery" hidden><a href="/" data-en="Reload wallet">Muat ulang wallet</a></p>
+      <p id="send-progress" role="status" aria-atomic="true" hidden></p>
+      <p id="password-status" role="status" aria-atomic="true" hidden></p>
+      <p id="receipt" hidden></p>
+      <p id="block" hidden></p>
+      <div id="pending" hidden>
+        <p id="pending-text"></p>
+        <button id="cancel-transfer" type="button" data-en="Cancel queued transfer">Batalkan antrean</button>
+      </div>
+    </div>
     <section id="setup" hidden>
       <h2 data-en="Create an encrypted wallet">Buat wallet terenkripsi</h2>
       <form id="create">
@@ -79,13 +89,7 @@
           <label data-en="Sender password">Kata sandi pengirim <input name="password" type="password" autocomplete="current-password" required></label>
           <button data-en="Sign and send">Tandatangani dan kirim</button>
         </form>
-        <p id="send-progress" role="status" aria-atomic="true" hidden></p>
         <p data-en="The transfer is recorded in a block. Its mining reward stays pending until you mine again.">Transfer langsung masuk ke blok. Reward mining dari blok transfer tetap menunggu sampai kamu menambang sendiri.</p>
-        <div id="pending" hidden>
-          <p id="pending-text"></p>
-          <button id="cancel-transfer" type="button" data-en="Cancel queued transfer">Batalkan antrean</button>
-        </div>
-        <p id="receipt" hidden></p>
       </section>
       <section class="secondary">
         <h2 data-en="Incoming transaction history">Riwayat transaksi masuk</h2>
@@ -102,7 +106,6 @@
           <label data-en="Repeat new password">Ulangi kata sandi baru <input name="confirmation" type="password" autocomplete="new-password" required></label>
           <button data-en="Change password">Ganti kata sandi</button>
         </form>
-        <p id="password-status" role="status" aria-atomic="true" hidden></p>
       </section>
       <section class="secondary" data-local-writer>
         <h2 data-en="CPU mining instructions">Petunjuk mining CPU</h2>
@@ -110,7 +113,6 @@
         <p><code id="miner-command" dir="ltr" translate="no"></code></p>
         <button id="copy-miner" type="button" data-en="Copy miner command">Salin perintah miner</button>
         <p data-en="For a custom wallet directory, add &lt;code&gt;--data-dir&lt;/code&gt; before &lt;code&gt;mine-cpu&lt;/code&gt;.">Jika wallet memakai direktori khusus, tambahkan <code>--data-dir</code> sebelum <code>mine-cpu</code>.</p>
-        <p id="block" hidden></p>
       </section>
     </div>
   </main>

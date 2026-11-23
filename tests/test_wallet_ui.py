@@ -152,7 +152,8 @@ class WalletUiTests(unittest.TestCase):
                 for rejected_password in (password, Wallet.generate().address):
                     with self.subTest(password_kind="old or arbitrary"):
                         self.assertEqual(request("open", {"password": rejected_password})[0], 400)
-                        self.assertEqual(request("send-queue", {**spend, "password": rejected_password})[0], 400)
+                        rejected, diagnostic = request("send-queue", {**spend, "password": rejected_password})
+                        self.assertEqual((rejected, diagnostic["code"]), (400, "invalid_wallet_password"))
                         self.assertEqual(request("send-status", {}), (200, {"send_job": None}))
                         self.assertEqual(request("status", {})[1], after)
                 self.assertEqual(request("open", {"password": replacement})[0], 200)

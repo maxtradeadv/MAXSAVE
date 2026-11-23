@@ -35,6 +35,10 @@ def _summary(address, tip, reward_cutoff=None):
     return summary
 
 
+class InvalidWalletPassword(ValueError):
+    pass
+
+
 class WalletSession:
     def __init__(self, directory, *, receive_only=False, network="local"):
         self.directory = directory
@@ -67,7 +71,7 @@ class WalletSession:
         try:
             return open_wallet(self.wallet_path, password.encode())
         except (ValueError, TypeError) as exc:
-            raise ValueError("Wallet tidak bisa dibuka. Periksa kata sandi.") from exc
+            raise InvalidWalletPassword("Wallet tidak bisa dibuka. Periksa kata sandi.") from exc
 
     def commit_send(self, wallet, recipient, atoms):
         store = self.store()
@@ -310,6 +314,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 with self.server.session_lock:
                     result = self.server.session.call(action, data)
+        except InvalidWalletPassword as exc:
+            self._json(400, {"code": "invalid_wallet_password", "error": str(exc)})
         except WalletWriterBusy as exc:
             self._json(409, {"code": "writer_busy", "error": str(exc)})
         except FileExistsError:

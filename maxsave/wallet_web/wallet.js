@@ -163,6 +163,7 @@ let sessionExpired = false;
 
 function showExpiredSession() {
   sessionExpired = true;
+  if (sendProgress.dataset.state === "checking") sendProgress.hidden = true;
   status.textContent = t("Sesi wallet sudah berakhir. Muat ulang halaman sebelum mengirim.",
                          "The wallet session has ended. Reload the page before sending.");
   document.querySelector("#session-recovery").hidden = false;
@@ -178,6 +179,7 @@ async function request(action, body, signal) {
   const data = await response.json();
   if (!response.ok) {
     const error = new Error(data.error || t("Operasi gagal.", "Operation failed."));
+    error.invalidPassword = response.status === 400 && data.code === "invalid_wallet_password";
     error.sessionExpired = response.status === 403 && data.code === "session_expired";
     throw error;
   }
@@ -239,8 +241,9 @@ async function call(action, body) {
   language.disabled = true;
   for (const button of document.querySelectorAll("button")) button.disabled = true;
   if (action === "send") {
-    showSendNotice("queued", t("Permintaan transfer sedang dikirim ke wallet…",
-                               "Submitting the transfer to the wallet…"));
+    passwordStatus.hidden = true;
+    showSendNotice("checking", t("Memeriksa kata sandi sebelum mengantrekan transfer…",
+                                 "Checking the password before queuing the transfer…"));
   }
   if (action === "password") {
     passwordStatus.textContent = t("Memeriksa kata sandi…", "Checking the password…");
@@ -266,7 +269,10 @@ async function call(action, body) {
     }[action];
   } catch (error) {
     if (action === "send" && !error.sessionExpired) {
-      const message = error.name === "AbortError" ?
+      const message = error.invalidPassword ?
+        t("Kata sandi salah. Transfer tidak masuk antrean.",
+          "Incorrect password. The transfer was not queued.") :
+        error.name === "AbortError" ?
         t("Wallet belum menjawab. Periksa status atau riwayat sebelum mengirim ulang.",
           "The wallet has not answered. Check the status or history before sending again.") :
         t("Permintaan transfer gagal. ", "Transfer request failed. ") + error.message;
@@ -277,8 +283,8 @@ async function call(action, body) {
       return;
     }
     if (action === "password") passwordStatus.textContent = error.message;
-    else status.textContent = error.message;
-    if (action === "send") {
+    else if (action !== "send") status.textContent = error.message;
+    if (action === "send" && !error.invalidPassword) {
       try {
         const snapshot = await request("send-status", {});
         if (snapshot.send_job?.state === "queued") {
@@ -288,7 +294,7 @@ async function call(action, body) {
       } catch (statusError) {
         if (statusError.sessionExpired) showExpiredSession();
       }
-    } else if (action !== "status") {
+    } else if (action !== "status" && action !== "send") {
       // A multi-block mining request may have committed a prefix before failing.
       try {
         const snapshot = await request("status", {});
