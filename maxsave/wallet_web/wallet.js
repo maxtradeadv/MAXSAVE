@@ -178,52 +178,56 @@ async function request(action, body) {
   if (!response.ok) {
     const error = new Error(data.error || t("Operasi gagal.", "Operation failed."));
     error.sessionExpired = response.status === 403 && data.code === "session_expired";
-    error.writerBusy = response.status === 409 && data.code === "writer_busy";
     throw error;
   }
   return data;
 }
 
-async function sendWhenReady(body, progress) {
-  // Only retry an explicit refusal before the server obtained the write lock.
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await request("send", body);
-    } catch (error) {
-      if (!error.writerBusy) throw error;
-      if (attempt === 2) {
-        throw new Error(t("Transfer belum diproses karena wallet masih sibuk. Coba lagi setelah proses lain selesai.",
-                          "The transfer was not processed because the wallet is still busy. Try again when the other operation finishes."));
-      }
-      progress.textContent = t("Menunggu giliran menyimpan transfer…",
-                               "Waiting for a turn to save the transfer…");
-      await new Promise(resolve => setTimeout(resolve, 250));
-    }
+let sendQueued = false;
+const sendButton = document.querySelector('#send button[type="submit"], #send button');
+const sendProgress = document.querySelector("#send-progress");
+
+function showSendJob(job) {
+  sendQueued = job?.state === "queued";
+  sendButton.disabled = sendQueued || busy || sessionExpired;
+  sendProgress.hidden = !job;
+  if (!job) return;
+
+  let message;
+  if (sendQueued) {
+    message = t("Transfer masuk antrean. Menunggu giliran menyimpan…",
+                "Transfer queued. Waiting to save…");
+  } else if (job.state === "succeeded") {
+    message = t("Transfer berhasil disimpan di blok ", "Transfer saved in block ") + job.height + ".";
+  } else {
+    message = t("Transfer gagal. ", "Transfer failed. ") + job.error;
   }
+  if (sendProgress.textContent !== message) sendProgress.textContent = message;
 }
 
 async function call(action, body) {
-  if (busy || sessionExpired) return;
+  if (busy || sessionExpired || (action === "send" && sendQueued)) return;
   busy = true;
   revision++;
   language.disabled = true;
   for (const button of document.querySelectorAll("button")) button.disabled = true;
-  const progress = document.querySelector("#send-progress");
   if (action === "send") {
-    progress.textContent = t("Menyiapkan transfer…", "Preparing transfer…");
-    progress.hidden = false;
+    sendProgress.textContent = t("Menyiapkan transfer…", "Preparing transfer…");
+    sendProgress.hidden = false;
   }
   status.textContent = action === "send" ? "" : t("Memproses…", "Working…");
   try {
-    const data = action === "send" ? await sendWhenReady(body, progress) : await request(action, body);
-    if (action !== "password") show(data);
+    const data = await request(action === "send" ? "send-queue" : action, body);
+    if (action !== "password" && action !== "send") show(data);
+    if (action === "status" || action === "send") showSendJob(data.send_job);
     status.textContent = {
       status: "", create: t("Wallet tersimpan.", "Wallet saved."), open: t("Alamat wallet dipulihkan.", "Wallet address restored."),
-      mine: data.blocks_mined + t(" blok tersimpan.", " blocks saved."), send: t("Transfer tersimpan pada rantai lokal.", "Transfer recorded on the local chain."),
+      mine: data.blocks_mined + t(" blok tersimpan.", " blocks saved."), send: "",
       cancel: t("Transfer dikeluarkan dari antrean.", "Transfer removed from the queue."),
       password: t("Kata sandi diganti. Buat cadangan wallet baru.", "Password changed. Create a new wallet backup.")
     }[action];
   } catch (error) {
+    if (action === "send") sendProgress.hidden = true;
     if (error.sessionExpired) {
       showExpiredSession();
       return;
@@ -232,24 +236,26 @@ async function call(action, body) {
     if (action !== "status") {
       // A multi-block mining request may have committed a prefix before failing.
       try {
-        show(await request("status", {}));
+        const snapshot = await request("status", {});
+        show(snapshot);
+        showSendJob(snapshot.send_job);
       } catch (refreshError) {
         if (refreshError.sessionExpired) showExpiredSession();
         // Otherwise keep the original diagnostic visible.
       }
     }
   } finally {
-    progress.hidden = true;
     busy = false;
     language.disabled = false;
     for (const button of document.querySelectorAll("button")) button.disabled = sessionExpired;
+    if (sendQueued) sendButton.disabled = true;
   }
 }
 
 for (const form of forms) {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (sessionExpired) return;
+    if (sessionExpired || busy || (form.id === "send" && sendQueued)) return;
     const data = Object.fromEntries(new FormData(form));
     if (form.id === "send") {
       try {
@@ -291,8 +297,12 @@ setInterval(async () => {
     const refreshWallet = receiveOnly || walletOpen;
     const data = await request(refreshWallet ? "status" : "sync", {});
     if (version === revision && !busy) {
-      if (refreshWallet) show(data);
-      else showRelay(data.sync);
+      if (refreshWallet) {
+        show(data);
+        showSendJob(data.send_job);
+      } else {
+        showRelay(data.sync);
+      }
     }
   } catch (error) {
     if (error.sessionExpired) {

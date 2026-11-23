@@ -6,14 +6,18 @@ import json
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
 import sqlite3
+from threading import Event, Lock, Thread
+from time import monotonic
 
 from .block_store import BlockStore
 from .lan_sync import relay_lan
+from .ledger import CAP
 from .local import (
     WalletWriterBusy, _default_address, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet, pending_summary, send_saved, wallet_writer,
 )
 from .network import NETWORKS, NETWORK_LABELS, default_data_dir
 from .peer import LocalPeer, local_host
+from .signing import decode_hex
 from .transfer_proof import recent_wallet_outputs
 
 
@@ -46,6 +50,30 @@ class WalletSession:
         if self._store is None:
             self._store = BlockStore(self.store_path, genesis=self.genesis)
         return self._store
+
+    def prepare_send(self, data):
+        if self.receive_only:
+            raise ValueError("Mode penerima LAN hanya menerima blok.")
+        recipient = data.get("recipient")
+        decode_hex(recipient, 32)
+        atoms = data.get("atoms")
+        if (not isinstance(atoms, str) or not 1 <= len(atoms) <= 16
+                or not atoms.isascii() or not atoms.isdecimal() or not 0 < int(atoms) <= CAP):
+            raise ValueError("Jumlah MSV tidak valid.")
+        return self.unlock(data.get("password")), recipient, int(atoms)
+
+    def unlock(self, password):
+        if not isinstance(password, str) or not password:
+            raise ValueError("Masukkan kata sandi wallet.")
+        try:
+            return open_wallet(self.wallet_path, password.encode())
+        except (ValueError, TypeError) as exc:
+            raise ValueError("Wallet tidak bisa dibuka. Periksa kata sandi.") from exc
+
+    def commit_send(self, wallet, recipient, atoms):
+        store = self.store()
+        peer = store.restore_cached(for_write=True)
+        return send_saved(peer, store, wallet, recipient, atoms), peer
 
     def call(self, action, data):
         if action in ("mine", "send", "cancel") and not self.receive_only:
@@ -84,42 +112,33 @@ class WalletSession:
             change_wallet_password(self.wallet_path, current.encode(), replacement.encode())
             return {"password_changed": True}
 
-        if action in ("create", "open", "send"):
+        if action in ("create", "open"):
             password = data.get("password")
-            if not isinstance(password, str) or not password:
-                raise ValueError("Masukkan kata sandi wallet.")
             if action == "create":
+                if not isinstance(password, str) or not password:
+                    raise ValueError("Masukkan kata sandi wallet.")
                 if password != data.get("confirmation"):
                     raise ValueError("Kedua kata sandi berbeda.")
                 self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
                 wallet = create_wallet(self.wallet_path, password.encode())
             else:
-                try:
-                    wallet = open_wallet(self.wallet_path, password.encode())
-                except (ValueError, TypeError) as exc:
-                    raise ValueError("Wallet tidak bisa dibuka. Periksa kata sandi.") from exc
-            if action in ("create", "open"):
-                _save_address(self.wallet_path, wallet.address)
-                return self.call("status", {})
+                wallet = self.unlock(password)
+            _save_address(self.wallet_path, wallet.address)
+            return self.call("status", {})
 
-        if action == "mine":
+        if action == "send":
+            wallet, recipient, atoms = self.prepare_send(data)
+            address, count = wallet.address, 1
+            result, peer = self.commit_send(wallet, recipient, atoms)
+            store = self.store()
+            confirmation = {**result["confirmed_transfer"], "height": result["height"]}
+        else:
             address = _default_address(self.wallet_path)
             count = data.get("blocks")
             if type(count) is not int or not 1 <= count <= 10:
                 raise ValueError("Pilih 1 sampai 10 blok.")
-        else:
-            address, count = wallet.address, 1
-        store = self.store()
-        peer = store.restore_cached(for_write=True)
-        if action == "send":
-            atoms = data.get("atoms")
-            if not isinstance(atoms, str) or not 1 <= len(atoms) <= 16:
-                raise ValueError("Jumlah atom harus bilangan bulat positif.")
-            if not atoms.isascii() or not atoms.isdecimal():
-                raise ValueError("Jumlah atom harus bilangan bulat positif.")
-            result = send_saved(peer, store, wallet, data.get("recipient"), int(atoms))
-            confirmation = {**result["confirmed_transfer"], "height": result["height"]}
-        else:
+            store = self.store()
+            peer = store.restore_cached(for_write=True)
             confirmation = None
             for _ in range(count):
                 result = mine_saved(peer, store, address)
@@ -134,6 +153,70 @@ class WalletSession:
             summary["confirmed_transfer"] = confirmation
             summary["recipient_balance"] = _summary(confirmation["recipient"], peer.tip, cutoff)
         return summary
+
+
+class TransferQueue:
+    """One authorized transfer per running wallet server."""
+
+    def __init__(self, session, notify, *, wait_seconds=60):
+        # The HTTP server and worker use separate store snapshots.
+        self._session = WalletSession(session.directory, network=session.network)
+        self._notify = notify
+        self._wait_seconds = wait_seconds
+        self._lock = Lock()
+        self._closed = Event()
+        self._job = None
+        self._worker = None
+
+    def status(self):
+        with self._lock:
+            return self._job
+
+    def submit(self, prepared):
+        with self._lock:
+            if self._job is not None and self._job["state"] == "queued":
+                raise ValueError("Masih ada transfer dalam antrean wallet.")
+            queued = {"state": "queued"}
+            self._job = queued
+            self._worker = Thread(target=self._run, args=prepared, daemon=True)
+            self._worker.start()
+            return queued
+
+    def _run(self, wallet, recipient, atoms):
+        deadline = monotonic() + self._wait_seconds
+        result = {"state": "failed",
+                  "error": "Antrean kedaluwarsa. Wallet belum mendapat giliran menyimpan transfer."}
+        while not self._closed.is_set() and monotonic() < deadline:
+            try:
+                with wallet_writer(self._session.directory):
+                    receipt, _ = self._session.commit_send(wallet, recipient, atoms)
+            except WalletWriterBusy:
+                self._closed.wait(0.25)
+                continue
+            except (ValueError, TypeError) as exc:
+                result = {"state": "failed", "error": str(exc)}
+            except (OSError, sqlite3.Error):
+                result = {"state": "failed",
+                          "error": "Penyimpanan transfer gagal. Periksa riwayat sebelum mencoba lagi."}
+            else:
+                result = {"state": "succeeded", "height": receipt["height"],
+                          "block": receipt["block"], "atoms": str(atoms)}
+                self._notify()
+            break
+        with self._lock:
+            self._job = result
+
+    def close(self):
+        self._closed.set()
+        if self._worker is not None:
+            self._worker.join(timeout=5)
+
+
+class WalletHTTPServer(HTTPServer):
+    def server_close(self):
+        if hasattr(self, "transfer_queue"):
+            self.transfer_queue.close()
+        super().server_close()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -175,9 +258,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(403, {"code": "session_expired", "error": "Sesi wallet sudah berakhir. Muat ulang halaman."})
             return
         action = self.path[5:] if self.path.startswith("/api/") else ""
-        if action not in ("status", "sync", "create", "open", "mine", "send", "password", "cancel"):
+        if action not in ("status", "sync", "create", "open", "mine", "send", "send-queue", "password", "cancel"):
             self._json(404, {"error": "Operasi tidak dikenal."})
             return
+        job = self.server.transfer_queue.status() if action == "status" else None
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 1 <= size <= 8192 or self.headers.get_content_type() != "application/json":
@@ -185,7 +269,10 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError("Permintaan JSON tidak valid.")
-            if action == "sync":
+            if action == "send-queue":
+                prepared = self.server.session.prepare_send(data)
+                result = {"send_job": self.server.transfer_queue.submit(prepared)}
+            elif action == "sync":
                 result = {"sync": self.server.relay_status}
             else:
                 result = self.server.session.call(action, data)
@@ -200,22 +287,31 @@ class Handler(BaseHTTPRequestHandler):
         else:
             if action == "send" and self.server.wake_relay is not None:
                 self.server.wake_relay()
-            if action == "status" and self.server.relay_status is not None:
-                result["sync"] = self.server.relay_status
+            if action == "status":
+                if self.server.relay_status is not None:
+                    result["sync"] = self.server.relay_status
+                if job is not None:
+                    result["send_job"] = job
             if self.server.session.receive_only:
                 result["receive_only"] = True
             if self.server.session.network != "local":
                 result["network"] = NETWORK_LABELS[self.server.session.network]
-            self._json(200, result)
+            self._json(202 if action == "send-queue" else 200, result)
 
 
 def make_server(directory, port, *, receive_only=False, network="local"):
-    server = HTTPServer(("127.0.0.1", port), Handler)
+    server = WalletHTTPServer(("127.0.0.1", port), Handler)
     server.authority = f"127.0.0.1:{server.server_port}"
     server.token = token_urlsafe()
     server.relay_status = None
     server.wake_relay = None
     server.session = WalletSession(directory, receive_only=receive_only, network=network)
+
+    def notify_relay():
+        if server.wake_relay is not None:
+            server.wake_relay()
+
+    server.transfer_queue = TransferQueue(server.session, notify_relay)
     return server
 
 

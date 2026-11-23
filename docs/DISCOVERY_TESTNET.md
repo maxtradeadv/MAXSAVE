@@ -60,7 +60,12 @@ transfer commits, the miner reads the new tip before starting its next
 block. Update and restart both processes together when upgrading from a
 miner version that held the write lock for its whole lifetime.
 
-When a different process is writing, the browser waits for its turn.
-It retries a send only if the server explicitly rejected the request
-before acquiring the writer lock. Network errors and uncertain write
-results require checking history before submitting another transfer.
+The browser queues one authorized transfer in the running wallet server.
+It displays the queued status immediately and updates it with the saved
+block or a failure reason. The worker waits up to 60 seconds for the
+writer and checks the latest spendable balance before signing. The
+unlocked key stays only in process memory while the request waits and
+the password is neither queued nor written to disk. Reloading the page
+keeps the status available while the server stays running. Restarting
+the server clears its in-memory queue. Check the chain if the server
+stops unexpectedly during a transfer.

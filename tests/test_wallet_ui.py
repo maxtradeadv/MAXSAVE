@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
+from time import monotonic, sleep
 import unittest
 from unittest.mock import patch
 
@@ -132,6 +133,37 @@ class WalletUiTests(unittest.TestCase):
                 self.assertEqual((status, confirmed["height"]), (200, 6))
                 self.assertEqual(int(confirmed["spendable_next_block_atoms"]),
                                  int(sent["spendable_next_block_atoms"]) + int(sent["immature_atoms"]))
+
+                def wait_for_job(state):
+                    deadline = monotonic() + 5
+                    while monotonic() < deadline:
+                        _, snapshot = request("status", {})
+                        if snapshot.get("send_job", {}).get("state") == state:
+                            return snapshot
+                        sleep(0.02)
+                    self.fail(f"transfer job did not reach {state}")
+
+                before_queue = request("status", {})[1]
+                with wallet_writer(Path(directory)):
+                    self.assertEqual(request("send-queue", spend),
+                                     (202, {"send_job": {"state": "queued"}}))
+                    self.assertEqual(request("send-queue", spend)[0], 400)
+                    queued = wait_for_job("queued")
+                    self.assertEqual(queued["height"], before_queue["height"])
+                    self.assertEqual(queued["spendable_next_block_atoms"],
+                                     before_queue["spendable_next_block_atoms"])
+                    self.assertNotIn("password", queued["send_job"])
+                saved = wait_for_job("succeeded")
+                self.assertEqual(saved["height"], before_queue["height"] + 1)
+                self.assertEqual(saved["send_job"]["height"], saved["height"])
+                self.assertEqual(saved["send_job"]["atoms"], "1")
+
+                excess = str(int(saved["spendable_next_block_atoms"]) + 1)
+                self.assertEqual(request("send-queue", {**spend, "atoms": excess})[0], 202)
+                failed = wait_for_job("failed")
+                self.assertIn("tidak cukup", failed["send_job"]["error"])
+                self.assertEqual(failed["height"], saved["height"])
+                self.assertEqual(failed["spendable_next_block_atoms"], saved["spendable_next_block_atoms"])
             finally:
                 connection.close()
                 server.shutdown()
