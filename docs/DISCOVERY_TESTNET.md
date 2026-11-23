@@ -54,6 +54,18 @@ maturity rules. Use `mine-cpu --format json` to see the full hash and
 Press Ctrl+C to stop. To view the original trial in parallel, use
 `--network testnet --port 8766` in another terminal.
 
+If an older wallet tab is still open, stop its wallet server with Ctrl+C
+and run the updated wallet from this checkout:
+
+```sh
+.venv/bin/python -m maxsave.wallet_ui --network discovery --port 0 --open-browser
+```
+
+Port 0 selects a free HTTP port and the browser opens the exact URL
+printed by that wallet process. Keep any existing `--data-dir` and peer
+arguments. The current wallet shows **Riwayat transaksi**. The heading
+**Riwayat transaksi masuk** identifies the earlier interface.
+
 ## Signed transfer queue
 
 The wallet checks the available balance on a validated snapshot and

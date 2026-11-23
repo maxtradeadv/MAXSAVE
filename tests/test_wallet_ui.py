@@ -120,8 +120,12 @@ class WalletUiTests(unittest.TestCase):
                 connection.request("GET", "/")
                 page = connection.getresponse()
                 self.assertEqual(page.status, 200)
+                self.assertEqual(page.getheader("Cache-Control"), "no-store")
+                html = page.read()
+                self.assertIn(b">Riwayat transaksi</h2>", html)
+                self.assertNotIn(b"Transfer masuk dan kembalian", html)
                 token = re.search(rb'name="maxsave-session" content="([^"]+)"',
-                                  page.read()).group(1).decode()
+                                  html).group(1).decode()
 
                 def request(action, data, origin=None, *, session_token=token):
                     connection.request("POST", "/api/" + action, json.dumps(data),

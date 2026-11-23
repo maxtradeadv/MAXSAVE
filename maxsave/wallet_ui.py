@@ -8,6 +8,7 @@ from pathlib import Path
 from secrets import compare_digest, token_urlsafe
 import sqlite3
 from threading import Event, Lock, Thread
+import webbrowser
 
 from .block_store import BlockStore
 from .lan_sync import relay_lan
@@ -407,7 +408,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path)
     parser.add_argument("--network", choices=NETWORKS, default="local")
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int, default=8765, help="wallet HTTP port (0 selects an available port)")
+    parser.add_argument("--open-browser", action="store_true",
+                        help="open the wallet URL for this server in your browser")
     lan = parser.add_mutually_exclusive_group()
     lan.add_argument("--lan-peer", help="send blocks automatically to this private IPv4 peer")
     lan.add_argument("--lan-receive", help="receive blocks on this private IPv4 address")
@@ -454,7 +457,10 @@ def main():
                     relay_lan(store_path, host, args.lan_port, genesis=genesis,
                               report=lambda message: print(message, flush=True),
                               vpn=args.vpn, update=update_relay))
-            print(f"Wallet MAXSAVE ({args.network}, MSV uji): http://{server.authority}/", flush=True)
+            url = f"http://{server.authority}/"
+            print(f"Wallet MAXSAVE ({args.network}, MSV uji): {url}", flush=True)
+            if args.open_browser:
+                Thread(target=webbrowser.open_new_tab, args=(url,), daemon=True).start()
             server.serve_forever()
     except KeyboardInterrupt:
         pass
