@@ -1,7 +1,7 @@
 """Serve the MAXSAVE test wallet on IPv4 loopback."""
 import argparse
 from contextlib import ExitStack
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
@@ -174,6 +174,8 @@ class TransferQueue:
 
     def submit(self, prepared):
         with self._lock:
+            if self._closed.is_set():
+                raise ValueError("Wallet sedang ditutup.")
             if self._job is not None and self._job["state"] == "queued":
                 raise ValueError("Masih ada transfer dalam antrean wallet.")
             queued = {"state": "queued"}
@@ -198,6 +200,9 @@ class TransferQueue:
             except (OSError, sqlite3.Error):
                 result = {"state": "failed",
                           "error": "Penyimpanan transfer gagal. Periksa riwayat sebelum mencoba lagi."}
+            except Exception:
+                result = {"state": "failed",
+                          "error": "Proses transfer terhenti. Periksa riwayat sebelum mencoba lagi."}
             else:
                 result = {"state": "succeeded", "height": receipt["height"],
                           "block": receipt["block"], "atoms": str(atoms)}
@@ -207,12 +212,14 @@ class TransferQueue:
             self._job = result
 
     def close(self):
-        self._closed.set()
-        if self._worker is not None:
-            self._worker.join(timeout=5)
+        with self._lock:
+            self._closed.set()
+            worker = self._worker
+        if worker is not None:
+            worker.join(timeout=5)
 
 
-class WalletHTTPServer(HTTPServer):
+class WalletHTTPServer(ThreadingHTTPServer):
     def server_close(self):
         if hasattr(self, "transfer_queue"):
             self.transfer_queue.close()
@@ -258,10 +265,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(403, {"code": "session_expired", "error": "Sesi wallet sudah berakhir. Muat ulang halaman."})
             return
         action = self.path[5:] if self.path.startswith("/api/") else ""
-        if action not in ("status", "sync", "create", "open", "mine", "send", "send-queue", "password", "cancel"):
+        if action not in ("status", "sync", "create", "open", "mine", "send", "send-queue", "send-status", "password", "cancel"):
             self._json(404, {"error": "Operasi tidak dikenal."})
             return
-        job = self.server.transfer_queue.status() if action == "status" else None
+        job = self.server.transfer_queue.status() if action in ("status", "send-status") else None
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 1 <= size <= 8192 or self.headers.get_content_type() != "application/json":
@@ -272,10 +279,13 @@ class Handler(BaseHTTPRequestHandler):
             if action == "send-queue":
                 prepared = self.server.session.prepare_send(data)
                 result = {"send_job": self.server.transfer_queue.submit(prepared)}
+            elif action == "send-status":
+                result = {"send_job": job}
             elif action == "sync":
                 result = {"sync": self.server.relay_status}
             else:
-                result = self.server.session.call(action, data)
+                with self.server.session_lock:
+                    result = self.server.session.call(action, data)
         except WalletWriterBusy as exc:
             self._json(409, {"code": "writer_busy", "error": str(exc)})
         except FileExistsError:
@@ -306,6 +316,7 @@ def make_server(directory, port, *, receive_only=False, network="local"):
     server.relay_status = None
     server.wake_relay = None
     server.session = WalletSession(directory, receive_only=receive_only, network=network)
+    server.session_lock = Lock()
 
     def notify_relay():
         if server.wake_relay is not None:

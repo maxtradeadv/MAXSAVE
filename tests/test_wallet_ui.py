@@ -145,8 +145,11 @@ class WalletUiTests(unittest.TestCase):
 
                 before_queue = request("status", {})[1]
                 with wallet_writer(Path(directory)):
-                    self.assertEqual(request("send-queue", spend),
-                                     (202, {"send_job": {"state": "queued"}}))
+                    with server.session_lock:
+                        self.assertEqual(request("send-queue", spend),
+                                         (202, {"send_job": {"state": "queued"}}))
+                        self.assertEqual(request("send-status", {}),
+                                         (200, {"send_job": {"state": "queued"}}))
                     self.assertEqual(request("send-queue", spend)[0], 400)
                     queued = wait_for_job("queued")
                     self.assertEqual(queued["height"], before_queue["height"])
@@ -154,6 +157,7 @@ class WalletUiTests(unittest.TestCase):
                                      before_queue["spendable_next_block_atoms"])
                     self.assertNotIn("password", queued["send_job"])
                 saved = wait_for_job("succeeded")
+                self.assertEqual(request("send-status", {})[1]["send_job"], saved["send_job"])
                 self.assertEqual(saved["height"], before_queue["height"] + 1)
                 self.assertEqual(saved["send_job"]["height"], saved["height"])
                 self.assertEqual(saved["send_job"]["atoms"], "1")

@@ -53,3 +53,12 @@ code, #block, #receipt { overflow-wrap: anywhere; }
 .copy-row { display: flex; align-items: center; gap: .65rem; }
 .copy-row code { min-width: 0; overflow-wrap: anywhere; }
 .copy-row button { flex: none; font-size: .8125rem; }
+
+#send-progress {
+  padding: .55rem .75rem;
+  border-inline-start: 3px solid var(--accent);
+  background: #101916;
+  color: var(--accent);
+}
+#send-progress[data-state="succeeded"] { color: #a6e4ae; border-color: currentColor; }
+#send-progress[data-state="failed"] { color: #ffc1aa; border-color: currentColor; }

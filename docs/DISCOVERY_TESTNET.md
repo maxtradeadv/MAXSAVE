@@ -69,3 +69,11 @@ the password is neither queued nor written to disk. Reloading the page
 keeps the status available while the server stays running. Restarting
 the server clears its in-memory queue. Check the chain if the server
 stops unexpectedly during a transfer.
+
+Queue acceptance and result checks are independent of the wallet's
+balance and history reads. The browser checks the queued job every
+400 milliseconds and displays its result beside the send form. On a
+Linux Chromium test with an intentionally blocked status read, the
+queued notice appeared after 78 ms and the success notice appeared
+700 ms after the SQLite writer lock was released. Those values measure
+one local rehearsal.

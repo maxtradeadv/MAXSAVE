@@ -184,6 +184,7 @@ async function request(action, body) {
 }
 
 let sendQueued = false;
+let checkingSend = false;
 const sendButton = document.querySelector('#send button[type="submit"], #send button');
 const sendProgress = document.querySelector("#send-progress");
 
@@ -203,6 +204,7 @@ function showSendJob(job) {
     message = t("Transfer gagal. ", "Transfer failed. ") + job.error;
   }
   if (sendProgress.textContent !== message) sendProgress.textContent = message;
+  sendProgress.dataset.state = job.state;
 }
 
 async function call(action, body) {
@@ -212,7 +214,9 @@ async function call(action, body) {
   language.disabled = true;
   for (const button of document.querySelectorAll("button")) button.disabled = true;
   if (action === "send") {
-    sendProgress.textContent = t("Menyiapkan transfer…", "Preparing transfer…");
+    sendProgress.dataset.state = "queued";
+    sendProgress.textContent = t("Permintaan transfer sedang dikirim ke wallet…",
+                                "Submitting the transfer to the wallet…");
     sendProgress.hidden = false;
   }
   status.textContent = action === "send" ? "" : t("Memproses…", "Working…");
@@ -227,13 +231,25 @@ async function call(action, body) {
       password: t("Kata sandi diganti. Buat cadangan wallet baru.", "Password changed. Create a new wallet backup.")
     }[action];
   } catch (error) {
-    if (action === "send") sendProgress.hidden = true;
+    if (action === "send") {
+      sendProgress.dataset.state = "failed";
+      sendProgress.textContent = error.sessionExpired ? "" :
+        t("Permintaan transfer gagal. ", "Transfer request failed. ") + error.message;
+      sendProgress.hidden = error.sessionExpired;
+    }
     if (error.sessionExpired) {
       showExpiredSession();
       return;
     }
     status.textContent = error.message;
-    if (action !== "status") {
+    if (action === "send") {
+      try {
+        const snapshot = await request("send-status", {});
+        if (snapshot.send_job?.state === "queued") showSendJob(snapshot.send_job);
+      } catch (statusError) {
+        if (statusError.sessionExpired) showExpiredSession();
+      }
+    } else if (action !== "status") {
       // A multi-block mining request may have committed a prefix before failing.
       try {
         const snapshot = await request("status", {});
@@ -290,6 +306,27 @@ language.addEventListener("change", () => {
 });
 call("status", {});
 setInterval(async () => {
+  if (!sendQueued || checkingSend || sessionExpired) return;
+  checkingSend = true;
+  try {
+    const data = await request("send-status", {});
+    if (data.send_job) {
+      if (data.send_job.state !== "queued") revision++;
+      showSendJob(data.send_job);
+    } else {
+      sendQueued = false;
+      sendButton.disabled = sessionExpired;
+      sendProgress.dataset.state = "failed";
+      sendProgress.textContent = t("Status antrean hilang. Periksa riwayat sebelum mengirim ulang.",
+                                  "Queue status is unavailable. Check history before sending again.");
+    }
+  } catch (error) {
+    if (error.sessionExpired) showExpiredSession();
+  } finally {
+    checkingSend = false;
+  }
+}, 400);
+setInterval(async () => {
   if ((!receiveOnly && !relaying && !walletOpen) || busy || refreshing || sessionExpired) return;
   refreshing = true;
   const version = revision;
@@ -299,7 +336,7 @@ setInterval(async () => {
     if (version === revision && !busy) {
       if (refreshWallet) {
         show(data);
-        showSendJob(data.send_job);
+        if (!sendQueued) showSendJob(data.send_job);
       } else {
         showRelay(data.sync);
       }
