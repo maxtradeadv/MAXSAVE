@@ -236,6 +236,7 @@ class TransferQueue:
         self._closed = Event()
         self._job = None
         self._worker = None
+        self._workers = set()
 
     def status(self, request_id=None):
         with self._lock:
@@ -314,7 +315,9 @@ class TransferQueue:
 
     def _start(self, details, stage, process, *args):
         self._job = {**details, "state": "queued", "stage": stage}
+        self._workers = {worker for worker in self._workers if worker.is_alive()}
         self._worker = Thread(target=self._run, args=(details, process, *args), daemon=True)
+        self._workers.add(self._worker)
         self._worker.start()
         return self._job
 
@@ -401,12 +404,15 @@ class TransferQueue:
     def close(self):
         with self._lock:
             self._closed.set()
-            worker = self._worker
-        if worker is not None:
-            worker.join(timeout=5)
+            workers = tuple(self._workers)
+        # A persisted result may be visible before its worker finishes.
+        for worker in workers:
+            worker.join()
 
 
 class WalletHTTPServer(ThreadingHTTPServer):
+    daemon_threads = False
+
     def serve_forever(self, poll_interval=0.5):
         self.transfer_queue.resume()
         super().serve_forever(poll_interval)
