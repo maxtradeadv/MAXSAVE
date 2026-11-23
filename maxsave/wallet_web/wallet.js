@@ -190,6 +190,7 @@ let lastSendJob;
 const sendForm = document.querySelector("#send");
 const sendButton = sendForm.querySelector("button");
 const sendProgress = document.querySelector("#send-progress");
+const passwordStatus = document.querySelector("#password-status");
 
 function showSendNotice(state, message) {
   sendProgress.dataset.state = state;
@@ -241,17 +242,27 @@ async function call(action, body) {
     showSendNotice("queued", t("Permintaan transfer sedang dikirim ke wallet…",
                                "Submitting the transfer to the wallet…"));
   }
+  if (action === "password") {
+    passwordStatus.textContent = t("Memeriksa kata sandi…", "Checking the password…");
+    passwordStatus.hidden = false;
+  }
   status.textContent = action === "send" ? "" : t("Memproses…", "Working…");
   try {
     const data = action === "send" ? await submitTransfer(body) : await request(action, body);
-    if (action !== "password" && action !== "send") show(data);
+    if (action === "password") {
+      passwordStatus.textContent = t(
+        "Kata sandi berhasil diganti. Gunakan kata sandi baru untuk transfer berikutnya.",
+        "Password changed. Use the new password for your next transfer.");
+    } else if (action !== "send") {
+      show(data);
+    }
     if (action === "send") sendForm.reset();
     if (action === "status" || action === "send") showSendJob(data.send_job, action === "send");
     status.textContent = {
       status: "", create: t("Wallet tersimpan.", "Wallet saved."), open: t("Alamat wallet dipulihkan.", "Wallet address restored."),
       mine: data.blocks_mined + t(" blok tersimpan.", " blocks saved."), send: "",
       cancel: t("Transfer dikeluarkan dari antrean.", "Transfer removed from the queue."),
-      password: t("Kata sandi diganti. Buat cadangan wallet baru.", "Password changed. Create a new wallet backup.")
+      password: ""
     }[action];
   } catch (error) {
     if (action === "send" && !error.sessionExpired) {
@@ -265,7 +276,8 @@ async function call(action, body) {
       showExpiredSession();
       return;
     }
-    status.textContent = error.message;
+    if (action === "password") passwordStatus.textContent = error.message;
+    else status.textContent = error.message;
     if (action === "send") {
       try {
         const snapshot = await request("send-status", {});

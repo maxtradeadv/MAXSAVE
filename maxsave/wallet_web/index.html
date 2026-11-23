@@ -58,6 +58,7 @@
     <div id="account" hidden>
       <section>
         <h2 data-en="Test balance">Saldo uji</h2>
+        <p data-en="Address and balance are public. The password authorizes sending and changing the key encryption.">Alamat dan saldo bersifat publik. Kata sandi diperlukan untuk mengirim atau mengganti enkripsi kunci.</p>
         <dl>
           <div><dt data-en="Available balance">Saldo reward</dt><dd id="spendable">0 MSV</dd></div>
           <div><dt data-en="Pending mining rewards">Reward mining menunggu konfirmasi</dt><dd id="immature">0 MSV</dd></div>
@@ -101,6 +102,7 @@
           <label data-en="Repeat new password">Ulangi kata sandi baru <input name="confirmation" type="password" autocomplete="new-password" required></label>
           <button data-en="Change password">Ganti kata sandi</button>
         </form>
+        <p id="password-status" role="status" aria-atomic="true" hidden></p>
       </section>
       <section class="secondary" data-local-writer>
         <h2 data-en="CPU mining instructions">Petunjuk mining CPU</h2>
