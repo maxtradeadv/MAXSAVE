@@ -1,10 +1,11 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Jalankan dari checkout branch `feat/miner-wallet-address` atau branch
-yang sudah memuatnya. Gunakan Git dan Python 3.8 atau lebih baru.
+Gunakan Git dan Python 3.8 atau lebih baru. Untuk mengikuti panduan PWA v29,
+mulai dari branch `fix/online-readiness`. Untuk mencoba profil Discovery,
+ikuti [panduan Discovery](DISCOVERY_TESTNET.md).
 
 ```bash
-git clone --branch feat/miner-wallet-address https://github.com/maxtradeadv/MAXSAVE.git
+git clone --branch fix/online-readiness https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
