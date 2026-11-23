@@ -72,18 +72,18 @@
       </section>
       <section data-local-writer>
         <h2 data-en="Send to another wallet">Kirim ke wallet lain</h2>
-        <form id="send">
-          <label data-en="Recipient address">Alamat penerima <input name="recipient" dir="ltr" spellcheck="false" pattern="[a-f0-9]{64}" maxlength="64" required></label>
+        <form id="send" novalidate aria-describedby="send-progress">
+          <label data-en="Recipient address">Alamat penerima <input name="recipient" dir="ltr" spellcheck="false" required></label>
           <label data-en="Amount in test MSV">Jumlah MSV uji <input name="msv" inputmode="decimal" placeholder="0,00000001" maxlength="17" required></label>
           <label data-en="Sender password">Kata sandi pengirim <input name="password" type="password" autocomplete="current-password" required></label>
           <button data-en="Sign and send">Tandatangani dan kirim</button>
         </form>
+        <p id="send-progress" role="status" aria-atomic="true" hidden></p>
         <p data-en="The transfer is recorded in a block. Its mining reward stays pending until you mine again.">Transfer langsung masuk ke blok. Reward mining dari blok transfer tetap menunggu sampai kamu menambang sendiri.</p>
         <div id="pending" hidden>
           <p id="pending-text"></p>
           <button id="cancel-transfer" type="button" data-en="Cancel queued transfer">Batalkan antrean</button>
         </div>
-        <p id="send-progress" role="status" hidden></p>
         <p id="receipt" hidden></p>
       </section>
       <section class="secondary">

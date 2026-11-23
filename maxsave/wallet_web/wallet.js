@@ -168,9 +168,10 @@ function showExpiredSession() {
   document.querySelector("#session-recovery").hidden = false;
 }
 
-async function request(action, body) {
+async function request(action, body, signal) {
   const response = await fetch("/api/" + action, {
     method: "POST",
+    signal,
     headers: {"Content-Type": "application/json", "X-MAXSAVE-Session": token},
     body: JSON.stringify(body)
   });
@@ -185,10 +186,20 @@ async function request(action, body) {
 
 let sendQueued = false;
 let checkingSend = false;
+let lastSendJob;
 const sendButton = document.querySelector('#send button[type="submit"], #send button');
 const sendProgress = document.querySelector("#send-progress");
 
-function showSendJob(job) {
+function showSendNotice(state, message) {
+  sendProgress.dataset.state = state;
+  sendProgress.textContent = message;
+  sendProgress.hidden = false;
+}
+
+function showSendJob(job, force = false) {
+  const fingerprint = JSON.stringify(job || null);
+  if (!force && fingerprint === lastSendJob) return;
+  lastSendJob = fingerprint;
   sendQueued = job?.state === "queued";
   sendButton.disabled = sendQueued || busy || sessionExpired;
   sendProgress.hidden = !job;
@@ -203,8 +214,17 @@ function showSendJob(job) {
   } else {
     message = t("Transfer gagal. ", "Transfer failed. ") + job.error;
   }
-  if (sendProgress.textContent !== message) sendProgress.textContent = message;
-  sendProgress.dataset.state = job.state;
+  showSendNotice(job.state, message);
+}
+
+async function submitTransfer(body) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    return await request("send-queue", body, controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function call(action, body) {
@@ -214,16 +234,14 @@ async function call(action, body) {
   language.disabled = true;
   for (const button of document.querySelectorAll("button")) button.disabled = true;
   if (action === "send") {
-    sendProgress.dataset.state = "queued";
-    sendProgress.textContent = t("Permintaan transfer sedang dikirim ke wallet…",
-                                "Submitting the transfer to the wallet…");
-    sendProgress.hidden = false;
+    showSendNotice("queued", t("Permintaan transfer sedang dikirim ke wallet…",
+                               "Submitting the transfer to the wallet…"));
   }
   status.textContent = action === "send" ? "" : t("Memproses…", "Working…");
   try {
-    const data = await request(action === "send" ? "send-queue" : action, body);
+    const data = action === "send" ? await submitTransfer(body) : await request(action, body);
     if (action !== "password" && action !== "send") show(data);
-    if (action === "status" || action === "send") showSendJob(data.send_job);
+    if (action === "status" || action === "send") showSendJob(data.send_job, action === "send");
     status.textContent = {
       status: "", create: t("Wallet tersimpan.", "Wallet saved."), open: t("Alamat wallet dipulihkan.", "Wallet address restored."),
       mine: data.blocks_mined + t(" blok tersimpan.", " blocks saved."), send: "",
@@ -231,11 +249,12 @@ async function call(action, body) {
       password: t("Kata sandi diganti. Buat cadangan wallet baru.", "Password changed. Create a new wallet backup.")
     }[action];
   } catch (error) {
-    if (action === "send") {
-      sendProgress.dataset.state = "failed";
-      sendProgress.textContent = error.sessionExpired ? "" :
+    if (action === "send" && !error.sessionExpired) {
+      const message = error.name === "AbortError" ?
+        t("Wallet belum menjawab. Periksa status atau riwayat sebelum mengirim ulang.",
+          "The wallet has not answered. Check the status or history before sending again.") :
         t("Permintaan transfer gagal. ", "Transfer request failed. ") + error.message;
-      sendProgress.hidden = error.sessionExpired;
+      showSendNotice("failed", message);
     }
     if (error.sessionExpired) {
       showExpiredSession();
@@ -275,10 +294,19 @@ for (const form of forms) {
     const data = Object.fromEntries(new FormData(form));
     if (form.id === "send") {
       try {
+        data.recipient = data.recipient.trim().toLowerCase();
+        if (!/^[0-9a-f]{64}$/.test(data.recipient)) {
+          throw new Error(t("Masukkan alamat wallet penerima yang benar (64 karakter).",
+                            "Enter a valid recipient wallet address (64 characters)."));
+        }
+        if (!data.password) {
+          throw new Error(t("Masukkan kata sandi wallet pengirim.",
+                            "Enter the sender wallet password."));
+        }
         data.atoms = msvToAtoms(data.msv);
         delete data.msv;
       } catch (error) {
-        status.textContent = error.message;
+        showSendNotice("failed", error.message);
         return;
       }
     }
