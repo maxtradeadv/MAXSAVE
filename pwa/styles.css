@@ -64,3 +64,17 @@ html[dir="rtl"] h1 { letter-spacing: 0; }
 .wallet-link .jump { margin-top: 0; }
 .wallet-link .jump[aria-disabled="true"] { opacity: .55; }
 .wallet-link input { width: 6rem; margin-inline-start: .35rem; }
+
+.header-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.connection {
+  min-width: 3.25rem;
+  padding: .15rem .45rem;
+  border: 1px solid var(--line);
+  border-radius: .3rem;
+  color: var(--muted);
+  text-align: center;
+  font-size: .8rem;
+  font-weight: 750;
+}
+.connection[data-online="true"] { color: #a9df9e; border-color: currentColor; }
+.connection[data-online="false"] { color: #efb3aa; border-color: currentColor; }
