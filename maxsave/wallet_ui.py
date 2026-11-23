@@ -103,10 +103,16 @@ class WalletSession:
                 active = peer.active_blocks()
                 receipts = [row for row in receipts if 0 < row["height"] <= len(active)
                             and active[row["height"] - 1].header.block_id.hex() == row["block"]]
+            incoming = recent_wallet_outputs(peer, address)
+            dates = store.block_dates([row["block"] for row in incoming]) if store else {}
+            for row in incoming:
+                if row["block"] in dates:
+                    row["received_at"] = dates[row["block"]]
+            failures = [json.loads(record) for record in store.payment_failures()] if store else []
             return {"wallet_exists": True, **_summary(address, peer.tip, store.reward_cutoff() if store else None),
                     "pending_transfer": pending_summary(store) if store else None,
-                    "payment_receipts": receipts,
-                    "recent_outputs": recent_wallet_outputs(peer, address)}
+                    "payment_receipts": receipts, "failed_payments": failures,
+                    "recent_outputs": incoming}
 
         if action == "cancel":
             if self.store_path.is_file():
@@ -221,6 +227,16 @@ class TransferQueue:
         except Exception:
             result = {"state": "failed",
                       "error": "Proses transfer terhenti. Periksa riwayat sebelum mencoba lagi."}
+        if result["state"] == "failed":
+            try:
+                saved = BlockStore.read_mining_payment(self._session.store_path)
+                if saved is None or saved[3] != details["submitted_at"]:
+                    if self._session.store_path.is_file():
+                        store = BlockStore(self._session.store_path, genesis=self._session.genesis)
+                        store.record_failed_payment({**details, **result})
+            except (OSError, ValueError, sqlite3.Error):
+                # Keep the failure visible even when the history database is unavailable.
+                pass
         with self._lock:
             if self._job["submitted_at"] == details["submitted_at"]:
                 self._job = {**details, **result}

@@ -93,3 +93,9 @@ reward consolidations stay in the chain and remain inspectable by block
 hash. They do not appear as new incoming payments in the wallet. If the
 wallet's in-memory result disagrees with the stored result for the same
 submission, status uses the durable result.
+
+The wallet lists incoming payments, confirmed outgoing payments and
+failed attempts in one transaction table. Outgoing dates show when the
+transfer was submitted. Incoming dates show when this node first saved
+the block. Records without a saved date display a dash. A failed attempt
+has no payment block or hash and produces no refund transaction.

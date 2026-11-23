@@ -44,8 +44,17 @@ dd { margin: 0; font-size: 1.15rem; font-weight: 700; }
 .label { margin-bottom: .2rem; }
 code, #block, #receipt { overflow-wrap: anywhere; }
 
-#incoming, #outgoing-receipts { list-style: none; margin: 0; padding: 0; }
-#incoming li, #outgoing-receipts li { overflow-wrap: anywhere; display: grid; gap: .4rem; padding: .8rem 0; border-top: 1px solid var(--line); }
+.history-scroll { overflow-x: auto; }
+.history-scroll table { width: 100%; border-collapse: collapse; white-space: nowrap; }
+.history-scroll th, .history-scroll td {
+  padding: .45rem .55rem;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+}
+.history-scroll th { color: var(--muted); }
+.history-scroll button { padding: .25rem .4rem; }
+.history-scroll [data-state="failed"] { color: #ffc1aa; }
+.history-scroll [data-state="succeeded"] { color: #a6e4ae; }
 
 .wallet-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 .wallet-meta label { flex: initial; font-size: .875rem; }

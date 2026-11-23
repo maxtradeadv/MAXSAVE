@@ -1,5 +1,7 @@
 """Incremental SQLite storage for standalone loopback nodes."""
 from contextlib import closing
+from datetime import datetime, timezone
+import json
 import sqlite3
 
 from .core import Block, GENESIS
@@ -67,6 +69,19 @@ class BlockStore:
                 )
             """)
 
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS wallet_payment_failures (
+                    submitted_at TEXT PRIMARY KEY,
+                    data TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS block_seen (
+                    block_id TEXT PRIMARY KEY,
+                    received_at TEXT NOT NULL
+                )
+            """)
+
             if row is None:
                 existing = connection.execute("SELECT 1 FROM blocks LIMIT 1").fetchone()
                 if existing and genesis_id != GENESIS.header.block_id:
@@ -122,6 +137,12 @@ class BlockStore:
     def reject_mining_payment(self, data, index, outcome):
         with closing(sqlite3.connect(self.path)) as connection, connection:
             self._finish_payment(connection, data, index, outcome)
+            stamp, = connection.execute("SELECT submitted_at FROM mining_payment WHERE slot = 1").fetchone()
+            if stamp is not None:
+                recipient, atoms = json.loads(data)[-1][1][0]
+                failure = {**json.loads(outcome), "submitted_at": stamp,
+                           "recipient": recipient, "atoms": str(atoms)}
+                self._record_failed_payment(connection, failure)
 
     @staticmethod
     def _finish_payment(connection, data, index, outcome):
@@ -137,6 +158,37 @@ class BlockStore:
             return [data for data, in connection.execute(
                 "SELECT data FROM wallet_payment_receipts ORDER BY rowid DESC LIMIT ?", (limit,)
             )]
+
+    def payment_failures(self, limit=10):
+        with closing(sqlite3.connect(self.path)) as connection:
+            return [data for data, in connection.execute(
+                "SELECT data FROM wallet_payment_failures ORDER BY submitted_at DESC LIMIT ?", (limit,)
+            )]
+
+    def record_failed_payment(self, failure):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            self._record_failed_payment(connection, failure)
+
+    @staticmethod
+    def _record_failed_payment(connection, failure):
+        connection.execute("INSERT OR IGNORE INTO wallet_payment_failures VALUES (?, ?)",
+                           (failure["submitted_at"], json.dumps(failure)))
+
+    def block_dates(self, block_ids):
+        if not block_ids:
+            return {}
+        placeholders = ",".join("?" for _ in block_ids)
+        with closing(sqlite3.connect(self.path)) as connection:
+            return dict(connection.execute(
+                f"SELECT block_id, received_at FROM block_seen WHERE block_id IN ({placeholders})",
+                block_ids,
+            ))
+
+    @staticmethod
+    def _insert_block(connection, block):
+        connection.execute("INSERT INTO blocks(data) VALUES (?)", (block.encode(),))
+        connection.execute("INSERT OR IGNORE INTO block_seen VALUES (?, ?)",
+                           (block.header.block_id.hex(), datetime.now(timezone.utc).isoformat()))
 
     def _block_rows(self):
         with closing(sqlite3.connect(self.path)) as connection:
@@ -181,7 +233,7 @@ class BlockStore:
                 if peer.knows(block_id):
                     continue
                 peer.add(block)
-                connection.execute("INSERT INTO blocks(data) VALUES (?)", (block.encode(),))
+                self._insert_block(connection, block)
                 added += 1
         return peer, added
 
@@ -211,7 +263,7 @@ class BlockStore:
                         "INSERT OR REPLACE INTO wallet_reward_policy(slot, cutoff) VALUES (1, ?)",
                         (reward_cutoff,),
                     )
-                connection.executemany("INSERT INTO blocks(data) VALUES (?)",
-                                       ((block.encode(),) for block in blocks))
+                for block in blocks:
+                    self._insert_block(connection, block)
         except sqlite3.Error as exc:
             raise OSError(f"block store commit failed: {exc}") from exc

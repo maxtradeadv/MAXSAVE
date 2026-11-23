@@ -93,13 +93,21 @@
         <p data-en="The transfer is recorded in a block. Its mining reward stays pending until you mine again.">Transfer langsung masuk ke blok. Reward mining dari blok transfer tetap menunggu sampai kamu menambang sendiri.</p>
       </section>
       <section class="secondary">
-        <h2 data-en="Incoming transaction history">Riwayat transaksi masuk</h2>
-        <p data-en="Payments received from another wallet. Wallet change and self-consolidations are excluded.">Pembayaran yang diterima dari wallet lain. Kembalian dan penggabungan saldo sendiri tidak ditampilkan.</p>
-        <p id="no-incoming" data-en="No incoming transfers on this chain yet.">Belum ada transfer tercatat di rantai yang ditampilkan.</p>
-        <ul id="incoming"></ul>
-        <div id="outgoing" hidden>
-          <h3 data-en="Outgoing transfer receipts">Bukti transfer keluar</h3>
-          <ul id="outgoing-receipts"></ul>
+        <h2 data-en="Transaction history">Riwayat transaksi</h2>
+        <p data-en="Incoming dates are when this wallet first saved the block. Older dates may be unavailable.">Tanggal masuk adalah waktu blok pertama kali tersimpan di perangkat ini. Tanggal transaksi lama mungkin tidak tersedia.</p>
+        <p id="no-transactions" data-en="No transactions yet.">Belum ada transaksi.</p>
+        <div id="history-table" class="history-scroll" tabindex="0" hidden>
+          <table aria-label="Riwayat transaksi">
+            <thead><tr>
+              <th scope="col" data-en="Date">Tanggal</th>
+              <th scope="col" data-en="Direction">Arah</th>
+              <th scope="col" data-en="Destination">Tujuan</th>
+              <th scope="col" data-en="Amount">Nominal</th>
+              <th scope="col">Status</th>
+              <th scope="col" data-en="Block / hash">Blok / hash</th>
+            </tr></thead>
+            <tbody id="transactions"></tbody>
+          </table>
         </div>
       </section>
       <section>

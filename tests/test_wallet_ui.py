@@ -108,6 +108,7 @@ class WalletUiTests(unittest.TestCase):
             receipt = inspect_block(restored, outcome["block"])
             self.assertEqual([(row["recipient"], row["atoms"]) for row in receipt["outputs"]],
                              [(recipient, int(available))])
+            self.assertIn(outcome["block"], store.block_dates([outcome["block"]]))
             self.assertIsNone(store.mining_payment(queued_only=True))
 
     def test_http_wallet_flow_and_cross_origin_rejection(self):
@@ -241,6 +242,8 @@ class WalletUiTests(unittest.TestCase):
                 self.assertEqual(request("send-queue", {**spend, "atoms": excess})[0], 202)
                 failed = wait_for_job("failed")
                 self.assertIn("tidak cukup", failed["send_job"]["error"])
+                self.assertEqual(failed["failed_payments"], [failed["send_job"]])
+                self.assertNotIn("block", failed["failed_payments"][0])
                 self.assertEqual(failed["height"], saved["height"])
                 self.assertEqual(failed["spendable_next_block_atoms"], saved["spendable_next_block_atoms"])
 
@@ -258,6 +261,9 @@ class WalletUiTests(unittest.TestCase):
                     self.assertEqual(released["spendable_next_block_atoms"],
                                      reserved["spendable_next_block_atoms"])
                     self.assertEqual(released["payment_receipts"], saved["payment_receipts"])
+                    self.assertEqual(released["failed_payments"][0]["state"], "failed")
+                    self.assertNotIn("block", released["failed_payments"][0])
+                    self.assertEqual(len(released["failed_payments"]), 2)
             finally:
                 connection.close()
                 server.shutdown()

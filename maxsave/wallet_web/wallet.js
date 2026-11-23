@@ -75,35 +75,6 @@ let busy = false;
 let refreshing = false;
 let revision = 0;
 
-let renderedOutputs = "";
-
-function showOutputs(outputs) {
-  const snapshot = JSON.stringify(outputs);
-  if (snapshot === renderedOutputs) return;
-  renderedOutputs = snapshot;
-  const list = document.querySelector("#incoming");
-  list.textContent = "";
-  document.querySelector("#no-incoming").hidden = outputs.length > 0;
-  for (const output of outputs) {
-    const item = document.createElement("li");
-    const amount = document.createElement("strong");
-    amount.textContent = formatMsv(output.atoms) + t(" · Blok ", " · Block ") + output.height;
-    const hash = document.createElement("code");
-    hash.textContent = output.block;
-    const copy = document.createElement("button");
-    copy.type = "button";
-    copy.textContent = t("Salin hash blok", "Copy block hash");
-    copy.addEventListener("click", () => copyValue(output.block, t("Hash blok disalin.", "Block hash copied.")));
-    hash.dir = "ltr";
-    hash.translate = false;
-    const row = document.createElement("div");
-    row.className = "copy-row";
-    row.append(hash, copy);
-    item.append(amount, row);
-    list.appendChild(item);
-  }
-}
-
 async function copyValue(value, message) {
   try {
     await navigator.clipboard.writeText(value);
@@ -113,7 +84,7 @@ async function copyValue(value, message) {
   }
 }
 
-let renderedReceipts = "";
+let renderedHistory = "";
 
 function transferDetails(job) {
   if (!job.recipient || !job.atoms) return "";
@@ -122,29 +93,58 @@ function transferDetails(job) {
     t(" ke ", " to ") + job.recipient;
 }
 
-function showReceipts(receipts) {
-  const snapshot = language.value + JSON.stringify(receipts);
-  if (snapshot === renderedReceipts) return;
-  renderedReceipts = snapshot;
-  document.querySelector("#outgoing").hidden = receipts.length === 0;
-  const list = document.querySelector("#outgoing-receipts");
-  list.textContent = "";
-  for (const receipt of receipts) {
-    const item = document.createElement("li");
-    item.textContent = transferDetails(receipt) + t(" · Blok ", " · Block ") + receipt.height;
-    const row = document.createElement("div");
-    row.className = "copy-row";
-    const hash = document.createElement("code");
-    hash.dir = "ltr";
-    hash.translate = false;
-    hash.textContent = receipt.block;
-    const copy = document.createElement("button");
-    copy.type = "button";
-    copy.textContent = t("Salin hash blok", "Copy block hash");
-    copy.addEventListener("click", () => copyValue(receipt.block, t("Hash blok disalin.", "Block hash copied.")));
-    row.append(hash, copy);
-    item.append(row);
-    list.appendChild(item);
+function showHistory(data) {
+  const own = data.address;
+  const rows = [
+    ...(data.recent_outputs || []).map(row => ({ ...row, recipient: own, state: "succeeded", incoming: true })),
+    ...(data.payment_receipts || []),
+    ...(data.failed_payments || [])
+  ];
+  rows.sort((a, b) => {
+    const aTime = a.submitted_at || a.received_at || "";
+    const bTime = b.submitted_at || b.received_at || "";
+    return bTime.localeCompare(aTime) || (b.height || 0) - (a.height || 0);
+  });
+  const snapshot = language.value + JSON.stringify(rows);
+  if (snapshot === renderedHistory) return;
+  renderedHistory = snapshot;
+
+  document.querySelector("#history-table").hidden = rows.length === 0;
+  document.querySelector("#no-transactions").hidden = rows.length > 0;
+  const table = document.querySelector("#transactions");
+  table.textContent = "";
+  for (const entry of rows) {
+    const row = table.insertRow();
+    const date = entry.submitted_at || entry.received_at;
+    row.insertCell().textContent = date ? new Date(date).toLocaleString(language.value) : "—";
+    row.insertCell().textContent = entry.incoming ? t("Masuk", "Incoming") : t("Keluar", "Outgoing");
+    const address = row.insertCell();
+    address.dir = "ltr";
+    address.translate = false;
+    address.title = entry.recipient;
+    address.textContent = entry.recipient.slice(0, 10) + "…" + entry.recipient.slice(-8);
+    row.insertCell().textContent = formatMsv(entry.atoms);
+    const state = row.insertCell();
+    state.dataset.state = entry.state;
+    if (entry.state === "failed") {
+      state.textContent = t("Gagal", "Failed");
+      state.title = entry.error || "";
+    } else {
+      state.textContent = t("Berhasil", "Succeeded");
+    }
+    const proof = row.insertCell();
+    proof.dir = "ltr";
+    if (entry.state === "succeeded" && entry.block) {
+      proof.append(entry.height + " / " + entry.block.slice(0, 12) + "… ");
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.title = entry.block;
+      copy.textContent = t("Salin hash", "Copy hash");
+      copy.addEventListener("click", () => copyValue(entry.block, t("Hash blok disalin.", "Block hash copied.")));
+      proof.append(copy);
+    } else {
+      proof.textContent = "—";
+    }
   }
 }
 
@@ -175,8 +175,7 @@ function show(data) {
   document.querySelector("#transfer-reserve").textContent = formatMsv(data.reserved_transfer_atoms || "0");
   document.querySelector("#immature").textContent = formatMsv(data.immature_atoms);
   document.querySelector("#height").textContent = data.height;
-  showOutputs(data.recent_outputs || []);
-  showReceipts(data.payment_receipts || []);
+  showHistory(data);
   const block = document.querySelector("#block");
   if (data.last_block) {
     block.textContent = t("Blok terakhir ", "Latest block ") + data.last_block;
@@ -394,7 +393,7 @@ language.addEventListener("change", () => {
   } catch {
     // The choice still applies to the current tab.
   }
-  renderedOutputs = "";
+  renderedHistory = "";
   if (sessionExpired) showExpiredSession();
   else call("status", {});
 });
