@@ -172,7 +172,7 @@ class TransferQueue:
                 return self._job
         saved = BlockStore.read_mining_payment(self._session.store_path)
         if saved is not None:
-            return json.loads(saved[1]) if saved[1] is not None else {"state": "queued"}
+            return json.loads(saved[1]) if saved[1] is not None else {"state": "queued", "stage": "miner"}
         return None
 
     def submit(self, prepared):
@@ -181,7 +181,7 @@ class TransferQueue:
                 raise ValueError("Wallet sedang ditutup.")
             if self._job is not None and self._job["state"] == "queued":
                 raise ValueError("Masih ada transfer dalam antrean wallet.")
-            queued = {"state": "queued"}
+            queued = {"state": "queued", "stage": "signing"}
             self._job = queued
             self._worker = Thread(target=self._run, args=(list(prepared),), daemon=True)
             self._worker.start()
@@ -211,6 +211,8 @@ class TransferQueue:
         data = prepare_mining_payment(store.restore_cached(), store, wallet, recipient, atoms)
         del wallet
         store.queue_mining_payment(data)
+        with self._lock:
+            self._job = {"state": "queued", "stage": "miner"}
         while not self._closed.is_set():
             payment = store.mining_payment()
             if payment is None or payment[0] != data:
@@ -231,7 +233,7 @@ class TransferQueue:
             except WalletWriterBusy:
                 pass
             self._closed.wait(0.20)
-        return {"state": "queued"}
+        return {"state": "queued", "stage": "miner"}
 
     def close(self):
         with self._lock:

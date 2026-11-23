@@ -124,7 +124,7 @@ def wallet_writer(directory, *, timeout=0, lock_name="wallet-writer.sqlite3"):
             lock.execute("BEGIN IMMEDIATE")
         except sqlite3.OperationalError as exc:
             if "locked" in str(exc).lower():
-                raise WalletWriterBusy("Direktori wallet sedang menyimpan blok atau transfer. Coba lagi sebentar.") from exc
+                raise WalletWriterBusy("Direktori wallet sedang menyimpan blok atau transfer. Penulisan belum dimulai.") from exc
             raise
         yield
 

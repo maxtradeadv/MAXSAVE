@@ -187,7 +187,8 @@ async function request(action, body, signal) {
 let sendQueued = false;
 let checkingSend = false;
 let lastSendJob;
-const sendButton = document.querySelector('#send button[type="submit"], #send button');
+const sendForm = document.querySelector("#send");
+const sendButton = sendForm.querySelector("button");
 const sendProgress = document.querySelector("#send-progress");
 
 function showSendNotice(state, message) {
@@ -207,8 +208,11 @@ function showSendJob(job, force = false) {
 
   let message;
   if (sendQueued) {
-    message = t("Transfer masuk antrean. Menunggu giliran menyimpan…",
-                "Transfer queued. Waiting to save…");
+    message = job.stage === "miner" ?
+      t("Transaksi sudah ditandatangani. Menunggu miner memasukkannya ke blok.",
+        "Transaction signed. Waiting for the miner to include it in a block.") :
+      t("Transfer masuk antrean. Wallet sedang menyiapkan tanda tangan.",
+        "Transfer queued. The wallet is preparing the signature.");
   } else if (job.state === "succeeded") {
     message = t("Transfer berhasil disimpan di blok ", "Transfer saved in block ") + job.height + ".";
   } else {
@@ -241,6 +245,7 @@ async function call(action, body) {
   try {
     const data = action === "send" ? await submitTransfer(body) : await request(action, body);
     if (action !== "password" && action !== "send") show(data);
+    if (action === "send") sendForm.reset();
     if (action === "status" || action === "send") showSendJob(data.send_job, action === "send");
     status.textContent = {
       status: "", create: t("Wallet tersimpan.", "Wallet saved."), open: t("Alamat wallet dipulihkan.", "Wallet address restored."),
@@ -264,7 +269,10 @@ async function call(action, body) {
     if (action === "send") {
       try {
         const snapshot = await request("send-status", {});
-        if (snapshot.send_job?.state === "queued") showSendJob(snapshot.send_job);
+        if (snapshot.send_job?.state === "queued") {
+          sendForm.reset();
+          showSendJob(snapshot.send_job);
+        }
       } catch (statusError) {
         if (statusError.sessionExpired) showExpiredSession();
       }

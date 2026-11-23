@@ -69,7 +69,8 @@ class WalletUiTests(unittest.TestCase):
             fields = {"password": password, "recipient": recipient, "atoms": available}
             with wallet_writer(path, lock_name=MINER_LOCK), wallet_writer(path):
                 try:
-                    self.assertEqual(queue.submit(wallet.prepare_send(fields)), {"state": "queued"})
+                    self.assertEqual(queue.submit(wallet.prepare_send(fields)),
+                                     {"state": "queued", "stage": "signing"})
                     deadline = monotonic() + 5
                     while store.mining_payment() is None and monotonic() < deadline:
                         sleep(0.02)
@@ -83,7 +84,7 @@ class WalletUiTests(unittest.TestCase):
                     queue.close()
 
                 restarted = TransferQueue(wallet, lambda: None)
-                self.assertEqual(restarted.status(), {"state": "queued"})
+                self.assertEqual(restarted.status(), {"state": "queued", "stage": "miner"})
                 while store.mining_payment(queued_only=True) is not None:
                     mine_saved(peer, store, address)
                 outcome = restarted.status()
@@ -189,9 +190,10 @@ class WalletUiTests(unittest.TestCase):
                 with wallet_writer(Path(directory)):
                     with server.session_lock:
                         self.assertEqual(request("send-queue", spend),
-                                         (202, {"send_job": {"state": "queued"}}))
-                        self.assertEqual(request("send-status", {}),
-                                         (200, {"send_job": {"state": "queued"}}))
+                                         (202, {"send_job": {"state": "queued", "stage": "signing"}}))
+                        status, job_status = request("send-status", {})
+                        self.assertEqual((status, job_status["send_job"]["state"]), (200, "queued"))
+                        self.assertIn(job_status["send_job"]["stage"], ("signing", "miner"))
                     self.assertEqual(request("send-queue", spend)[0], 400)
                     queued = wait_for_job("queued")
                     self.assertEqual(queued["height"], before_queue["height"])
