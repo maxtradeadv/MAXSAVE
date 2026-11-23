@@ -48,6 +48,12 @@ function formatMsv(value) {
   return whole + (fraction ? t(",", ".") + fraction : "") + " MSV";
 }
 
+function insufficientBalance(available, requested) {
+  return t("Saldo siap kirim tidak cukup. Tersedia ", "Insufficient spendable balance. Available: ") +
+    formatMsv(available) + t(". Kamu mencoba mengirim ", ". You tried to send ") +
+    formatMsv(requested) + ".";
+}
+
 function msvToAtoms(value) {
   const match = /^(\d{1,8})(?:[,.](\d{1,8}))?$/.exec(value.trim());
   if (!match) throw new Error(t("Masukkan jumlah MSV dengan maksimal 8 angka desimal.", "Enter an MSV amount with up to 8 decimal places."));
@@ -58,6 +64,7 @@ function msvToAtoms(value) {
 
 let receiveOnly = false;
 let walletOpen = false;
+let spendableAtoms = null;
 let relaying = false;
 
 function showRelay(sync) {
@@ -168,6 +175,8 @@ function show(data) {
     data.network === "isolated-testnet" ? t("Testnet terpisah · MSV uji", "Isolated testnet · Test MSV") : t("Jaringan lokal · MSV uji", "Local network · Test MSV");
   receiveOnly = data.receive_only === true;
   walletOpen = Boolean(data.address);
+  spendableAtoms = data.address ?
+    (data.available_after_reservation_atoms ?? data.spendable_next_block_atoms) : null;
   const network = {"isolated-testnet": " --network testnet",
                    "discovery-testnet": " --network discovery"}[data.network] || "";
   const python = navigator.platform.startsWith("Win") ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
@@ -183,7 +192,7 @@ function show(data) {
   document.querySelector("#miner-command").textContent =
     python + " -m maxsave.local" + network + " mine-cpu " + data.address;
   document.querySelector("#spendable").textContent =
-    formatMsv(data.available_after_reservation_atoms ?? data.spendable_next_block_atoms);
+    formatMsv(spendableAtoms);
   document.querySelector("#transfer-reserve-row").hidden = !data.reserved_transfer_atoms;
   document.querySelector("#transfer-reserve").textContent = formatMsv(data.reserved_transfer_atoms || "0");
   document.querySelector("#immature").textContent = formatMsv(data.immature_atoms);
@@ -231,6 +240,10 @@ async function request(action, body, signal) {
   const data = await response.json();
   if (!response.ok) {
     const error = new Error(data.error || t("Operasi gagal.", "Operation failed."));
+    if (data.code === "insufficient_spendable_balance") {
+      error.insufficientBalance = true;
+      error.message = insufficientBalance(data.available_atoms, data.requested_atoms);
+    }
     error.invalidPassword = response.status === 400 && data.code === "invalid_wallet_password";
     error.sessionExpired = response.status === 403 && data.code === "session_expired";
     throw error;
@@ -322,7 +335,8 @@ async function call(action, body) {
     }[action];
   } catch (error) {
     if (action === "send" && !error.sessionExpired) {
-      const message = error.invalidPassword ?
+      const message = error.insufficientBalance ? error.message :
+        error.invalidPassword ?
         t("Kata sandi salah. Transfer tidak masuk antrean.",
           "Incorrect password. The transfer was not queued.") :
         error.name === "AbortError" ?
@@ -378,11 +392,14 @@ for (const form of forms) {
           throw new Error(t("Masukkan alamat wallet penerima yang benar (64 karakter).",
                             "Enter a valid recipient wallet address (64 characters)."));
         }
+        data.atoms = msvToAtoms(data.msv);
+        if (spendableAtoms !== null && BigInt(data.atoms) > BigInt(spendableAtoms)) {
+          throw new Error(insufficientBalance(spendableAtoms, data.atoms));
+        }
         if (!data.password) {
           throw new Error(t("Masukkan kata sandi wallet pengirim.",
                             "Enter the sender wallet password."));
         }
-        data.atoms = msvToAtoms(data.msv);
         delete data.msv;
       } catch (error) {
         showSendNotice("failed", error.message);

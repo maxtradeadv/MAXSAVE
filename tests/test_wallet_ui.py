@@ -70,7 +70,7 @@ class WalletUiTests(unittest.TestCase):
             fields = {"password": password, "recipient": recipient, "atoms": available}
             with wallet_writer(path, lock_name=MINER_LOCK), wallet_writer(path):
                 try:
-                    accepted = queue.submit(wallet.prepare_send(fields))
+                    accepted = queue.submit(fields)
                     self.assertEqual((accepted["state"], accepted["stage"]), ("queued", "signing"))
                     self.assertEqual(accepted["recipient"], recipient)
                     self.assertEqual(accepted["atoms"], available)
@@ -295,13 +295,14 @@ class WalletUiTests(unittest.TestCase):
                 self.assertEqual(saved["recent_outputs"], [])
 
                 excess = str(int(saved["spendable_next_block_atoms"]) + 1)
-                self.assertEqual(request("send-queue", {**spend, "atoms": excess})[0], 202)
-                failed = wait_for_job("failed")
-                self.assertIn("tidak cukup", failed["send_job"]["error"])
-                self.assertEqual(failed["failed_payments"], [failed["send_job"]])
-                self.assertNotIn("block", failed["failed_payments"][0])
-                self.assertEqual(failed["height"], saved["height"])
-                self.assertEqual(failed["spendable_next_block_atoms"], saved["spendable_next_block_atoms"])
+                rejected, diagnostic = request("send-queue", {
+                    **spend, "atoms": excess, "password": "",
+                })
+                self.assertEqual((rejected, diagnostic["code"]), (400, "insufficient_spendable_balance"))
+                self.assertEqual(diagnostic["available_atoms"], saved["spendable_next_block_atoms"])
+                self.assertEqual(diagnostic["requested_atoms"], excess)
+                self.assertIn("Saldo siap kirim tidak cukup.", diagnostic["error"])
+                self.assertEqual(request("status", {})[1], saved)
 
                 with wallet_writer(Path(directory)):
                     self.assertEqual(request("send-queue", spend)[0], 202)
@@ -319,7 +320,7 @@ class WalletUiTests(unittest.TestCase):
                     self.assertEqual(released["payment_receipts"], saved["payment_receipts"])
                     self.assertEqual(released["failed_payments"][0]["state"], "failed")
                     self.assertNotIn("block", released["failed_payments"][0])
-                    self.assertEqual(len(released["failed_payments"]), 2)
+                    self.assertEqual(len(released["failed_payments"]), 1)
             finally:
                 connection.close()
                 server.shutdown()

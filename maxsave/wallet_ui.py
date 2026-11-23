@@ -14,7 +14,7 @@ from .block_store import BlockStore
 from .lan_sync import relay_lan
 from .ledger import CAP
 from .local import (
-    MINER_LOCK, WalletWriterBusy, _default_address, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet, pending_summary, prepare_mining_payment, send_saved, wallet_writer,
+    MINER_LOCK, WalletWriterBusy, _default_address, _format_msv, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet, pending_summary, prepare_mining_payment, send_saved, wallet_writer,
 )
 from .network import NETWORKS, NETWORK_LABELS, default_data_dir
 from .peer import LocalPeer, local_host
@@ -41,6 +41,16 @@ class InvalidWalletPassword(ValueError):
     pass
 
 
+class InsufficientSpendableBalance(ValueError):
+    def __init__(self, available, requested):
+        self.available = str(available)
+        self.requested = str(requested)
+        available_msv = _format_msv(available).rstrip("0").rstrip(".").replace(".", ",")
+        requested_msv = _format_msv(requested).rstrip("0").rstrip(".").replace(".", ",")
+        super().__init__(f"Saldo siap kirim tidak cukup. Tersedia {available_msv} MSV. "
+                         f"Kamu mencoba mengirim {requested_msv} MSV.")
+
+
 class WalletSession:
     def __init__(self, directory, *, receive_only=False, network="local"):
         self.directory = directory
@@ -65,7 +75,17 @@ class WalletSession:
         if (not isinstance(atoms, str) or not 1 <= len(atoms) <= 16
                 or not atoms.isascii() or not atoms.isdecimal() or not 0 < int(atoms) <= CAP):
             raise ValueError("Jumlah MSV tidak valid.")
-        return self.unlock(data.get("password")), recipient, int(atoms)
+        atoms = int(atoms)
+        self.check_spendable(_default_address(self.wallet_path), atoms)
+        return self.unlock(data.get("password")), recipient, atoms
+
+    def check_spendable(self, address, atoms):
+        store = self.store() if self.store_path.is_file() else None
+        peer = store.restore_cached() if store else LocalPeer(genesis=self.genesis)
+        cutoff = store.reward_cutoff() if store else None
+        available = account_summary(address, peer.tip, reward_cutoff=cutoff)["spendable_next_block_atoms"]
+        if atoms > available:
+            raise InsufficientSpendableBalance(available, atoms)
 
     def unlock(self, password):
         if not isinstance(password, str) or not password:
@@ -217,7 +237,7 @@ class TransferQueue:
             details = self._saved_details(saved)
             self._start(details, "miner", self._resume_payment, address, saved)
 
-    def submit(self, prepared):
+    def submit(self, data):
         with self._lock:
             if self._closed.is_set():
                 raise ValueError("Wallet sedang ditutup.")
@@ -227,7 +247,9 @@ class TransferQueue:
             if self._job is not None and self._job["state"] == "queued":
                 if saved is None or saved[3] != self._job["submitted_at"]:
                     raise ValueError("Masih ada transfer dalam antrean wallet.")
-            _, recipient, atoms = prepared
+            prepared = self._session.prepare_send(data)
+            wallet, recipient, atoms = prepared
+            self._session.check_spendable(wallet.address, atoms)
             details = {"recipient": recipient, "atoms": str(atoms),
                        "submitted_at": datetime.now(timezone.utc).isoformat()}
             return self._start(details, "signing", self._process, list(prepared), details)
@@ -375,8 +397,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(data, dict):
                 raise ValueError("Permintaan JSON tidak valid.")
             if action == "send-queue":
-                prepared = self.server.session.prepare_send(data)
-                result = {"send_job": self.server.transfer_queue.submit(prepared)}
+                result = {"send_job": self.server.transfer_queue.submit(data)}
             elif action == "send-status":
                 result = {"send_job": job}
             elif action == "sync":
@@ -394,6 +415,9 @@ class Handler(BaseHTTPRequestHandler):
                 if (latest_job and latest_job["state"] != "failed"
                         and latest_job.get("height", 0) <= result.get("height", 0)):
                     job = latest_job
+        except InsufficientSpendableBalance as exc:
+            self._json(400, {"code": "insufficient_spendable_balance", "error": str(exc),
+                             "available_atoms": exc.available, "requested_atoms": exc.requested})
         except InvalidWalletPassword as exc:
             self._json(400, {"code": "invalid_wallet_password", "error": str(exc)})
         except WalletWriterBusy as exc:
