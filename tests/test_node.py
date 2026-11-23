@@ -1,4 +1,4 @@
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import json
 import os
 from pathlib import Path
@@ -126,14 +126,14 @@ class NodeProcessTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "blocks.sqlite3"
             with starting_node(path, "--store") as (_, ready):
-                with sqlite3.connect(path) as connection:
+                with closing(sqlite3.connect(path)) as connection, connection:
                     connection.execute("""
                         CREATE TRIGGER reject_insert BEFORE INSERT ON blocks
                         BEGIN SELECT RAISE(ABORT, 'test failure'); END
                     """)
                 self.assertFalse(send_block(ready["port"], block))
                 self.assertEqual(BlockStore(path).restore().tip.height, 0)
-                with sqlite3.connect(path) as connection:
+                with closing(sqlite3.connect(path)) as connection, connection:
                     connection.execute("DROP TRIGGER reject_insert")
                 self.assertTrue(send_block(ready["port"], block))
                 self.assertEqual(BlockStore(path).restore().tip, peer.tip)

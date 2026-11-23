@@ -174,7 +174,7 @@ class LocalCommandsTests(unittest.TestCase):
                 # SQLite must roll back both the batch and the balance policy.
                 store = BlockStore(store_path)
                 prior = store.restore().tip
-                with sqlite3.connect(store_path) as connection:
+                with closing(sqlite3.connect(store_path)) as connection, connection:
                     connection.execute("""
                         CREATE TRIGGER fail_transfer_batch BEFORE INSERT ON blocks
                         WHEN (SELECT count(*) FROM blocks) > 250
@@ -184,7 +184,7 @@ class LocalCommandsTests(unittest.TestCase):
                     run(path, "send", recipient, str(amount))
                 self.assertEqual(store.restore().tip, prior)
                 self.assertIsNone(store.reward_cutoff())
-                with sqlite3.connect(store_path) as connection:
+                with closing(sqlite3.connect(store_path)) as connection, connection:
                     connection.execute("DROP TRIGGER fail_transfer_batch")
 
                 result, after = map(json.loads, run(path, "send", recipient, str(amount)))
@@ -309,7 +309,7 @@ class LocalCommandsTests(unittest.TestCase):
                 run(path, "mine", "--blocks", "4")
             store = BlockStore(path / "blocks.sqlite3")
             before = run(path, "balance")
-            with sqlite3.connect(store.path) as connection:
+            with closing(sqlite3.connect(store.path)) as connection, connection:
                 connection.execute("""
                     CREATE TRIGGER reject_write BEFORE INSERT ON blocks
                     BEGIN SELECT RAISE(ABORT, 'test interruption'); END
