@@ -167,10 +167,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if (self.headers.get("Host") != self.server.authority
-                or self.headers.get("Origin") != "http://" + self.server.authority
-                or not compare_digest(self.headers.get("X-MAXSAVE-Session", "").encode(),
-                                      self.server.token.encode())):
+                or self.headers.get("Origin") != "http://" + self.server.authority):
             self._json(403, {"error": "Permintaan harus berasal dari antarmuka lokal."})
+            return
+        if not compare_digest(self.headers.get("X-MAXSAVE-Session", "").encode(),
+                              self.server.token.encode()):
+            self._json(403, {"code": "session_expired", "error": "Sesi wallet sudah berakhir. Muat ulang halaman."})
             return
         action = self.path[5:] if self.path.startswith("/api/") else ""
         if action not in ("status", "sync", "create", "open", "mine", "send", "password", "cancel"):

@@ -104,8 +104,11 @@ class WalletUiTests(unittest.TestCase):
                 spend = {"password": password, "recipient": recipient, "atoms": "1"}
                 self.assertEqual(request("send", spend)[0], 400)
                 spend["password"] = replacement
-                self.assertEqual(request("send", spend, session_token="")[0], 403)
-                self.assertEqual(request("send", spend, "http://example.test")[0], 403)
+                stale_status, stale_error = request("send", spend, session_token="")
+                self.assertEqual((stale_status, stale_error["code"]), (403, "session_expired"))
+                foreign_status, foreign_error = request("send", spend, "http://example.test")
+                self.assertEqual(foreign_status, 403)
+                self.assertNotIn("code", foreign_error)
                 self.assertFalse(relayed.is_set())
                 self.assertEqual(request("status", {})[1], after)
                 status, sent = request("send", spend)

@@ -159,6 +159,15 @@ function show(data) {
   }
 }
 
+let sessionExpired = false;
+
+function showExpiredSession() {
+  sessionExpired = true;
+  status.textContent = t("Sesi wallet sudah berakhir. Muat ulang halaman sebelum mengirim.",
+                         "The wallet session has ended. Reload the page before sending.");
+  document.querySelector("#session-recovery").hidden = false;
+}
+
 async function request(action, body) {
   const response = await fetch("/api/" + action, {
     method: "POST",
@@ -166,12 +175,16 @@ async function request(action, body) {
     body: JSON.stringify(body)
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || t("Operasi gagal.", "Operation failed."));
+  if (!response.ok) {
+    const error = new Error(data.error || t("Operasi gagal.", "Operation failed."));
+    error.sessionExpired = response.status === 403 && data.code === "session_expired";
+    throw error;
+  }
   return data;
 }
 
 async function call(action, body) {
-  if (busy) return;
+  if (busy || sessionExpired) return;
   busy = true;
   revision++;
   language.disabled = true;
@@ -192,26 +205,32 @@ async function call(action, body) {
       password: t("Kata sandi diganti. Buat cadangan wallet baru.", "Password changed. Create a new wallet backup.")
     }[action];
   } catch (error) {
+    if (error.sessionExpired) {
+      showExpiredSession();
+      return;
+    }
     status.textContent = error.message;
     if (action !== "status") {
       // A multi-block mining request may have committed a prefix before failing.
       try {
         show(await request("status", {}));
-      } catch {
-        // Keep the original diagnostic visible.
+      } catch (refreshError) {
+        if (refreshError.sessionExpired) showExpiredSession();
+        // Otherwise keep the original diagnostic visible.
       }
     }
   } finally {
     progress.hidden = true;
     busy = false;
     language.disabled = false;
-    for (const button of document.querySelectorAll("button")) button.disabled = false;
+    for (const button of document.querySelectorAll("button")) button.disabled = sessionExpired;
   }
 }
 
 for (const form of forms) {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (sessionExpired) return;
     const data = Object.fromEntries(new FormData(form));
     if (form.id === "send") {
       try {
@@ -241,11 +260,12 @@ language.addEventListener("change", () => {
     // The choice still applies to the current tab.
   }
   renderedOutputs = "";
-  call("status", {});
+  if (sessionExpired) showExpiredSession();
+  else call("status", {});
 });
 call("status", {});
 setInterval(async () => {
-  if ((!receiveOnly && !relaying && !walletOpen) || busy || refreshing) return;
+  if ((!receiveOnly && !relaying && !walletOpen) || busy || refreshing || sessionExpired) return;
   refreshing = true;
   const version = revision;
   try {
@@ -255,8 +275,12 @@ setInterval(async () => {
       if (refreshWallet) show(data);
       else showRelay(data.sync);
     }
-  } catch {
-    // Retry on the next poll.
+  } catch (error) {
+    if (error.sessionExpired) {
+      showExpiredSession();
+      for (const button of document.querySelectorAll("button")) button.disabled = true;
+    }
+    // Other failures retry on the next poll.
   } finally {
     refreshing = false;
   }

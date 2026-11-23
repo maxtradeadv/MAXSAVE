@@ -3,6 +3,8 @@
 // Each row uses the same language order as the codes below.
 const languageCodes = ["ru", "zh-CN", "ja", "ko", "th", "ar", "es", "fr", "it"];
 const translations = {
+  "Reload wallet": ["Перезагрузить кошелёк","重新加载钱包","ウォレットを再読み込み","지갑 새로고침","โหลดกระเป๋าใหม่","أعد تحميل المحفظة","Recargar billetera","Recharger le portefeuille","Ricarica il portafoglio"],
+  "The wallet session has ended. Reload the page before sending.": ["Сеанс кошелька завершён. Перезагрузите страницу перед отправкой.","钱包会话已结束。请重新加载页面后再发送。","ウォレットのセッションが終了しました。送信前にページを再読み込みしてください。","지갑 세션이 종료되었습니다. 전송 전에 페이지를 새로고침하세요.","เซสชันกระเป๋าสิ้นสุดแล้ว โหลดหน้าใหม่ก่อนส่ง","انتهت جلسة المحفظة. أعد تحميل الصفحة قبل الإرسال.","La sesión de la billetera ha terminado. Recarga la página antes de enviar.","La session du portefeuille est terminée. Rechargez la page avant d’envoyer.","La sessione del portafoglio è terminata. Ricarica la pagina prima di inviare."],
   "Language": ["Язык","语言","言語","언어","ภาษา","اللغة","Idioma","Langue","Lingua"],
   "Password": ["Пароль","密码","パスワード","비밀번호","รหัสผ่าน","كلمة المرور","Contraseña","Mot de passe","Password"],
   "Repeat password": ["Повторите пароль","再次输入密码","パスワードの確認","비밀번호 확인","ป้อนรหัสผ่านอีกครั้ง","أعد إدخال كلمة المرور","Repite la contraseña","Confirmez le mot de passe","Ripeti la password"],
