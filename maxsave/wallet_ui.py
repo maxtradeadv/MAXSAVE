@@ -10,7 +10,7 @@ import sqlite3
 from .block_store import BlockStore
 from .lan_sync import relay_lan
 from .local import (
-    _default_address, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet, pending_summary, send_saved, wallet_writer,
+    WalletWriterBusy, _default_address, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet, pending_summary, send_saved, wallet_writer,
 )
 from .network import NETWORKS, NETWORK_LABELS, default_data_dir
 from .peer import LocalPeer, local_host
@@ -189,6 +189,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = {"sync": self.server.relay_status}
             else:
                 result = self.server.session.call(action, data)
+        except WalletWriterBusy as exc:
+            self._json(409, {"code": "writer_busy", "error": str(exc)})
         except FileExistsError:
             self._json(409, {"error": "Wallet sudah ada."})
         except (ValueError, TypeError, RecursionError) as exc:

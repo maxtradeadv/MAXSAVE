@@ -5,8 +5,10 @@ import re
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 import unittest
+from unittest.mock import patch
 
 from maxsave.block_store import BlockStore
+from maxsave.local import wallet_writer
 from maxsave.miner import mine_on_tip
 from maxsave.transfer_proof import inspect_block
 from maxsave.wallet import Wallet
@@ -109,6 +111,11 @@ class WalletUiTests(unittest.TestCase):
                 foreign_status, foreign_error = request("send", spend, "http://example.test")
                 self.assertEqual(foreign_status, 403)
                 self.assertNotIn("code", foreign_error)
+                with wallet_writer(Path(directory)):
+                    with patch("maxsave.wallet_ui.wallet_writer",
+                               side_effect=lambda path, **_: wallet_writer(path)):
+                        busy, diagnostic = request("send", spend)
+                self.assertEqual((busy, diagnostic["code"]), (409, "writer_busy"))
                 self.assertFalse(relayed.is_set())
                 self.assertEqual(request("status", {})[1], after)
                 status, sent = request("send", spend)

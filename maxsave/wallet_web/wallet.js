@@ -178,9 +178,28 @@ async function request(action, body) {
   if (!response.ok) {
     const error = new Error(data.error || t("Operasi gagal.", "Operation failed."));
     error.sessionExpired = response.status === 403 && data.code === "session_expired";
+    error.writerBusy = response.status === 409 && data.code === "writer_busy";
     throw error;
   }
   return data;
+}
+
+async function sendWhenReady(body, progress) {
+  // Only retry an explicit refusal before the server obtained the write lock.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await request("send", body);
+    } catch (error) {
+      if (!error.writerBusy) throw error;
+      if (attempt === 2) {
+        throw new Error(t("Transfer belum diproses karena wallet masih sibuk. Coba lagi setelah proses lain selesai.",
+                          "The transfer was not processed because the wallet is still busy. Try again when the other operation finishes."));
+      }
+      progress.textContent = t("Menunggu giliran menyimpan transfer…",
+                               "Waiting for a turn to save the transfer…");
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+  }
 }
 
 async function call(action, body) {
@@ -196,7 +215,7 @@ async function call(action, body) {
   }
   status.textContent = action === "send" ? "" : t("Memproses…", "Working…");
   try {
-    const data = await request(action, body);
+    const data = action === "send" ? await sendWhenReady(body, progress) : await request(action, body);
     if (action !== "password") show(data);
     status.textContent = {
       status: "", create: t("Wallet tersimpan.", "Wallet saved."), open: t("Alamat wallet dipulihkan.", "Wallet address restored."),

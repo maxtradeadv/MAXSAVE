@@ -59,3 +59,8 @@ miner is running. Both processes take turns writing to SQLite. After a
 transfer commits, the miner reads the new tip before starting its next
 block. Update and restart both processes together when upgrading from a
 miner version that held the write lock for its whole lifetime.
+
+When a different process is writing, the browser waits for its turn.
+It retries a send only if the server explicitly rejected the request
+before acquiring the writer lock. Network errors and uncertain write
+results require checking history before submitting another transfer.

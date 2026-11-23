@@ -271,15 +271,17 @@ def _mine_continuously(store, address, network, output_format):
     if table:
         print("Tanggal dan jam     | Status    |   Tinggi | Hash blok    | "
               "Hash gagal | Tier          Reward (MSV) | Saldo tersedia", flush=True)
+    # Replay the cold history before taking the directory writer lock.
+    store.restore_cached()
     while True:
         try:
             with wallet_writer(store.path.parent):
                 peer = store.restore_cached(for_write=True)
                 result = mine_saved(peer, store, address, attempts=NONCE_SPACE)
-                balance = account_summary(address, peer.tip, network=network)
         except WalletWriterBusy:
             sleep(1)
             continue
+        balance = account_summary(address, peer.tip, network=network)
         # Current continuous searches start at zero and stop at the first valid nonce.
         line = _mining_line(result, balance, color=color) if table else json.dumps(
             {**result, "network": network, "balance": balance,
