@@ -1,4 +1,4 @@
-from contextlib import redirect_stdout
+from contextlib import closing, redirect_stdout
 from io import StringIO
 import json
 from pathlib import Path
@@ -9,7 +9,10 @@ from unittest.mock import patch
 
 from maxsave.block_store import BlockStore
 from maxsave.core import sha256d
-from maxsave.local import _mining_line, change_wallet_password, create_wallet, main, open_wallet, wallet_writer
+from maxsave.local import (
+    _mining_line, change_wallet_password, create_wallet, main,
+    open_wallet, prepare_mining_payment, wallet_writer,
+)
 from maxsave.wallet import Wallet
 from maxsave.wallet_ui import WalletSession
 
@@ -75,6 +78,44 @@ class LocalCommandsTests(unittest.TestCase):
             tip = store.restore().tip
             self.assertEqual(tip.block.header.parent.hex(), results[0]["last_block"])
             self.assertEqual(tip.block.header.block_id.hex(), mined[-1]["block"])
+
+    def test_continuous_miner_retries_locked_transfer_commit(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory)
+            sender, recipient = Wallet.generate(), Wallet.generate()
+            store = BlockStore(path / "blocks.sqlite3")
+            run(path, "mine", sender.address, "--blocks", "20")
+            peer = store.restore()
+            initial_height = peer.tip.height
+            signed = prepare_mining_payment(peer, store, sender, recipient.address, 1)
+            submitted_at = "2026-11-23T13:27:02+00:00"
+            with closing(sqlite3.connect(store.path)) as reader:
+                pauses = iter(("queue transfer", "locked", "transfer saved", "next block saved"))
+
+                def between_attempts(_):
+                    stage = next(pauses)
+                    if stage == "queue transfer":
+                        store.queue_mining_payment(signed, submitted_at)
+                        reader.execute("BEGIN")
+                        reader.execute("SELECT COUNT(*) FROM blocks").fetchone()
+                    elif stage == "locked":
+                        self.assertEqual(store.restore().tip.height, initial_height + 1)
+                        self.assertEqual(store.mining_payment(), (signed, None, 0, submitted_at))
+                        self.assertEqual(store.payment_receipts(), [])
+                        reader.rollback()
+                    elif stage == "next block saved":
+                        raise KeyboardInterrupt
+
+                with patch("maxsave.local.sleep", side_effect=between_attempts):
+                    lines = run(path, "mine-cpu", sender.address, "--format", "json")
+
+            mined = [json.loads(line) for line in lines if line.startswith("{")]
+            self.assertEqual([block["height"] for block in mined],
+                             [initial_height + 1, initial_height + 2, initial_height + 3])
+            receipt, = map(json.loads, store.payment_receipts())
+            self.assertEqual((receipt["height"], receipt["recipient"], receipt["atoms"]),
+                             (initial_height + 2, recipient.address, "1"))
+            self.assertEqual(store.restore().tip.height, initial_height + 3)
 
     def test_continuous_miner_pays_explicit_address(self):
         recipient = Wallet.generate().address

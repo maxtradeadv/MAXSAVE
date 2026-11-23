@@ -12,6 +12,23 @@ _UNCHANGED = object()
 _BLOCK_ROWS = "SELECT data FROM blocks ORDER BY sequence"
 
 
+class BlockStoreBusy(OSError):
+    """A transient SQLite lock prevented the block transaction from committing."""
+
+
+def is_sqlite_busy(error):
+    if not isinstance(error, sqlite3.OperationalError):
+        return False
+    code = getattr(error, "sqlite_errorcode", None)
+    if code is not None:
+        return (code & 0xff) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+    # Python 3.8 does not expose SQLite result codes on exceptions.
+    return str(error).lower().startswith((
+        "database is locked", "database is busy", "database table is locked",
+        "database schema is locked",
+    ))
+
+
 class BlockStore:
     def __init__(self, path, *, genesis=GENESIS):
         self.path = path
@@ -266,4 +283,5 @@ class BlockStore:
                 for block in blocks:
                     self._insert_block(connection, block)
         except sqlite3.Error as exc:
-            raise OSError(f"block store commit failed: {exc}") from exc
+            error_type = BlockStoreBusy if is_sqlite_busy(exc) else OSError
+            raise error_type(f"block store commit failed: {exc}") from exc

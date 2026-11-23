@@ -16,7 +16,7 @@ from time import sleep
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from .block_store import BlockStore
+from .block_store import BlockStore, BlockStoreBusy, is_sqlite_busy
 from .checkpoint import load_checkpoint, save_checkpoint
 from .ledger import TARGET_BLOCKS, _apply_transaction, discovery_tier
 from .miner import DEFAULT_ATTEMPTS, NONCE_SPACE, mine_on_tip
@@ -123,7 +123,7 @@ def wallet_writer(directory, *, timeout=0, lock_name="wallet-writer.sqlite3"):
         try:
             lock.execute("BEGIN IMMEDIATE")
         except sqlite3.OperationalError as exc:
-            if "locked" in str(exc).lower():
+            if is_sqlite_busy(exc):
                 raise WalletWriterBusy("Direktori wallet sedang menyimpan blok atau transfer. Penulisan belum dimulai.") from exc
             raise
         yield
@@ -341,7 +341,10 @@ def _mine_continuously(store, address, network, output_format):
             with wallet_writer(store.path.parent):
                 peer = store.restore_cached(for_write=True)
                 result = mine_saved(peer, store, address, attempts=NONCE_SPACE)
-        except WalletWriterBusy:
+        except (WalletWriterBusy, BlockStoreBusy, sqlite3.OperationalError) as exc:
+            if isinstance(exc, sqlite3.OperationalError) and not is_sqlite_busy(exc):
+                raise
+            # Re-read the saved tip and the payment queue before the next attempt.
             sleep(1)
             continue
         balance = account_summary(address, peer.tip, network=network)
