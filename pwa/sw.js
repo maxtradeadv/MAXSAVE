@@ -2,9 +2,10 @@
 
 const scope = self.registration.scope;
 const prefix = "maxsave-guide:" + scope + ":";
-const cacheName = prefix + "v29.1";
+const cacheName = prefix + "v29.2";
 const navigationTimeout = 2500;
-const files = ["./", "./index.html", "./styles.css", "./guide-v29.js", "./languages-v29.js",
+const cachedHome = new URL("./", scope).href;
+const files = ["./", "./styles.css", "./guide-v29.js", "./languages-v29.js",
   "./connection-v29.js", "./manifest.webmanifest",
   "./icon-192.png", "./icon-512.png", "./coin.png"];
 
@@ -28,7 +29,8 @@ async function loadPage(request) {
     await response.clone().arrayBuffer();
     return response;
   } catch {
-    return (await caches.match("./index.html", {cacheName})) || Response.error();
+    // Cloudflare redirects /index.html to /. Use the canonical response for navigations.
+    return (await caches.match(cachedHome, {cacheName})) || Response.error();
   } finally {
     clearTimeout(timeout);
   }

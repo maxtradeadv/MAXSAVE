@@ -66,21 +66,38 @@ jobs:
           node <<'NODE'
           const assert = require("node:assert/strict");
           const fs = require("node:fs");
+          const test = require("node:test");
           const vm = require("node:vm");
           const read = file => fs.readFileSync("pwa/" + file, "utf8");
           const manifest = JSON.parse(read("manifest.webmanifest"));
           const html = read("index.html");
-          const assets = vm.runInNewContext(read("sw.js") + "\nfiles", {
-            self: {
-              registration: {scope: "https://preview.example/"},
-              addEventListener() {}
+          const scope = "https://preview.example/maxsave/";
+          const offlinePage = new Response(html);
+          const cachedPages = new Map([
+            [scope, offlinePage],
+            [new URL("index.html", scope).href, {redirected: true}]
+          ]);
+          const {files: assets, loadPage} = vm.runInNewContext(read("sw.js") + "\n({files, loadPage})", {
+            self: {registration: {scope}, addEventListener() {}},
+            AbortController, Response, URL, setTimeout, clearTimeout,
+            async fetch() { throw new TypeError("Offline"); },
+            caches: {
+              async match(request) {
+                return cachedPages.get(new URL(request.url ?? request, scope).href);
+              }
             }
           });
+          assert.ok(assets.some(asset => new URL(asset, scope).href === scope));
           for (const asset of assets) assert.ok(fs.existsSync("pwa/" + asset), asset);
           for (const icon of manifest.icons) assert.ok(assets.includes(icon.src), icon.src);
           for (const match of html.matchAll(/<script src="(\.\/[^"]+)"/g)) {
             assert.ok(assets.includes(match[1]), match[1]);
           }
+          test("offline navigation returns the cached scope root", async () => {
+            for (const page of [scope, new URL("index.html", scope)]) {
+              assert.equal(await loadPage(new Request(page)), offlinePage);
+            }
+          });
           NODE
       - name: Validate Wrangler deployment configuration
         env:
