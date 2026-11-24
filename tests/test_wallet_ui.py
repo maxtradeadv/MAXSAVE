@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from maxsave.block_store import BlockStore
+from maxsave.ledger import DISCOVERY_TIERS
 from maxsave.local import MINER_LOCK, mine_saved, prepare_mining_payment, wallet_writer
 from maxsave.miner import mine_on_tip
 from maxsave.transfer_proof import inspect_block, recent_wallet_outputs
@@ -114,7 +115,9 @@ class WalletUiTests(unittest.TestCase):
             self.assertIsNone(store.mining_payment(queued_only=True))
 
     def test_wallet_server_resumes_legacy_signed_payment_when_miner_stops(self):
-        with TemporaryDirectory() as directory:
+        # The queue scenario requires mature funds independent of the lottery.
+        fixed_reward = patch("maxsave.ledger.discovery_tier", return_value=DISCOVERY_TIERS[1])
+        with TemporaryDirectory() as directory, fixed_reward:
             path = Path(directory)
             wallet = WalletSession(path, network="discovery")
             password = Wallet.generate().address
