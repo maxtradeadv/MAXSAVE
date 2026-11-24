@@ -97,7 +97,8 @@ class BootstrapClient:
                                                      context=self.context)
         else:
             connection = http.client.HTTPConnection(self.host, self.port, timeout=HTTP_TIMEOUT)
-        headers = {"Accept": "application/json", "Cache-Control": "no-cache"}
+        headers = {"Accept": "application/json", "Cache-Control": "no-cache",
+                   "User-Agent": "MAXSAVE-Public-Miner/1.0"}
         if body is not None:
             headers["Content-Type"] = "application/octet-stream"
         try:

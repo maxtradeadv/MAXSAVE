@@ -16,6 +16,44 @@ bervariasi menurut perangkat dan hasil pencarian nonce. Batas percobaan
 ini adalah tinggi blok 2.048. Kolom tier harus bernilai nol dan transfer
 dinonaktifkan.
 
+## Jalankan bootstrap di Cloudflare Workers Free
+
+Konfigurasi [bootstrap](../wrangler.bootstrap.jsonc) membuat Worker `bootstrap`
+terpisah untuk akun yang mengelola `maxsave.workers.dev`. Satu Durable Object
+menyimpan rantai aktif di SQLite. Miner yang berjalan di komputer peserta
+mengirim blok untuk divalidasi oleh Worker. Sebarkan perintah miner setelah
+endpoint HTTPS melewati pemeriksaan di bawah.
+
+Siapkan Node.js 22.12 atau lebih baru dan dependensi Python dari
+`requirements-local.txt`. Dari root checkout, jalankan simulasi deploy dan uji
+dengan miner Python. Pengujian memulai Worker lokal dan memakai data sementara.
+
+```bash
+npx --yes wrangler@4.166.0 deploy --config wrangler.bootstrap.jsonc --dry-run
+python -B scripts/check-cloudflare-bootstrap.py
+```
+
+Gunakan akun `maxsave` dengan paket Workers Free. Login Wrangler membuka
+otorisasi di browser. Sesudah login, periksa akun aktif dan jalankan deploy
+dengan konfigurasi bootstrap agar migrasi SQLite pertama diterapkan.
+
+```bash
+npx --yes wrangler@4.166.0 login
+npx --yes wrangler@4.166.0 whoami
+npx --yes wrangler@4.166.0 deploy --config wrangler.bootstrap.jsonc
+curl --fail --silent --show-error https://bootstrap.maxsave.workers.dev/v1/status
+```
+
+Di PowerShell, gunakan `curl.exe` untuk pemeriksaan status. Pada penyimpanan
+baru, status harus menunjukkan tinggi nol, tip sama dengan genesis dan
+`max_height` bernilai 2.048. Lanjutkan ke langkah mining di bawah dengan URL
+`https://bootstrap.maxsave.workers.dev` dan folder data public testnet baru.
+Setelah mining, cocokkan tinggi dan hash tip dengan respons `/v1/status`.
+
+Workers Free memiliki kuota harian untuk permintaan dan operasi SQLite. Miner
+mengambil blok lewat permintaan API, jadi pantau pemakaian saat jumlah peserta
+bertambah. [Kuota Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/)
+
 ## Jalankan bootstrap di Linux
 
 Gunakan checkout yang memuat modul `maxsave.bootstrap` dan

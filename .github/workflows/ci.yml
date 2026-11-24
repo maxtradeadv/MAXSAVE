@@ -102,4 +102,15 @@ jobs:
       - name: Validate Wrangler deployment configuration
         env:
           WRANGLER_SEND_METRICS: "false"
-        run: npx --yes wrangler@4.166.0 deploy --dry-run --outdir "$RUNNER_TEMP/maxsave-worker"
+        run: |
+          npx --yes wrangler@4.166.0 deploy --dry-run --outdir "$RUNNER_TEMP/maxsave-worker"
+          npx --yes wrangler@4.166.0 deploy --config wrangler.bootstrap.jsonc --dry-run --outdir "$RUNNER_TEMP/maxsave-bootstrap"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.13"
+      - name: Exercise the bootstrap worker with Python miners
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          python -m pip install --only-binary=:all: -r requirements-local.txt
+          python -B scripts/check-cloudflare-bootstrap.py
