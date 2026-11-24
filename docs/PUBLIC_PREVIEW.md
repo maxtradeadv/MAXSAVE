@@ -1,7 +1,7 @@
 # Pratinjau publik MAXSAVE
 
 MAXSAVE dapat dicoba sebagai prototipe untuk menambang dan mengirim MSV
-uji. Buka [PWA MAXSAVE](https://maxsave.maxsave-shop.workers.dev/) atau
+uji. Buka [PWA MAXSAVE](https://coin.maxsave.workers.dev/) atau
 [panduan wallet dan mining](FIRST_MINING.md). Profil
 `testnet` memakai genesis dan penyimpanan sendiri. MSV uji hanya berlaku
 di rantai uji tersebut dan tidak mewakili dana nyata.

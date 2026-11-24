@@ -1,7 +1,8 @@
 # Pratinjau PWA di Cloudflare Workers
 
-Konfigurasi [Wrangler](../wrangler.jsonc) menargetkan Worker `maxsave` untuk
-[pratinjau MAXSAVE](https://maxsave.maxsave-shop.workers.dev/). Direktori
+Konfigurasi [Wrangler](../wrangler.jsonc) menargetkan Worker `coin` pada
+subdomain akun `maxsave.workers.dev`. URL PWA adalah
+[coin.maxsave.workers.dev](https://coin.maxsave.workers.dev/). Direktori
 asetnya `pwa/`. Wallet Python dan data wallet tetap berjalan di komputer
 masing-masing. Workflow GitHub Actions menjalankan tes dan simulasi deploy.
 
@@ -22,37 +23,39 @@ Wallet** dengan port bawaan dan port khusus.
 
 ## Staging dan publikasi
 
-Gunakan akun Cloudflare yang mengelola subdomain `maxsave-shop`. Login dan
-periksa akun aktif. Simpan ID versi aktif sebelum memperbarui Worker publik.
+Gunakan akun Cloudflare yang mengelola subdomain `maxsave.workers.dev`.
+Login dan periksa akun aktif.
 
 ```bash
 npx --yes wrangler@4.166.0 login
 npx --yes wrangler@4.166.0 whoami
-npx --yes wrangler@4.166.0 deployments list
 ```
 
-Periksa Worker `maxsave` di dasbor, termasuk domain, rute, dan binding yang
-sedang dipakai. Konfigurasi repositori tersedia untuk Worker aset statis.
-Gunakan nama Worker terpisah untuk staging.
+Worker `maxsave-preview` adalah sumber PWA sebelum migrasi. Untuk uji
+perubahan berikutnya, staging memakai
+[maxsave-preview.maxsave.workers.dev](https://maxsave-preview.maxsave.workers.dev/).
 
 ```bash
 npx --yes wrangler@4.166.0 deploy --name maxsave-preview
 ```
 
-Pada alamat staging yang dicetak, periksa halaman awal, `sw.js`,
-`manifest.webmanifest`, skrip yang dirujuk HTML, dan halaman saat offline.
-Jika staging berhasil, publikasikan commit yang sama ke Worker `maxsave`.
+Jalankan deploy dari commit yang ingin dirilis. Perintah berikut membuat
+atau memperbarui Worker `coin` dan memublikasikan semua aset PWA.
 
 ```bash
 npx --yes wrangler@4.166.0 deploy
 ```
 
-Periksa ulang halaman publik dan pastikan pengunjung lama mendapat versi
-service worker baru setelah membuka ulang PWA.
+Pastikan halaman awal, `sw.js`, `manifest.webmanifest`, dan skrip yang
+dirujuk HTML disajikan dari `coin.maxsave.workers.dev`. Buka URL baru
+secara online sebelum menguji reload offline. Jika PWA lama dipasang
+dari domain staging, pasang ulang dari URL baru agar memakai cache
+dan ikon dari origin baru.
 
 ## Rollback
 
-Gunakan ID versi Worker yang dicatat sebelum publikasi. Ganti
+Untuk memperbarui Worker `coin` yang sudah ada, catat ID versi aktif
+dengan `deployments list` sebelum publikasi. Ganti
 `VERSION_ID_SEBELUMNYA` pada perintah di bawah dengan ID tersebut.
 
 ```bash
