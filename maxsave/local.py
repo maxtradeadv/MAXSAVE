@@ -20,7 +20,8 @@ from .block_store import BlockStore, BlockStoreBusy, is_sqlite_busy
 from .checkpoint import load_checkpoint, save_checkpoint
 from .ledger import TARGET_BLOCKS, _apply_transaction, discovery_tier
 from .miner import DEFAULT_ATTEMPTS, NONCE_SPACE, mine_on_tip
-from .network import DISCOVERY_GENESIS_ID, NETWORKS, NETWORK_LABELS, default_data_dir
+from .network import (DISCOVERY_GENESIS_ID, NETWORKS, NETWORK_LABELS, PUBLIC_TESTNET,
+                      PUBLIC_TESTNET_GENESIS, default_data_dir)
 from .peer import local_host
 from .signing import decode_hex
 from .transfer_proof import inspect_block, transfer_receipt
@@ -265,8 +266,9 @@ def pending_summary(store):
 
 def account_summary(address, tip, *, reward_cutoff=None, network="local-test"):
     funds = balance_for(address, tip, reward_cutoff=reward_cutoff)
+    mature_key = "mature_next_block_atoms" if network == PUBLIC_TESTNET else "spendable_next_block_atoms"
     return {"height": tip.height, "address": address,
-            "spendable_next_block_atoms": funds.spendable_next_block,
+            mature_key: funds.spendable_next_block,
             "immature_atoms": funds.immature, "network": network}
 
 
@@ -369,7 +371,7 @@ def _mine_continuously(store, address, network, output_format):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path)
-    parser.add_argument("--network", choices=NETWORKS, default="local")
+    parser.add_argument("--network", choices=(*NETWORKS, PUBLIC_TESTNET), default="local")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("wallet-create")
     commands.add_parser("wallet-open")
@@ -397,9 +399,15 @@ def main(argv=None):
     proof.add_argument("recipient", nargs="?")
     proof.add_argument("atoms", type=int, nargs="?")
     args = parser.parse_args(argv)
-    genesis = NETWORKS[args.network]
     args.data_dir = args.data_dir or default_data_dir(args.network)
-    network = NETWORK_LABELS[args.network]
+    if args.network == PUBLIC_TESTNET:
+        if args.command not in ("wallet-create", "wallet-open", "wallet-password", "balance",
+                                "chain-proof", "chain-export"):
+            parser.error("Gunakan maxsave.public_miner untuk menambang di testnet publik. "
+                         "Transfer dan sinkronisasi jaringan privat tidak tersedia di profil ini.")
+        genesis, network = PUBLIC_TESTNET_GENESIS, PUBLIC_TESTNET
+    else:
+        genesis, network = NETWORKS[args.network], NETWORK_LABELS[args.network]
 
     try:
         wallet_path = args.data_dir / "wallet.pem"

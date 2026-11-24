@@ -5,8 +5,9 @@ import json
 from types import MappingProxyType
 from typing import Mapping
 
-from .core import Chain, sha256d
-from .network import DISCOVERY_GENESIS_ID
+from .core import GENESIS, Chain, fixed_target, sha256d
+from .network import (DISCOVERY_GENESIS_ID, PUBLIC_TESTNET_GENESIS_ID, PUBLIC_TESTNET_MAX_BLOCKS,
+                      PUBLIC_TESTNET_REWARD_ATOMS, PUBLIC_TESTNET_TARGET)
 from .signing import LOCAL_GENESIS_ID, decode_hex, signing_message, verify_spend
 
 
@@ -124,28 +125,45 @@ def _apply_transaction(coins, transaction, height, genesis_id):
     coins.update(created)
 
 
+def _public_testnet_target(parent):
+    return PUBLIC_TESTNET_TARGET
+
+
 class LedgerChain(Chain):
     """Validate branch accounting before a block can contribute work."""
 
+    def __init__(self, target_for_parent=fixed_target, *, genesis=GENESIS):
+        if genesis.header.block_id == PUBLIC_TESTNET_GENESIS_ID:
+            target_for_parent = _public_testnet_target
+        super().__init__(target_for_parent, genesis=genesis)
+
     def _next_state(self, parent, block, block_id):
-        miner, tier, transactions = _payload(block.payload)
+        height = parent.height + 1
         discovery = self.genesis_id == DISCOVERY_GENESIS_ID
+        public_testnet = self.genesis_id == PUBLIC_TESTNET_GENESIS_ID
+        if public_testnet and height > PUBLIC_TESTNET_MAX_BLOCKS:
+            raise ValueError("public testnet height limit reached")
+        miner, tier, transactions = _payload(block.payload)
         if discovery and tier != 0:
             raise ValueError("discovery block must have zero in the reserved tier field")
+        if public_testnet and (tier != 0 or transactions):
+            raise ValueError("public testnet blocks require zero reserved tier and no transfers")
         previous = parent.state
         issued = previous.issued if previous else 0
         coins = dict(previous.coins) if previous else {}
-        height = parent.height + 1
         for transaction in transactions:
             _apply_transaction(coins, transaction, height, self.genesis_id)
-        if previous and (not discovery or parent.height <= TARGET_BLOCKS):
+        if public_testnet or (previous and (not discovery or parent.height <= TARGET_BLOCKS)):
             if discovery:
                 _, nominal = discovery_tier(block_id)
+            elif public_testnet:
+                nominal = PUBLIC_TESTNET_REWARD_ATOMS
             else:
                 nominal = CAP * RAW_TENTHS[tier] * 50 // (TARGET_BLOCKS * 10 * 198)
             amount = min(nominal, CAP - issued)
             if amount:
                 reward_id = f"{block_id.hex()}:reward"
-                coins[reward_id] = Coin(previous.pending_miner, amount, height + MATURITY)
+                owner = miner if public_testnet else previous.pending_miner
+                coins[reward_id] = Coin(owner, amount, height + MATURITY)
                 issued += amount
         return LedgerState(issued, MappingProxyType(coins), miner)
