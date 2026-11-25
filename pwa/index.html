@@ -75,40 +75,20 @@
     </section>
     
     <section id="prepare">
-      <h2 data-message="prepTitle">0. Persiapan komputer</h2>
-      <p data-message="prepIntro">Persiapan ini hanya sekali. Jika Git dan Python sudah tersedia, langsung jalankan pemeriksaan di bawah. Python 3.8 adalah batas minimum prototipe; pilih versi yang masih didukung dan kompatibel dengan sistem operasi Anda (Python 3.13 telah diuji).</p>
-      <p data-message="prepCheck">Jalankan pemeriksaan satu per satu. Git dan Python harus menampilkan versi, pip harus tersedia, dan venv harus menampilkan bantuan. Jika ada error, berhenti dan perbaiki sebelum instalasi MAXSAVE. Tidak perlu GPU khusus, ASIC, Node.js, atau Xcode lengkap.</p>
-      <details open><summary>macOS</summary>
-        <div class="code"><pre dir="ltr" translate="no"><code id="prep-linux-check">git --version
-python3 --version
-python3 -m pip --version
-python3 -m venv --help</code></pre><button type="button" data-copy="prep-linux-check" data-message="copy">Salin</button></div>
-        
-        <div class="code"><pre dir="ltr" translate="no"><code id="prep-win-check">git --version
-py -3 --version
-py -3 -m pip --version
-py -3 -m venv --help</code></pre><button type="button" data-copy="prep-win-check" data-message="copy">Salin</button></div>
-        
-        <div class="code"><pre dir="ltr" translate="no"><code id="prep-mac-check">git --version
-python3 --version
-python3 -m pip --version
-python3 -m venv --help</code></pre><button type="button" data-copy="prep-mac-check" data-message="copy">Salin</button></div>
-        
-        <p>Buka Terminal. Periksa versi dahulu. Jika Git belum tersedia, jalankan xcode-select --install. Jika Python belum tersedia atau kurang dari 3.8, pilih installer kompatibel dengan macOS Anda.</p>
-        <div class="code"><pre dir="ltr" translate="no"><code id="prep-mac-install">xcode-select --install</code></pre><button type="button" data-copy="prep-mac-install" data-message="copy">Salin</button></div>
+      <h2>0. Persiapan komputer</h2>
+      <p>Periksa versi Git dan Python dahulu. Python minimal 3.8. Instal hanya jika belum tersedia atau tidak kompatibel.</p>
+      <details open><summary>macOS / Linux</summary>
+        <div class="code"><pre dir="ltr" translate="no"><code id="prep-posix-check">git --version
+python3 --version</code></pre><button type="button" data-copy="prep-posix-check" data-message="copy">Salin</button></div>
+        <p>macOS: jika Git belum tersedia, jalankan <code>xcode-select --install</code>. Jika Python belum tersedia, gunakan installer yang kompatibel.</p>
         <p><a href="https://git-scm.com/download/mac" target="_blank" rel="noopener noreferrer">Git · macOS</a> · <a href="https://www.python.org/downloads/macos/" target="_blank" rel="noopener noreferrer">Python · macOS</a></p>
-        
+        <p>Linux: instal hanya paket yang belum tersedia melalui pengelola paket distribusi Anda.</p>
       </details>
       <details><summary>Windows</summary>
-        <p>Buka PowerShell. Periksa versi terlebih dahulu. Unduh Git atau Python hanya jika belum tersedia atau tidak kompatibel. Buka ulang PowerShell setelah instalasi.</p>
+        <div class="code"><pre dir="ltr" translate="no"><code id="prep-win-check">git --version
+py -3 --version</code></pre><button type="button" data-copy="prep-win-check" data-message="copy">Salin</button></div>
+        <p>Unduh hanya program yang belum tersedia atau tidak kompatibel, lalu buka ulang PowerShell.</p>
         <p><a href="https://git-scm.com/download/win" target="_blank" rel="noopener noreferrer">Git · Windows</a> · <a href="https://www.python.org/downloads/windows/" target="_blank" rel="noopener noreferrer">Python · Windows</a></p>
-        
-      </details>
-      <details><summary>Linux (Ubuntu / Debian)</summary>
-        <p>Buka Terminal. Periksa versi terlebih dahulu. Instal hanya paket yang belum tersedia.</p>
-        <div class="code"><pre dir="ltr" translate="no"><code id="prep-linux-install">sudo apt update
-sudo apt install NAMA_PAKET_YANG_BELUM_ADA</code></pre><button type="button" data-copy="prep-linux-install" data-message="copy">Salin</button></div>
-        
       </details>
     </section>
     <section id="install">
