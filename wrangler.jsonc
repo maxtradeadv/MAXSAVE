@@ -1,8 +1,30 @@
 {
   "name": "coin",
+  "main": "relay/worker.mjs",
   "compatibility_date": "2026-11-23",
   "workers_dev": true,
   "assets": {
-    "directory": "./pwa"
-  }
+    "directory": "./pwa",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api/*",
+      "/v1/*"
+    ]
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "RELAY",
+        "class_name": "DiscoveryRelay"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "DiscoveryRelay"
+      ]
+    }
+  ]
 }

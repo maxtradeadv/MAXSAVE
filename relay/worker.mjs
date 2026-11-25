@@ -1,0 +1,117 @@
+// Private, bounded Discovery pilot relay. No ledger authority or wallet API.
+const MAX_CLIENTS = 8;
+const MAX_CACHE = 1024;
+const hex = a => Array.from(new Uint8Array(a), x => x.toString(16).padStart(2,"0")).join("");
+const digest = async a => new Uint8Array(await crypto.subtle.digest("SHA-256",await crypto.subtle.digest("SHA-256",a)));
+const json = (data,status=200) => Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
+async function discoveryGenesis() {
+  const payload = new TextEncoder().encode("MAXSAVE discovery testnet v1");
+  const h = new Uint8Array(112);
+  h.set(new TextEncoder().encode("MSVLOCAL"));
+  h.set(await digest(payload),40);
+  h.fill(255,72,104);
+  return hex(await digest(h));
+}
+export async function inspectBlock(encoded) {
+  const raw = Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+  if(raw.length<112 || raw.length>65648 || new TextDecoder().decode(raw.slice(0,8))!=="MSVLOCAL") throw Error("invalid header");
+  const target=hex(raw.slice(72,104));
+  if(target!=="0"+"f".repeat(63)) throw Error("unexpected target");
+  const id=hex(await digest(raw.slice(0,112)));
+  if(id>target || hex(await digest(raw.slice(112)))!==hex(raw.slice(40,72))) throw Error("invalid proof or payload");
+  return {id,parent:hex(raw.slice(8,40))};
+}
+const MAX_MESSAGE = 90000;
+export function validMessage(raw) {
+  if (typeof raw !== "string" || raw.length > MAX_MESSAGE) return false;
+  try {
+    const m = JSON.parse(raw);
+    if (!m || typeof m !== "object" || !/^[a-f0-9]{64}$/.test(m.genesis)) return false;
+    if (m.type === "want") return Array.isArray(m.locator) && m.locator.length > 0 &&
+      m.locator.length <= 64 && m.locator.every(x => typeof x === "string" && /^[a-f0-9]{64}$/.test(x));
+    return m.type === "block" && typeof m.data === "string" &&
+      m.data.length <= 87600 && /^[A-Za-z0-9+/]+={0,2}$/.test(m.data);
+  } catch { return false; }
+}
+export function authorized(request, env) {
+  return typeof env.PILOT_TOKEN === "string" && env.PILOT_TOKEN.length >= 32 &&
+    request.headers.get("Authorization") === "Bearer " + env.PILOT_TOKEN;
+}
+export default {
+  async fetch(request, env) {
+    const path=new URL(request.url).pathname;
+    if(path==="/api/status" && request.method==="GET") {
+      return env.RELAY.get(env.RELAY.idFromName("discovery-pilot-v1")).fetch(request);
+    }
+    if(path==="/v1/discovery" || path==="/api/blocks") {
+      if(!authorized(request,env)) return new Response("Unauthorized",{status:401});
+      if(path==="/v1/discovery" && request.headers.get("Upgrade")?.toLowerCase()!=="websocket") return new Response("WebSocket required",{status:426});
+      if(path==="/api/blocks" && request.method!=="GET") return new Response("Method not allowed",{status:405});
+      return env.RELAY.get(env.RELAY.idFromName("discovery-pilot-v1")).fetch(request);
+    }
+    if(path.startsWith("/api/") || path.startsWith("/v1/")) return new Response("Not found",{status:404});
+    return env.ASSETS.fetch(request);
+  }
+};
+export class DiscoveryRelay {
+  constructor(ctx, env) {
+    this.ctx=ctx; this.env=env;
+    if(ctx.storage?.sql) ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS cache (seq INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, parent TEXT NOT NULL, data TEXT NOT NULL)");
+  }
+  async fetch(request) {
+    const url=new URL(request.url);
+    if(url.pathname==="/api/status") {
+      try {
+        const count=this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM cache").one().n;
+        return json({service:"MAXSAVE",network:"discovery-testnet",database:"sqlite-durable-object",database_ok:true,cached_blocks:count,ledger_authority:false,cache_limit:MAX_CACHE,relay_enabled:typeof this.env.PILOT_TOKEN==="string" && this.env.PILOT_TOKEN.length>=32,genesis:await discoveryGenesis()});
+      } catch { return json({database_ok:false},503); }
+    }
+    if (!authorized(request, this.env)) return new Response("Unauthorized", {status:401});
+    if(url.pathname==="/api/blocks") {
+      const after=url.searchParams.get("after")||"0";
+      if(!/^\d{1,15}$/.test(after)) return json({error:"invalid cursor"},400);
+      const rows=this.ctx.storage.sql.exec("SELECT seq,id,parent,data FROM cache WHERE seq>? ORDER BY seq LIMIT 8",Number(after)).toArray();
+      return json({validated_ledger:false,blocks:rows});
+    }
+    if (this.ctx.getWebSockets().length >= MAX_CLIENTS) return new Response("Room full", {status:503});
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({window: Date.now(), count:0});
+    return new Response(null, {status:101, webSocket:client});
+  }
+  async webSocketMessage(ws, message) {
+    const now = Date.now();
+    let limit = ws.deserializeAttachment() || {window:now,count:0};
+    if (now - limit.window >= 60000) limit = {window:now,count:0};
+    limit.count++;
+    ws.serializeAttachment(limit);
+    if (limit.count > 240) { ws.close(1008,"Rate limit"); return; }
+    if (!validMessage(message)) { ws.close(1008,"Invalid frame"); return; }
+    const m=JSON.parse(message);
+    if(m.genesis!==await discoveryGenesis()) {ws.close(1008,"Wrong genesis");return;}
+    if(m.type==="block") {
+      try {
+        const {id,parent}=await inspectBlock(m.data);
+        const sql=this.ctx.storage.sql;
+        sql.exec("INSERT OR IGNORE INTO cache(id,parent,data) VALUES (?,?,?)",id,parent,m.data);
+        sql.exec("DELETE FROM cache WHERE seq IN (SELECT seq FROM cache ORDER BY seq DESC LIMIT -1 OFFSET ?)",MAX_CACHE);
+      } catch { ws.close(1008,"Invalid block or unavailable storage");return; }
+    }
+    if(m.type==="want") {
+      // Cache is advisory only. Send a bounded contiguous parent path.
+      const sql=this.ctx.storage.sql;
+      let parent=m.locator.find(id=>sql.exec("SELECT 1 FROM cache WHERE parent=? LIMIT 1",id).toArray().length);
+      for(let i=0;parent && i<8;i++) {
+        const row=sql.exec("SELECT id,data FROM cache WHERE parent=? ORDER BY seq LIMIT 1",parent).toArray()[0];
+        if(!row) break;
+        try {ws.send(JSON.stringify({type:"block",genesis:m.genesis,data:row.data}));} catch {break;}
+        parent=row.id;
+      }
+    }
+    for (const peer of this.ctx.getWebSockets()) {
+      if (peer !== ws) { try { peer.send(message); } catch { /* disconnected */ } }
+    }
+  }
+  webSocketClose(ws, code, reason) { try { ws.close(code, reason); } catch {} }
+  webSocketError(ws) { try { ws.close(1011,"Socket error"); } catch {} }
+}
