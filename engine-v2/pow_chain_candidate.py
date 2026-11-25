@@ -4,7 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 import sys
 from pow_header_candidate import ResearchHeader, MAX_TARGET, epoch_key, verify_proof
-from difficulty_60_candidate import WINDOW, next_normal_target, eligible_now, work
+from difficulty_60_candidate import WINDOW, next_normal_target, eligible_now, work, adaptive_target, ADAPTIVE_WINDOW
 
 MAX_PAYLOAD=65536
 
@@ -112,6 +112,8 @@ from maxsave.annual_emission import calendar_reward,reward,CAP,YEAR_SECONDS,HORI
 
 ONLINE_ANCHOR=sha256(b"MAXSAVE-v2-public-preview:randomx-v2:annual-2pct:60s").digest()
 CALENDAR_ACTIVATION=1795647480
+# Existing online blocks through height 69 use historical rules.
+ADAPTIVE_ACTIVATION_HEIGHT=80
 
 class ConsensusChain(ResearchChain):
     def calendar_active(self,parent):
@@ -119,8 +121,20 @@ class ConsensusChain(ResearchChain):
         return self.anchor_id!=ONLINE_ANCHOR or parent.timestamp>=CALENDAR_ACTIVATION or parent.height>=1024
 
     def context(self,parent):
-        target,key=super().context(parent)
         entry=self.entries[parent]
+        if self.anchor_id==ONLINE_ANCHOR and entry.height>=ADAPTIVE_ACTIVATION_HEIGHT:
+            target=entry.target
+            if entry.height%ADAPTIVE_WINDOW==0:
+                elapsed=self.emission_elapsed(entry)
+                desired=60
+                if elapsed<HORIZON_SECONDS:
+                    end=(elapsed//YEAR_SECONDS+1)*YEAR_SECONDS
+                    slots=max(1,end//INTERVAL_SECONDS-entry.height)
+                    desired=max(60,min(240,(end-elapsed+slots-1)//slots))
+                times=[self.ancestor(parent,i).timestamp for i in range(entry.height-ADAPTIVE_WINDOW,entry.height+1)]
+                target=adaptive_target(times,target,self.pow_limit,desired)
+            return target,epoch_key(self.anchor_id,entry.height+1,lambda i:self.ancestor(parent,i).block_id)
+        target,key=super().context(parent)
         if self.calendar_active(entry) and entry.height and entry.height%WINDOW==0:
             elapsed=self.emission_elapsed(entry)
             if elapsed<HORIZON_SECONDS:
