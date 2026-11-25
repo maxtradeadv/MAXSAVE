@@ -21,3 +21,7 @@ Run:
     python -B -m unittest test_annual_lottery_risk -v
 
 No active lottery, mining algorithm, wallet, genesis or network change.
+
+## Additional review gates
+
+An independent seeded replay checks the analytical delayed-source model against 200,000 synthetic discoveries for each of three shares. A separate native RandomX workflow builds the previously pinned upstream revision and runs its test suite and reference digest verification in interpreter mode on Linux, Intel macOS and Windows. It does not establish Catalina compatibility, production performance or ASIC resistance. The workflow must pass before treating native compatibility as verified. No production changes.
