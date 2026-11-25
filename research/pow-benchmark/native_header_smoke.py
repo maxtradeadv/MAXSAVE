@@ -18,6 +18,11 @@ def main():
     assert native.batch(key,[header.encode(),changed,header.encode()]) == (
         digest,native(key,changed),digest)
     assert native.batch(key,[header.encode()]*8) == (digest,)*8
+    if "--fast" in sys.argv[2:]:
+        fast = NativeLight(sys.argv[1], fast=True)
+        assert fast.batch(key,[header.encode(),changed,header.encode()]) == (
+            digest,native(key,changed),digest)
+        print("Full-memory and light digests match.")
     print("MAXSAVE research header RandomX v2 digest:",digest.hex())
 
 if __name__ == "__main__":

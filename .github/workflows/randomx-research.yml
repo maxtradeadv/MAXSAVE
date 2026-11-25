@@ -49,3 +49,7 @@ jobs:
           else
             python research/pow-benchmark/native_header_smoke.py maxsave-rx-build/maxsave-rx-light
           fi
+      - name: Compare full-memory and light header digests
+        if: runner.os == 'Linux'
+        shell: bash
+        run: python research/pow-benchmark/native_header_smoke.py maxsave-rx-build/maxsave-rx-light --fast

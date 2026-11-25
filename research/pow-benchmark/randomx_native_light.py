@@ -10,7 +10,10 @@ from pow_header_candidate import FORMAT
 
 
 class NativeLight:
-    def __init__(self, executable):
+    def __init__(self, executable, *, fast=False):
+        if type(fast) is not bool:
+            raise ValueError("fast must be boolean")
+        self.fast = fast
         self.executable = Path(executable).resolve(strict=True)
         if not self.executable.is_file():
             raise ValueError("native executable required")
@@ -23,10 +26,10 @@ class NativeLight:
             raise ValueError("batch must contain 1-64 headers")
         if any(type(raw) is not bytes or len(raw) != FORMAT.size for raw in headers):
             raise ValueError("invalid header")
-        result = subprocess.run([str(self.executable), key.hex(),
+        result = subprocess.run([str(self.executable), *(["--fast"] if self.fast else []), key.hex(),
                                  *(raw.hex() for raw in headers)],
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                timeout=120, check=True)
+                                timeout=600 if self.fast else 120, check=True)
         lines = result.stdout.splitlines()
         if len(lines) != len(headers) or any(
                 re.fullmatch(rb"[0-9a-f]{64}", line) is None for line in lines):
