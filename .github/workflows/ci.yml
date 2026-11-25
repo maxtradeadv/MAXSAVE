@@ -39,7 +39,7 @@ jobs:
         run: python -B -m unittest discover -s tests -v
       - name: Check emission feasibility research
         working-directory: research/reward-simulation
-        run: python -B -m unittest test_four_year_emission test_emission_feasibility test_declining_reward_candidate -v
+        run: python -B -m unittest test_four_year_emission test_emission_feasibility test_declining_reward_candidate test_annual_emission_candidate -v
       - name: Smoke-test the macOS launcher
         if: runner.os == 'macOS'
         run: |
