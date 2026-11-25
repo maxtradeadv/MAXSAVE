@@ -46,18 +46,14 @@ def main():
     p.add_argument("--open", action="store_true", help="Buka wallet di tab browser baru (default untuk wallet).")
     a=p.parse_args()
     try:
-        import websocket
-        check_cloud()
-        a.data_dir.mkdir(parents=True,exist_ok=True,mode=0o700)
-        ws=websocket.create_connection(WS,timeout=8,header=["User-Agent: MAXSAVE-Node/1.0"],redirect_limit=0)
-        ws.close()
-        print("MAXSAVE internet: "+WS,flush=True)
-        with relay(a.data_dir):
-            if a.mine:
-                cmd=[sys.executable,"-m","maxsave.local","--network","discovery","--data-dir",str(a.data_dir),"mine-cpu",a.mine]
-            else:
-                cmd=[sys.executable,"-m","maxsave.wallet_ui","--network","discovery","--data-dir",str(a.data_dir),"--port",str(a.port),"--open-browser"]
-            return subprocess.call(cmd)
+        from .online_wallet import serve, native_path, node
+        status=node.api("status")
+        if status.get("genesis")!=node.GENESIS.hex() or not status.get("database_ok"):
+            raise RuntimeError("MAXSAVE Online tidak tersedia.")
+        if a.mine:
+            return subprocess.call([sys.executable,str(native_path().parent/"engine-v2"/"online_node.py"),"--native",str(native_path()),"--address",a.mine])
+        serve(a.data_dir,a.port)
+        return 0
     except KeyboardInterrupt:
         return 130
     except Exception as exc:
