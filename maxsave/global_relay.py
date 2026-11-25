@@ -1,9 +1,8 @@
-"""Opt-in authenticated Discovery pilot over outbound WebSocket (no wallet exposure)."""
+"""Public Discovery testnet relay over outbound WebSocket (no wallet exposure)."""
 import argparse
 import base64
 import binascii
 import json
-import os
 from pathlib import Path
 import sqlite3
 import time
@@ -87,9 +86,6 @@ def main():
     if (url.scheme != "wss" or not url.hostname or url.username or url.password
             or url.query or url.fragment or url.path != "/v1/discovery"):
         parser.error("use an explicit wss:// relay URL ending in /v1/discovery")
-    token = os.environ.get("MAXSAVE_RELAY_TOKEN", "")
-    if len(token) < 32 or "\r" in token or "\n" in token:
-        parser.error("set MAXSAVE_RELAY_TOKEN securely in the environment")
     import websocket
     args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     store = BlockStore(args.data_dir / "blocks.sqlite3", genesis=DISCOVERY_GENESIS)
@@ -97,7 +93,7 @@ def main():
         ws = None
         try:
             ws = websocket.create_connection(args.url, timeout=5,
-                header=["Authorization: Bearer " + token, "User-Agent: MAXSAVE-Node/1.0"], redirect_limit=0)
+                header=["User-Agent: MAXSAVE-Node/1.0"], redirect_limit=0)
             ws.settimeout(1)
             print("Discovery relay connected", flush=True)
             next_request = 0

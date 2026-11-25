@@ -1,4 +1,4 @@
-// Private, bounded Discovery pilot relay. No ledger authority or wallet API.
+// Public bounded Discovery testnet relay. No ledger authority or wallet API.
 const MAX_CLIENTS = 8;
 const MAX_CACHE = 1024;
 const hex = a => Array.from(new Uint8Array(a), x => x.toString(16).padStart(2,"0")).join("");
@@ -33,10 +33,7 @@ export function validMessage(raw) {
       m.data.length <= 87600 && /^[A-Za-z0-9+/]+={0,2}$/.test(m.data);
   } catch { return false; }
 }
-export function authorized(request, env) {
-  return typeof env.PILOT_TOKEN === "string" && env.PILOT_TOKEN.length >= 32 &&
-    request.headers.get("Authorization") === "Bearer " + env.PILOT_TOKEN;
-}
+
 export default {
   async fetch(request, env) {
     const path=new URL(request.url).pathname;
@@ -44,7 +41,6 @@ export default {
       return env.RELAY.get(env.RELAY.idFromName("discovery-pilot-v1")).fetch(request);
     }
     if(path==="/v1/discovery" || path==="/api/blocks") {
-      if(!authorized(request,env)) return new Response("Unauthorized",{status:401});
       if(path==="/v1/discovery" && request.headers.get("Upgrade")?.toLowerCase()!=="websocket") return new Response("WebSocket required",{status:426});
       if(path==="/api/blocks" && request.method!=="GET") return new Response("Method not allowed",{status:405});
       return env.RELAY.get(env.RELAY.idFromName("discovery-pilot-v1")).fetch(request);
@@ -63,16 +59,16 @@ export class DiscoveryRelay {
     if(url.pathname==="/api/status") {
       try {
         const count=this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM cache").one().n;
-        return json({service:"MAXSAVE",network:"discovery-testnet",database:"sqlite-durable-object",database_ok:true,cached_blocks:count,connected_nodes:this.ctx.getWebSockets?.().length ?? 0,ledger_authority:false,cache_limit:MAX_CACHE,relay_enabled:typeof this.env.PILOT_TOKEN==="string" && this.env.PILOT_TOKEN.length>=32,genesis:await discoveryGenesis()});
+        return json({service:"MAXSAVE",network:"discovery-testnet",database:"sqlite-durable-object",database_ok:true,cached_blocks:count,connected_nodes:this.ctx.getWebSockets?.().length ?? 0,ledger_authority:false,cache_limit:MAX_CACHE,relay_enabled:true,access:"public",token_required:false,genesis:await discoveryGenesis()});
       } catch { return json({database_ok:false},503); }
     }
-    if (!authorized(request, this.env)) return new Response("Unauthorized", {status:401});
     if(url.pathname==="/api/blocks") {
       const after=url.searchParams.get("after")||"0";
       if(!/^\d{1,15}$/.test(after)) return json({error:"invalid cursor"},400);
       const rows=this.ctx.storage.sql.exec("SELECT seq,id,parent,data FROM cache WHERE seq>? ORDER BY seq LIMIT 8",Number(after)).toArray();
       return json({validated_ledger:false,blocks:rows});
     }
+    if(url.pathname!=="/v1/discovery" || request.headers.get("Upgrade")?.toLowerCase()!=="websocket") return new Response("WebSocket required",{status:426});
     if (this.ctx.getWebSockets().length >= MAX_CLIENTS) return new Response("Room full", {status:503});
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
