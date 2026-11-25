@@ -34,9 +34,20 @@ export function validMessage(raw) {
   } catch { return false; }
 }
 
+async function onlineGenesis(){return hex(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("MAXSAVE-v2-public-preview:randomx-v2:annual-2pct:60s")));}
+export async function inspectOnline(encoded){
+ const raw=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+ if(raw.length<120||raw.length>65656||new TextDecoder().decode(raw.slice(0,8))!=="MSVPOW02")throw Error("invalid header");
+ if(hex(await crypto.subtle.digest("SHA-256",raw.slice(120)))!==hex(raw.slice(40,72)))throw Error("invalid payload");
+ return {id:hex(await digest(raw.slice(0,120))),parent:hex(raw.slice(8,40))};
+}
 export default {
   async fetch(request, env) {
     const path=new URL(request.url).pathname;
+    if(path==="/api/v2/status"||path==="/api/v2/blocks"){
+      if(request.method!=="GET"&&!(path==="/api/v2/blocks"&&request.method==="POST"))return new Response("Method not allowed",{status:405});
+      return env.RELAY.get(env.RELAY.idFromName("randomx-v2-preview")).fetch(request);
+    }
     if(path==="/api/status" && request.method==="GET") {
       return env.RELAY.get(env.RELAY.idFromName("discovery-pilot-v1")).fetch(request);
     }
@@ -56,6 +67,31 @@ export class DiscoveryRelay {
   }
   async fetch(request) {
     const url=new URL(request.url);
+    if(url.pathname==="/api/v2/status"){
+      const count=this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM cache").one().n;
+      return json({service:"MAXSAVE Online",genesis:await onlineGenesis(),database_ok:true,token_required:false,cached_blocks:count,ledger_authority:false,pow:"RandomX v2",target_seconds:60,cache_limit:MAX_CACHE});
+    }
+    if(url.pathname==="/api/v2/blocks"){
+      const sql=this.ctx.storage.sql;
+      if(request.method==="POST"){
+        const size=Number(request.headers.get("Content-Length"));
+        if(!Number.isInteger(size)||size<1||size>MAX_MESSAGE)return json({error:"invalid length"},413);
+        try{
+          const body=await request.text();
+          if(body.length>MAX_MESSAGE)return json({error:"too large"},413);
+          const m=JSON.parse(body);
+          if(m.genesis!==await onlineGenesis()||!validMessage(JSON.stringify({...m,type:"block"})))return json({error:"invalid frame"},400);
+          const {id,parent}=await inspectOnline(m.data);
+          if(parent!==await onlineGenesis()&&!sql.exec("SELECT 1 FROM cache WHERE id=?",parent).toArray().length)return json({error:"unknown parent"},409);
+          if(sql.exec("SELECT COUNT(*) AS n FROM cache").one().n>=MAX_CACHE&&!sql.exec("SELECT 1 FROM cache WHERE id=?",id).toArray().length)return json({error:"capacity reached"},507);
+          sql.exec("INSERT OR IGNORE INTO cache(id,parent,data) VALUES (?,?,?)",id,parent,m.data);
+          return json({id,cached:true,validated_ledger:false});
+        }catch{return json({error:"invalid block"},400);}
+      }
+      const after=url.searchParams.get("after")||"0";
+      if(!/^\d{1,15}$/.test(after))return json({error:"invalid cursor"},400);
+      return json({validated_ledger:false,blocks:sql.exec("SELECT seq,id,parent,data FROM cache WHERE seq>? ORDER BY seq LIMIT 8",Number(after)).toArray()});
+    }
     if(url.pathname==="/api/status") {
       try {
         const count=this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM cache").one().n;
