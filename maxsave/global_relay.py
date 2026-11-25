@@ -28,6 +28,22 @@ def request(peer):
     return json.dumps({"type": "want", "genesis": GENESIS, "locator": locator(peer)})
 
 
+def announcements(peer, previous_tip):
+    """Publish recent active blocks on connect or tip change, even without peers."""
+    blocks = peer.active_blocks()
+    tip = blocks[-1].header.block_id.hex() if blocks else GENESIS
+    if tip == previous_tip:
+        return tip, []
+    recent = blocks[-BATCH:]
+    for i, block in enumerate(recent):
+        if block.header.block_id.hex() == previous_tip:
+            recent = recent[i+1:]
+            break
+    return tip, [json.dumps({"type":"block", "genesis":GENESIS,
+                    "data":base64.b64encode(block.encode()).decode("ascii")})
+                 for block in recent]
+
+
 def handle(store, raw):
     """Yield responses or validate received blocks; never trust remote balances."""
     if not isinstance(raw, str) or len(raw) > MAX_FRAME:
@@ -64,7 +80,7 @@ def handle(store, raw):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--url", required=True)
+    parser.add_argument("--url", default="wss://coin.maxsave.workers.dev/v1/discovery")
     parser.add_argument("--data-dir", type=Path, default=default_data_dir("discovery"))
     args = parser.parse_args()
     url = urlsplit(args.url)
@@ -85,9 +101,17 @@ def main():
             ws.settimeout(1)
             print("Discovery relay connected", flush=True)
             next_request = 0
+            previous_tip = None
             while True:
                 if time.monotonic() >= next_request:
-                    ws.send(request(store.restore_cached()))
+                    peer = store.restore_cached()
+                    tip, messages = announcements(peer, previous_tip)
+                    for message in messages:
+                        ws.send(message)
+                    if messages:
+                        print("Published %d block(s), tip %s" % (len(messages), tip), flush=True)
+                    previous_tip = tip
+                    ws.send(request(peer))
                     next_request = time.monotonic() + 10
                 try:
                     raw = ws.recv()

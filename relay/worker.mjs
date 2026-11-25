@@ -63,7 +63,7 @@ export class DiscoveryRelay {
     if(url.pathname==="/api/status") {
       try {
         const count=this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM cache").one().n;
-        return json({service:"MAXSAVE",network:"discovery-testnet",database:"sqlite-durable-object",database_ok:true,cached_blocks:count,ledger_authority:false,cache_limit:MAX_CACHE,relay_enabled:typeof this.env.PILOT_TOKEN==="string" && this.env.PILOT_TOKEN.length>=32,genesis:await discoveryGenesis()});
+        return json({service:"MAXSAVE",network:"discovery-testnet",database:"sqlite-durable-object",database_ok:true,cached_blocks:count,connected_nodes:this.ctx.getWebSockets?.().length ?? 0,ledger_authority:false,cache_limit:MAX_CACHE,relay_enabled:typeof this.env.PILOT_TOKEN==="string" && this.env.PILOT_TOKEN.length>=32,genesis:await discoveryGenesis()});
       } catch { return json({database_ok:false},503); }
     }
     if (!authorized(request, this.env)) return new Response("Unauthorized", {status:401});
