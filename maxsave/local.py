@@ -292,6 +292,7 @@ MINER_LOGO = r"""
 
 MINER_INTRO = """MAXSAVE · MSV
 Koin untuk semua.
+Created by Satoshi Sakurata
 
 - Apa itu MAXSAVE? Proyek blockchain dengan penambangan CPU.
 - Filosofi. Koin adalah anugerah. Komputer biasa pun bisa ikut.
