@@ -53,3 +53,15 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: python research/pow-benchmark/native_header_smoke.py maxsave-rx-build/maxsave-rx-light --fast
+      - name: Execute MAXSAVE mining and restart lab
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            python -u research/pow-benchmark/run_pow_lab.py maxsave-rx-build/Release/maxsave-rx-light.exe --blocks 3
+          else
+            python -u research/pow-benchmark/run_pow_lab.py maxsave-rx-build/maxsave-rx-light --blocks 3
+          fi
+      - name: Execute full-memory secure JIT mining lab
+        if: runner.os == 'Linux'
+        shell: bash
+        run: python -u research/pow-benchmark/run_pow_lab.py maxsave-rx-build/maxsave-rx-light --blocks 3 --fast --secure-jit
