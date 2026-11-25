@@ -116,7 +116,7 @@ CALENDAR_ACTIVATION=1795647480
 class ConsensusChain(ResearchChain):
     def calendar_active(self,parent):
         # Preserve all pre-activation Online settlements and PoW on replay.
-        return self.anchor_id!=ONLINE_ANCHOR or parent.timestamp>=CALENDAR_ACTIVATION
+        return self.anchor_id!=ONLINE_ANCHOR or parent.timestamp>=CALENDAR_ACTIVATION or parent.height>=1024
 
     def context(self,parent):
         target,key=super().context(parent)
@@ -149,7 +149,7 @@ class ConsensusChain(ResearchChain):
         bucket=(int.from_bytes(sha256(b"MSV-V2-REWARD\x00"+block_id).digest(),"big")*100)>>256
         if not self.calendar_active(parent):
             return reward(CAP,parent.height,bucket,parent.state.issued)
-        return calendar_reward(CAP,self.emission_elapsed(parent),bucket,parent.state.issued)
+        return calendar_reward(CAP,self.emission_elapsed(parent),bucket,parent.state.issued,height=parent.height)
 
     def next_state(self,parent,payload,block_id):
         miner,tier,transactions=_payload(payload)
