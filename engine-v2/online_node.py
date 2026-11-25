@@ -12,7 +12,7 @@ from mining_scheduler import MiningScheduler
 from maxsave.ledger import encode_payload
 from maxsave.local import wallet_writer, MINER_LOGO, MINER_INTRO, _format_msv
 from maxsave.wallet import balance_for
-from maxsave.annual_emission import reward, CAP
+from maxsave.annual_emission import annual_progress, CAP, HORIZON_SECONDS
 from maxsave.signing import decode_hex
 
 GENESIS=sha256(b"MAXSAVE-v2-public-preview:randomx-v2:annual-2pct:60s").digest()
@@ -51,7 +51,7 @@ def sync(db,cursor):
             cursor=row["seq"]
 
 def publish(raw,payload):
-    result=api("blocks",{"type":"block","genesis":GENESIS.hex(),"data":base64.b64encode(raw+payload).decode()})
+    result=api("blocks",{"type":"block","genesis":GENESIS.hex(),"emission_version":3,"data":base64.b64encode(raw+payload).decode()})
     if result.get("cached") is not True or result.get("id")!=ResearchHeader.decode(raw).block_id.hex():
         raise RuntimeError("cloud did not acknowledge block")
 
@@ -65,7 +65,7 @@ def main():
     a=p.parse_args()
     decode_hex(a.address,32)
     status=api("status")
-    if status.get("genesis")!=GENESIS.hex() or not status.get("database_ok") or status.get("token_required") is not False:
+    if status.get("genesis")!=GENESIS.hex() or not status.get("database_ok") or status.get("token_required") is not False or status.get("emission_version")!=3:
         raise SystemExit("MAXSAVE Online cloud unavailable or wrong network")
     a.data_dir.mkdir(parents=True,exist_ok=True,mode=0o700)
     color=sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM")!="dumb" and (os.name!="nt" or "WT_SESSION" in os.environ)
@@ -105,6 +105,13 @@ def main():
         with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT) as db:
             cursor=sync(db,0)
             log("net",f"synchronized · height {db.chain.entries[db.chain.tip].height}")
+            def show_annual(entry):
+                elapsed=db.chain.emission_elapsed(entry)
+                if elapsed>=HORIZON_SECONDS:return
+                progress=annual_progress(CAP,elapsed,entry.state.issued if entry.state else 0,entry.height)
+                average=progress["average_atoms_per_remaining_target_block"]
+                log("miner",f"tahun {progress['year']}/99 · kuota tersisa {_format_msv(progress['remaining_to_year_end_atoms'])} MSV · target blok tersisa {progress['target_blocks_to_year_end']:,} · rata-rata anggaran/blok "+(_format_msv(average)+" MSV" if average is not None else "target terlampaui"))
+            show_annual(db.chain.entries[db.chain.tip])
             # Re-publish durable active history on restart; idempotent cloud inserts.
             for block_id in db.chain.active_path():
                 raw,payload=db.db.execute("SELECT raw,payload FROM lab_blocks WHERE block_id=?",(block_id,)).fetchone()
@@ -129,10 +136,7 @@ def main():
                             e=db.accept(raw,payload,local_time=int(time.time()))
                             publish(raw,payload)
                             coin=e.state.coins.get(e.block_id.hex()+":reward")
-                            tier,paid="-",0
-                            if parent.state is not None:
-                                bucket=(int.from_bytes(sha256(b"MSV-V2-REWARD\x00"+e.block_id).digest(),"big")*100)>>256
-                                tier,_,paid=reward(CAP,parent.height,bucket,parent.state.issued)
+                            tier,_,paid=db.chain.settled_reward(parent,e.block_id)
                             # Reward settles the previous miner; report only this wallet's payout.
                             own=coin.atoms if coin is not None and coin.owner==a.address else 0
                             colors={"Empty":"90","Dust":"90","Small":"34","Large":"33","Unique Nugget":"1;35","-":"90"}
@@ -140,10 +144,12 @@ def main():
                             balance=balance_for(a.address,e).spendable_next_block
                             other=" (reward miner lain)" if paid and not own else ""
                             log("cpu",paint("accepted","1;32")+f" block {e.height} · {e.block_id.hex()[:12]} · {label} MSV · saldo {paint(_format_msv(balance),'1;36')} MSV{other}")
+                            if e.height%60==0:show_annual(e)
                             break
                         if result.next_nonce>=1<<64:raise RuntimeError("nonce exhausted")
                         old=db.chain.tip
                         cursor=sync(db,cursor)
+                        if int(time.time())-header.timestamp>=60:break
                         if db.chain.tip!=old:
                             log("net",f"new block · height {db.chain.entries[db.chain.tip].height}")
                             break

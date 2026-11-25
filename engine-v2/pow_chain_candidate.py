@@ -108,9 +108,49 @@ class ResearchChain:
 
 from types import MappingProxyType
 from maxsave.ledger import LedgerState,Coin,_payload,_apply_transaction,MATURITY
-from maxsave.annual_emission import reward,CAP
+from maxsave.annual_emission import calendar_reward,reward,CAP,YEAR_SECONDS,HORIZON_SECONDS,INTERVAL_SECONDS
+
+ONLINE_ANCHOR=sha256(b"MAXSAVE-v2-public-preview:randomx-v2:annual-2pct:60s").digest()
+CALENDAR_ACTIVATION=1795647480
 
 class ConsensusChain(ResearchChain):
+    def calendar_active(self,parent):
+        # Preserve all pre-activation Online settlements and PoW on replay.
+        return self.anchor_id!=ONLINE_ANCHOR or parent.timestamp>=CALENDAR_ACTIVATION or parent.height>=1024
+
+    def context(self,parent):
+        target,key=super().context(parent)
+        entry=self.entries[parent]
+        if self.calendar_active(entry) and entry.height and entry.height%WINDOW==0:
+            elapsed=self.emission_elapsed(entry)
+            if elapsed<HORIZON_SECONDS:
+                end=(elapsed//YEAR_SECONDS+1)*YEAR_SECONDS
+                slots=max(1,end//INTERVAL_SECONDS-entry.height)
+                # If ahead of the annual block target, increase the desired interval.
+                # Never accelerate above the baseline or apply more than 4x total change.
+                desired=max(60,min(240,(end-elapsed+slots-1)//slots))
+                target=max(1,(target+1)*60//desired-1)
+                target=max(target,max(1,(entry.target+1)//4-1))
+        return target,key
+
+    def emission_elapsed(self,parent):
+        # Median of up to 11 validated ancestor timestamps; deterministic per branch.
+        times=[]
+        entry=parent
+        for _ in range(11):
+            times.append(entry.timestamp)
+            if entry.height==0:break
+            entry=self.entries[entry.parent]
+        times.sort()
+        return max(0,times[(len(times)-1)//2]-self.entries[self.anchor_id].timestamp)
+
+    def settled_reward(self,parent,block_id):
+        if parent.state is None:return '-',0,0
+        bucket=(int.from_bytes(sha256(b"MSV-V2-REWARD\x00"+block_id).digest(),"big")*100)>>256
+        if not self.calendar_active(parent):
+            return reward(CAP,parent.height,bucket,parent.state.issued)
+        return calendar_reward(CAP,self.emission_elapsed(parent),bucket,parent.state.issued,height=parent.height)
+
     def next_state(self,parent,payload,block_id):
         miner,tier,transactions=_payload(payload)
         if tier!=0:
@@ -122,8 +162,7 @@ class ConsensusChain(ResearchChain):
         for transaction in transactions:
             _apply_transaction(coins,transaction,height,self.anchor_id)
         if previous:
-            bucket=(int.from_bytes(sha256(b"MSV-V2-REWARD\x00"+block_id).digest(),"big")*100)>>256
-            _,_,paid=reward(CAP,parent.height,bucket,issued)
+            _,_,paid=self.settled_reward(parent,block_id)
             if paid:
                 coins[block_id.hex()+":reward"]=Coin(previous.pending_miner,paid,height+MATURITY)
                 issued+=paid
