@@ -1,0 +1,3 @@
+# C04.10 branch validation lab
+
+In-memory bounded model accepts canonical research header, payload commitment, known parent, strictly increasing time and branch-derived target/key. Future reception is deferrable. Retarget at candidate heights 61, 121, etc from preceding 61 validated timestamps (including anchor at first boundary), no emergency recovery enabled. Cumulative work chooses tip; equal work retains current tip. Tests use explicitly fake hash backend and shorter harder branch reorg. Lab anchor supplied by caller is not a new network genesis; no Discovery state accessed. No transaction balances, emission, disk persistence, networking, or production activation. Native smoke and adversarial review remain open. CI pending.
