@@ -84,8 +84,8 @@ class OnlineSession(WalletSession):
         except ValueError:return {"wallet_exists":True,"needs_open":True,"network":"online"}
         result={"wallet_exists":True,"address":address,"network":"online","transfer_available":False,"miner_platform":"windows" if os.name=="nt" else "posix","recent_outputs":[]}
         status=node.api("status")
-        if status.get("genesis")!=node.GENESIS.hex() or not status.get("database_ok"):
-            raise ValueError("Identitas jaringan Online tidak cocok.")
+        if status.get("genesis")!=node.GENESIS.hex() or not status.get("database_ok") or status.get("emission_version")!=4:
+            raise ValueError("Identitas atau versi jaringan Online tidak cocok.")
         result["cloud_connected"]=True
         # Reuse the verified chain across requests instead of rebuilding RandomX each poll.
         if self.journal is None:
