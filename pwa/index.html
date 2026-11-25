@@ -77,19 +77,19 @@
     <section id="prepare">
       <h2>0. Persiapan komputer</h2>
       <p>Periksa versi Git dan Python dahulu. Python minimal 3.8. Instal hanya jika belum tersedia atau tidak kompatibel.</p>
-      <details open><summary>macOS / Linux</summary>
+      <div class="switch" role="group" aria-label="Sistem operasi"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div><div data-os-panel="posix">
         <div class="code"><pre dir="ltr" translate="no"><code id="prep-posix-check">git --version
 python3 --version</code></pre><button type="button" data-copy="prep-posix-check" data-message="copy">Salin</button></div>
         <p>macOS: jika Git belum tersedia, jalankan <code>xcode-select --install</code>. Jika Python belum tersedia, gunakan installer yang kompatibel.</p>
         <p><a href="https://git-scm.com/download/mac" target="_blank" rel="noopener noreferrer">Git · macOS</a> · <a href="https://www.python.org/downloads/macos/" target="_blank" rel="noopener noreferrer">Python · macOS</a></p>
         <p>Linux: instal hanya paket yang belum tersedia melalui pengelola paket distribusi Anda.</p>
-      </details>
-      <details open><summary>Windows</summary>
+      </div>
+      <div data-os-panel="windows" hidden>
         <div class="code"><pre dir="ltr" translate="no"><code id="prep-win-check">git --version
 py -3 --version</code></pre><button type="button" data-copy="prep-win-check" data-message="copy">Salin</button></div>
         <p>Unduh hanya program yang belum tersedia atau tidak kompatibel, lalu buka ulang PowerShell.</p>
         <p><a href="https://git-scm.com/download/win" target="_blank" rel="noopener noreferrer">Git · Windows</a> · <a href="https://www.python.org/downloads/windows/" target="_blank" rel="noopener noreferrer">Python · Windows</a></p>
-      </details>
+      </div>
     </section>
     <section id="install">
       <h2 data-message="install">1. Instal miner dan wallet</h2>
@@ -106,15 +106,14 @@ python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
 .venv/bin/python -m pip install --only-binary=:all: -r requirements-local.txt</code></pre><button type="button" data-copy="update-command" data-message="copy">Salin</button></div>
     </section>
-    <section id="wallet-app"><h2>2. Buka wallet</h2><p>Jalankan perintah berikut dari folder MAXSAVE. Wallet Anda akan terbuka otomatis di tab browser baru. Biarkan Terminal atau PowerShell tetap terbuka.</p><div class="code"><pre dir="ltr"><code id="wallet-posix">git pull --ff-only origin fix/online-readiness
-.venv/bin/python -m maxsave.online --open</code></pre><button type="button" data-copy="wallet-posix">Salin</button></div><p>Windows:</p><div class="code"><pre dir="ltr"><code id="wallet-win">git pull --ff-only origin fix/online-readiness
-.\.venv\Scripts\python.exe -m maxsave.online --open</code></pre><button type="button" data-copy="wallet-win">Salin</button></div><p>Gunakan wallet yang sudah ada. Wallet membaca saldo blockchain Online dengan validasi lokal. Transfer Online belum tersedia.</p></section>
-    <section id="mining"><h2>3. Mining Online</h2><p>Jalankan perintah berikut dari folder MAXSAVE menggunakan alamat wallet Anda. Engine RandomX disiapkan otomatis; tidak perlu mengunduh atau mengekstrak paket manual.</p><details open><summary>macOS / Linux</summary><div class="code"><pre dir="ltr"><code id="mine-posix">.venv/bin/python -m maxsave.online --mine ALAMAT_WALLET</code></pre><button type="button" data-copy="mine-posix">Salin</button></div></details><details open><summary>Windows</summary><div class="code"><pre dir="ltr"><code id="mine-win">.\.venv\Scripts\python.exe -m maxsave.online --mine ALAMAT_WALLET</code></pre><button type="button" data-copy="mine-win">Salin</button></div></details><p>Salin alamat dari wallet. Biarkan Terminal atau PowerShell terbuka selama mining. Tekan Ctrl+C untuk berhenti.</p></section>
+    <section id="wallet-app"><h2>2. Buka wallet</h2><p>Jalankan dari folder MAXSAVE. Wallet terbuka otomatis di tab browser baru. Biarkan Terminal atau PowerShell terbuka.</p><div class="switch" role="group" aria-label="Sistem operasi"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div><div class="code"><pre dir="ltr" translate="no"><code id="wallet-app-command">git pull --ff-only origin fix/online-readiness
+.venv/bin/python -m maxsave.online --open</code></pre><button type="button" data-copy="wallet-app-command" data-message="copy">Salin</button></div><p>Gunakan wallet yang sudah ada. Saldo divalidasi lokal. Transfer Online belum tersedia.</p></section>
+    <section id="mining"><h2>3. Mining Online</h2><p>Jalankan dari folder MAXSAVE. Ganti ALAMAT_WALLET dengan alamat wallet Anda. Engine RandomX disiapkan otomatis.</p><div class="switch" role="group" aria-label="Sistem operasi"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div><div class="code"><pre dir="ltr" translate="no"><code id="mine-command">.venv/bin/python -m maxsave.online --mine ALAMAT_WALLET</code></pre><button type="button" data-copy="mine-command" data-message="copy">Salin</button></div><p>Biarkan Terminal atau PowerShell terbuka. Tekan Ctrl+C untuk berhenti.</p></section>
     
     
     
     
-    <div hidden aria-hidden="true"><span id="wallet-app-command"></span><span id="wallet-command"></span><span id="mine-command"></span><span id="send-command"></span></div>
+    <div hidden aria-hidden="true"><span id="wallet-command"></span><span id="send-command"></span></div>
     <p id="status" class="status" role="status"></p>
   </main>
   <footer><span >MAXSAVE Online</span><button data-message="addApp" id="install-app" type="button" hidden>Pasang MAXSAVE</button></footer>
