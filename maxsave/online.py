@@ -14,7 +14,8 @@ URL="https://coin.maxsave.workers.dev/api/status"
 WS="wss://coin.maxsave.workers.dev/v1/discovery"
 
 def check_cloud():
-    with urllib.request.urlopen(URL,timeout=10) as response:
+    request=urllib.request.Request(URL,headers={"User-Agent":"MAXSAVE-Node/1.0","Accept":"application/json"})
+    with urllib.request.urlopen(request,timeout=10) as response:
         status=json.loads(response.read(16384))
     if not status.get("database_ok") or status.get("genesis")!=DISCOVERY_GENESIS_ID.hex():
         raise RuntimeError("Cloud MAXSAVE belum siap atau identitas jaringan berbeda.")
@@ -60,7 +61,7 @@ def main():
         a.data_dir.mkdir(parents=True,exist_ok=True,mode=0o700)
         token=token_for(a.data_dir)
         # Verify admission before opening the local wallet. Never silently fall back.
-        ws=websocket.create_connection(WS,timeout=8,header=["Authorization: Bearer "+token],redirect_limit=0)
+        ws=websocket.create_connection(WS,timeout=8,header=["Authorization: Bearer "+token,"User-Agent: MAXSAVE-Node/1.0"],redirect_limit=0)
         ws.close()
         if a.remember_token:
             path=a.data_dir/"cloud-token"

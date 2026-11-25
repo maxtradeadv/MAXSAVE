@@ -97,7 +97,7 @@ def main():
         ws = None
         try:
             ws = websocket.create_connection(args.url, timeout=5,
-                header=["Authorization: Bearer " + token], redirect_limit=0)
+                header=["Authorization: Bearer " + token, "User-Agent: MAXSAVE-Node/1.0"], redirect_limit=0)
             ws.settimeout(1)
             print("Discovery relay connected", flush=True)
             next_request = 0
