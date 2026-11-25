@@ -5,10 +5,10 @@ from pow_chain_candidate import ConsensusChain
 from pow_header_candidate import ResearchHeader
 
 class ResearchJournal:
-    def __init__(self,path,anchor_id,anchor_time,initial_target,backend,*,pow_limit,max_entries=10000):
+    def __init__(self,path,anchor_id,anchor_time,initial_target,backend,*,pow_limit,max_entries=10000,check_same_thread=True):
         self.chain=ConsensusChain(anchor_id,anchor_time,initial_target,backend,
                                  pow_limit=pow_limit,max_entries=max_entries)
-        self.db=sqlite3.connect(str(Path(path)),timeout=5)
+        self.db=sqlite3.connect(str(Path(path)),timeout=5,check_same_thread=check_same_thread)
         try:
             self.db.execute("PRAGMA synchronous=FULL")
             self.db.execute("CREATE TABLE IF NOT EXISTS lab_identity (id INTEGER PRIMARY KEY CHECK(id=1), config TEXT NOT NULL)")
