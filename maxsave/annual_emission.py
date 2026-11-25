@@ -90,9 +90,12 @@ def annual_progress(remaining,elapsed,issued,height):
     year,passed=divmod(elapsed,YEAR_SECONDS)
     era=schedule(remaining)[year]
     end=(year+1)*YEAR_SECONDS
+    remaining_atoms=max(0,era.before+era.budget-issued)
+    remaining_blocks=max(0,end//INTERVAL_SECONDS-height)
     return {"year":year+1,"annual_budget_atoms":era.budget,
             "cumulative_budget_atoms":era.before+era.budget,
             "unlocked_atoms":calendar_budget(remaining,elapsed),
-            "remaining_to_year_end_atoms":max(0,era.before+era.budget-issued),
-            "target_blocks_to_year_end":max(0,end//INTERVAL_SECONDS-height),
+            "remaining_to_year_end_atoms":remaining_atoms,
+            "target_blocks_to_year_end":remaining_blocks,
+            "average_atoms_per_remaining_target_block":remaining_atoms//remaining_blocks if remaining_blocks else None,
             "seconds_to_year_end":end-elapsed}
