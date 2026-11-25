@@ -108,9 +108,25 @@ class ResearchChain:
 
 from types import MappingProxyType
 from maxsave.ledger import LedgerState,Coin,_payload,_apply_transaction,MATURITY
-from maxsave.annual_emission import reward,CAP
+from maxsave.annual_emission import calendar_reward,CAP
 
 class ConsensusChain(ResearchChain):
+    def emission_elapsed(self,parent):
+        # Median of up to 11 validated ancestor timestamps; deterministic per branch.
+        times=[]
+        entry=parent
+        for _ in range(11):
+            times.append(entry.timestamp)
+            if entry.height==0:break
+            entry=self.entries[entry.parent]
+        times.sort()
+        return max(0,times[(len(times)-1)//2]-self.entries[self.anchor_id].timestamp)
+
+    def settled_reward(self,parent,block_id):
+        if parent.state is None:return '-',0,0
+        bucket=(int.from_bytes(sha256(b"MSV-V2-REWARD\x00"+block_id).digest(),"big")*100)>>256
+        return calendar_reward(CAP,self.emission_elapsed(parent),bucket,parent.state.issued)
+
     def next_state(self,parent,payload,block_id):
         miner,tier,transactions=_payload(payload)
         if tier!=0:
@@ -122,8 +138,7 @@ class ConsensusChain(ResearchChain):
         for transaction in transactions:
             _apply_transaction(coins,transaction,height,self.anchor_id)
         if previous:
-            bucket=(int.from_bytes(sha256(b"MSV-V2-REWARD\x00"+block_id).digest(),"big")*100)>>256
-            _,_,paid=reward(CAP,parent.height,bucket,issued)
+            _,_,paid=self.settled_reward(parent,block_id)
             if paid:
                 coins[block_id.hex()+":reward"]=Coin(previous.pending_miner,paid,height+MATURITY)
                 issued+=paid
