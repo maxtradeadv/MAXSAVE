@@ -61,3 +61,23 @@ def eligible_now(candidate_time, local_time):
     if type(candidate_time) is not int or type(local_time) is not int:
         raise ValueError("integer timestamps required")
     return candidate_time <= local_time + FUTURE_TOLERANCE
+
+
+ADAPTIVE_WINDOW=10
+MAX_GAP=180
+
+def adaptive_target(history,old_target,pow_limit=MAX_TARGET,desired=60):
+    """Ten validated intervals, clipped gaps, asymmetric work adjustment."""
+    work(old_target)
+    work(pow_limit)
+    if old_target>pow_limit or len(history)!=ADAPTIVE_WINDOW+1 or not 60<=desired<=240:
+        raise ValueError("invalid adaptive context")
+    if any(type(t) is not int or t<0 for t in history) or any(b<=a for a,b in zip(history,history[1:])):
+        raise ValueError("invalid adaptive timestamps")
+    gaps=sorted(min(MAX_GAP,b-a) for a,b in zip(history,history[1:]))
+    # Winsorize extremes to reduce isolated restart and timestamp outliers.
+    elapsed=sum([gaps[1]]+gaps[1:-1]+[gaps[-2]])
+    old=old_target+1
+    proposed=old*elapsed//(ADAPTIVE_WINDOW*desired)
+    # Exact integer bounds: difficulty can double or fall by at most 10%.
+    return min(pow_limit,max(1,max((old+1)//2,min(old*10//9,proposed))-1))
