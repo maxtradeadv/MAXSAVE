@@ -75,6 +75,7 @@ function msvToAtoms(value, locale = language.value) {
 function minerCommand(data) {
   const windows = data.miner_platform ? data.miner_platform === "windows" : navigator.platform.startsWith("Win");
   const python = windows ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
+  if (data.network === "online") return python + " -m maxsave.online --mine " + data.address;
   const network = {"isolated-testnet": " --network testnet",
                    "discovery-testnet": " --network discovery"}[data.network] || "";
   let directory = "";
@@ -208,7 +209,7 @@ function showHistory(data) {
 
 function show(data) {
   if (data.sync !== undefined) showRelay(data.sync);
-  document.querySelector("#network-label").textContent = data.network === "discovery-testnet" ?
+  document.querySelector("#network-label").textContent = data.network === "online" ? "MAXSAVE Online" : data.network === "discovery-testnet" ?
     t("Testnet Discovery · MSV uji", "Discovery testnet · Test MSV") :
     data.network === "isolated-testnet" ? t("Testnet terpisah · MSV uji", "Isolated testnet · Test MSV") : t("Jaringan lokal · MSV uji", "Local network · Test MSV");
   receiveOnly = data.receive_only === true;
@@ -219,6 +220,7 @@ function show(data) {
   for (const section of document.querySelectorAll("[data-local-writer]")) {
     section.hidden = receiveOnly;
   }
+  document.querySelector("#send").closest("section").hidden = data.transfer_available === false || receiveOnly;
   document.querySelector("#setup").hidden = data.wallet_exists;
   document.querySelector("#restore").hidden = !data.needs_open;
   document.querySelector("#account").hidden = !data.address;
@@ -232,11 +234,11 @@ function show(data) {
   document.querySelector("#address").textContent = data.address;
   document.querySelector("#miner-command").textContent = minerCommand(data);
   document.querySelector("#spendable").textContent =
-    formatMsv(spendableAtoms);
+    data.balance_verified === false ? "—" : formatMsv(spendableAtoms);
   document.querySelector("#transfer-reserve-row").hidden = !data.reserved_transfer_atoms;
   document.querySelector("#transfer-reserve").textContent = formatMsv(data.reserved_transfer_atoms || "0");
-  document.querySelector("#immature").textContent = formatMsv(data.immature_atoms);
-  document.querySelector("#height").textContent = data.height;
+  document.querySelector("#immature").textContent = data.balance_verified === false ? "—" : formatMsv(data.immature_atoms);
+  document.querySelector("#height").textContent = data.height ?? "—";
   showHistory(data);
   const block = document.querySelector("#block");
   if (data.last_block) {
