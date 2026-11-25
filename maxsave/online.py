@@ -43,6 +43,7 @@ def main():
     p.add_argument("--data-dir",type=Path,default=default_data_dir("discovery"))
     p.add_argument("--port",type=int,default=0)
     p.add_argument("--mine",metavar="ADDRESS")
+    p.add_argument("--open", action="store_true", help="Buka wallet di tab browser baru (default untuk wallet).")
     a=p.parse_args()
     try:
         import websocket
