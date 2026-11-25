@@ -45,6 +45,7 @@ language.addEventListener("change", () => {
 
 function render() {
   for (const option of platformButtons) option.setAttribute("aria-pressed", String(option.dataset.platform === platform));
+  for (const panel of document.querySelectorAll("[data-os-panel]")) panel.hidden = panel.dataset.osPanel !== platform;
   const python = platform === "windows" ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
   const create = platform === "windows" ? "py -3" : "python3";
   document.querySelector("#install-command").textContent = [
@@ -59,7 +60,7 @@ function render() {
     python + " -m pip install --upgrade pip",
     python + " -m pip install --only-binary=:all: -r requirements-local.txt"
   ].join("\n");
-  document.querySelector("#wallet-app-command").textContent = python + " -m maxsave.online --open";
+  document.querySelector("#wallet-app-command").textContent = "git pull --ff-only origin fix/online-readiness\n" + python + " -m maxsave.online --open";
   document.querySelector("#wallet-command").textContent = python + " -m maxsave.online --open";
   document.querySelector("#mine-command").textContent = python + " -m maxsave.online --mine ALAMAT_WALLET";
   document.querySelector("#send-command").textContent = "";
