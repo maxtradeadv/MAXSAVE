@@ -100,7 +100,7 @@ def main():
                             coin=e.state.coins.get(e.block_id.hex()+":reward")
                             tier,paid="-",0
                             if parent.state is not None:
-                                bucket=(int.from_bytes(sha256(b"MSV-V2-REWARD\\x00"+e.block_id).digest(),"big")*100)>>256
+                                bucket=(int.from_bytes(sha256(b"MSV-V2-REWARD\x00"+e.block_id).digest(),"big")*100)>>256
                                 tier,_,paid=reward(CAP,parent.height,bucket,parent.state.issued)
                             # Reward settles the previous miner; report only this wallet's payout.
                             own=coin.atoms if coin is not None and coin.owner==a.address else 0
