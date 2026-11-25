@@ -14,6 +14,10 @@ def main():
     assert digest != native(key,replace(header,nonce=10).encode())
     assert digest != native(b"k"*32,header.encode())
     assert verify_proof(header,MAX_TARGET,key,native) == 1
+    changed = replace(header,nonce=10).encode()
+    assert native.batch(key,[header.encode(),changed,header.encode()]) == (
+        digest,native(key,changed),digest)
+    assert native.batch(key,[header.encode()]*8) == (digest,)*8
     print("MAXSAVE research header RandomX v2 digest:",digest.hex())
 
 if __name__ == "__main__":
