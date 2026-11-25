@@ -65,7 +65,7 @@ def sync(db,cursor,*,retry=False):
             cursor=row["seq"]
 
 def publish(raw,payload):
-    result=api("blocks",{"type":"block","genesis":GENESIS.hex(),"emission_version":3,"data":base64.b64encode(raw+payload).decode()},retry=True)
+    result=api("blocks",{"type":"block","genesis":GENESIS.hex(),"emission_version":4,"data":base64.b64encode(raw+payload).decode()},retry=True)
     if result.get("cached") is not True or result.get("id")!=ResearchHeader.decode(raw).block_id.hex():
         raise RuntimeError("cloud did not acknowledge block")
 
@@ -79,7 +79,7 @@ def main():
     a=p.parse_args()
     decode_hex(a.address,32)
     status=api("status",retry=True)
-    if status.get("genesis")!=GENESIS.hex() or not status.get("database_ok") or status.get("token_required") is not False or status.get("emission_version")!=3:
+    if status.get("genesis")!=GENESIS.hex() or not status.get("database_ok") or status.get("token_required") is not False or status.get("emission_version")!=4:
         raise SystemExit("MAXSAVE Online cloud unavailable or wrong network")
     a.data_dir.mkdir(parents=True,exist_ok=True,mode=0o700)
     color=sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM")!="dumb" and (os.name!="nt" or "WT_SESSION" in os.environ)
@@ -162,7 +162,7 @@ def main():
                             break
                         if result.next_nonce>=1<<64:raise RuntimeError("nonce exhausted")
                         old=db.chain.tip
-                        cursor=sync(db,cursor)
+                        cursor=sync(db,cursor,retry=True)
                         if int(time.time())-header.timestamp>=60:break
                         if db.chain.tip!=old:
                             log("net",f"new block · height {db.chain.entries[db.chain.tip].height}")
