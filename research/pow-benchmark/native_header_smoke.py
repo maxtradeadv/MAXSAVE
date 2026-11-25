@@ -4,6 +4,7 @@ from dataclasses import replace
 from pow_header_candidate import ResearchHeader, MAX_TARGET, epoch_key, verify_proof
 from randomx_native_light import NativeLight
 from randomx_native_session import NativeSession
+from mining_scheduler import MiningScheduler
 
 def main():
     native = NativeLight(sys.argv[1])
@@ -29,6 +30,14 @@ def main():
             pass
         else:
             raise AssertionError("wrong session key accepted")
+    with MiningScheduler(sys.argv[1]) as miner:
+        miner.set_job(header,key)
+        assert miner.run_slice(1).header == header
+        miner.set_job(replace(header,nonce=10),key)
+        assert miner.run_slice(1).header == replace(header,nonce=10)
+        miner.set_job(header,b"k"*32)
+        assert miner.run_slice(1).header == header
+        assert verify_proof(header,MAX_TARGET,b"k"*32,native) == 1
     if "--fast" in sys.argv[2:]:
         fast = NativeLight(sys.argv[1], fast=True)
         assert fast.batch(key,[header.encode(),changed,header.encode()]) == (
@@ -37,7 +46,10 @@ def main():
             assert session(key,header.encode()) == digest
             assert session(key,changed) == native(key,changed)
             assert session(key,header.encode()) == digest
-        print("Full-memory and light digests match, including persistent session.")
+        with NativeSession(sys.argv[1],key,fast=True,secure_jit=True) as session:
+            assert session(key,header.encode()) == digest
+            assert session(key,changed) == native(key,changed)
+        print("Full-memory, secure JIT and light digests match.")
     print("MAXSAVE research header RandomX v2 digest:",digest.hex())
 
 if __name__ == "__main__":

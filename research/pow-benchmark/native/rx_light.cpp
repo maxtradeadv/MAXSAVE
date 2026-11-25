@@ -21,9 +21,14 @@ static std::vector<unsigned char> decode(const std::string& s, size_t bytes) {
 
 int main(int argc, char** argv) {
     try {
-        if (argc < 3 || argc > 67) throw std::runtime_error("expected key and 1-64 headers");
-        const bool fast = std::string(argv[1]) == "--fast";
-        const int first = fast ? 3 : 2;
+        if (argc < 3 || argc > 68) throw std::runtime_error("expected key and 1-64 headers");
+        int arg = 1;
+        const bool fast = std::string(argv[arg]) == "--fast";
+        if (fast) ++arg;
+        const bool jit = arg < argc && std::string(argv[arg]) == "--secure-jit";
+        if (jit) ++arg;
+        const int first = arg + 1;
+        if (first >= argc) throw std::runtime_error("missing key or header");
         const bool session = argc == first + 1 && std::string(argv[first]) == "--session";
         if (argc <= first || argc > first + 64) throw std::runtime_error("invalid batch size");
         auto key = decode(argv[first-1], 32);
@@ -31,12 +36,22 @@ int main(int argc, char** argv) {
         if (!session) for (int i=first; i<argc; ++i) headers.push_back(decode(argv[i], 120));
         using Cache = std::unique_ptr<randomx_cache, decltype(&randomx_release_cache)>;
         using VM = std::unique_ptr<randomx_vm, decltype(&randomx_destroy_vm)>;
-        Cache cache(randomx_alloc_cache(RANDOMX_FLAG_DEFAULT), randomx_release_cache);
+        auto cache_flags = RANDOMX_FLAG_DEFAULT;
+        auto flags = RANDOMX_FLAG_V2;
+        if (jit) {
+            auto available = randomx_get_flags();
+            if (!(available & RANDOMX_FLAG_JIT)) throw std::runtime_error("JIT unavailable");
+            cache_flags |= RANDOMX_FLAG_JIT;
+            cache_flags |= static_cast<randomx_flags>(available & RANDOMX_FLAG_ARGON2);
+            flags |= RANDOMX_FLAG_JIT;
+            flags |= RANDOMX_FLAG_SECURE;
+            if (available & RANDOMX_FLAG_HARD_AES) flags |= RANDOMX_FLAG_HARD_AES;
+        }
+        Cache cache(randomx_alloc_cache(cache_flags), randomx_release_cache);
         if (!cache) throw std::runtime_error("cache allocation failed");
         randomx_init_cache(cache.get(), key.data(), key.size());
         using Dataset = std::unique_ptr<randomx_dataset, decltype(&randomx_release_dataset)>;
         Dataset dataset(nullptr, randomx_release_dataset);
-        auto flags = RANDOMX_FLAG_V2;
         if (fast) {
             dataset.reset(randomx_alloc_dataset(RANDOMX_FLAG_DEFAULT));
             if (!dataset) throw std::runtime_error("dataset allocation failed");

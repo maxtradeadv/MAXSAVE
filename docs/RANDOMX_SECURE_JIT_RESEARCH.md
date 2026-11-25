@@ -1,0 +1,3 @@
+# C04.8 secure JIT and native scheduler smoke
+
+Explicit secure_jit=True opt-in for NativeSession; default interpreter unchanged. Native process requires runtime JIT support, selects detected Argon2 and hardware AES flags, sets RANDOMX_FLAG_SECURE with JIT (W^X VM policy), and fails closed on allocation or VM failure. Linux full-memory secure JIT parity is checked against interpreter output in native CI. All three platforms exercise scheduler with real light native backend, same-key template replacement and key rotation. This is not a sandbox or security audit. No JIT fallback, no multithreading, no production consensus changes. CI and hardware performance pending.

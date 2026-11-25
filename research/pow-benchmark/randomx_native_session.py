@@ -12,10 +12,10 @@ from pow_header_candidate import FORMAT
 
 
 class NativeSession:
-    def __init__(self, executable, key, *, fast=False, startup_timeout=600, hash_timeout=30):
+    def __init__(self, executable, key, *, fast=False, secure_jit=False, startup_timeout=600, hash_timeout=30):
         if type(key) is not bytes or len(key) != 32:
             raise ValueError("invalid key")
-        if type(fast) is not bool:
+        if type(fast) is not bool or type(secure_jit) is not bool:
             raise ValueError("invalid mode")
         if not 0 < startup_timeout <= 600 or not 0 < hash_timeout <= 120:
             raise ValueError("invalid timeout")
@@ -25,7 +25,7 @@ class NativeSession:
         self._queue = Queue(maxsize=2)
         self._process = subprocess.Popen(
             [str(Path(executable).resolve(strict=True)), *(["--fast"] if fast else []),
-             key.hex(), "--session"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+             *(["--secure-jit"] if secure_jit else []), key.hex(), "--session"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL)
         self._reader = Thread(target=self._read, daemon=True)
         self._reader.start()
