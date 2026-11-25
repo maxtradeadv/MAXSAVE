@@ -28,3 +28,12 @@ class CalendarEmissionTests(unittest.TestCase):
         self.assertEqual(data["year"],1)
         self.assertEqual(data["target_blocks_to_year_end"],YEAR_SECONDS//60-100)
         self.assertEqual(data["remaining_to_year_end_atoms"],schedule(CAP)[0].budget)
+
+    def test_budget_scaling_never_increases_nominal(self):
+        elapsed=YEAR_SECONDS//2
+        issued=calendar_budget(CAP,elapsed)
+        for height in (0,100,500000,1000000):
+            for bucket in (0,5,51,81,97):
+                _,nominal,paid=calendar_reward(CAP,elapsed+60,bucket,issued,height=height)
+                self.assertLessEqual(paid,nominal)
+                self.assertLessEqual(issued+paid,calendar_budget(CAP,elapsed+60))
