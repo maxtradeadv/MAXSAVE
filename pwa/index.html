@@ -73,36 +73,42 @@
       <p data-message="intent">MAXSAVE dibuat dengan niat baik untuk membuka kesempatan dan mendorong kepedulian. Perjalanan sekitar 99 tahun bisa melampaui usia para pengembangnya. Sebagian dari kami mungkin sudah meninggal ketika penambangan masih berlangsung. Semoga manfaat MAXSAVE menjadi amal jariyah dan terus membawa kebaikan.</p>
       <p data-message="liability">Penyalahgunaan koin bertentangan dengan niat pendiri. Kami tidak menghendaki perbuatan buruk itu menjadi keburukan jariyah dari pengembang. Pengembang tidak bertanggung jawab atas penyalahgunaan oleh pihak lain sejauh diizinkan hukum yang berlaku. Setiap orang bertanggung jawab atas tindakannya sendiri.</p>
     </section>
-    <section aria-labelledby="cloud-title"><h2 id="cloud-title">MAXSAVE Internet</h2><p>Server: coin.maxsave.workers.dev · <a href="/api/status">Status database dan node online</a></p><p>Gunakan satu wallet internet. Wallet dan kunci privat tetap di komputer Anda. Akses jaringan terbuka tanpa token atau undangan.</p></section>
+    <section aria-labelledby="cloud-title"><h2 id="cloud-title">MAXSAVE Internet</h2><p>Server: coin.maxsave.workers.dev · <a href="/api/v2/status" target="_blank" rel="noopener noreferrer">Status database dan node online</a></p><p>Gunakan satu wallet internet. Wallet dan kunci privat tetap di komputer Anda. Akses jaringan terbuka tanpa token atau undangan.</p></section>
     <section id="prepare">
       <h2 data-message="prepTitle">0. Persiapan komputer</h2>
       <p data-message="prepIntro">Persiapan ini hanya sekali. Jika Git dan Python sudah tersedia, langsung jalankan pemeriksaan di bawah. Python 3.8 adalah batas minimum prototipe; pilih versi yang masih didukung dan kompatibel dengan sistem operasi Anda (Python 3.13 telah diuji).</p>
       <p data-message="prepCheck">Jalankan pemeriksaan satu per satu. Git dan Python harus menampilkan versi, pip harus tersedia, dan venv harus menampilkan bantuan. Jika ada error, berhenti dan perbaiki sebelum instalasi MAXSAVE. Tidak perlu GPU khusus, ASIC, Node.js, atau Xcode lengkap.</p>
       <details open><summary>macOS</summary>
-        <p data-message="prepMac">Buka Finder → Applications → Utilities → Terminal. Jika Git belum tersedia, jalankan perintah berikut dan selesaikan instalasi Command Line Tools. Instal Python dari situs resmi; untuk Mac lama periksa syarat versi macOS pada halaman rilis. Tutup dan buka kembali Terminal.</p>
-        <div class="code"><pre dir="ltr" translate="no"><code id="prep-mac-install">xcode-select --install</code></pre><button type="button" data-copy="prep-mac-install" data-message="copy">Salin</button></div>
-        <p><a href="https://git-scm.com/download/mac">Git · macOS</a> · <a href="https://www.python.org/downloads/macos/">Python · macOS</a></p>
-        <div class="code"><pre dir="ltr" translate="no"><code id="prep-mac-check">git --version
-python3 --version
-python3 -m pip --version
-python3 -m venv --help</code></pre><button type="button" data-copy="prep-mac-check" data-message="copy">Salin</button></div>
-      </details>
-      <details><summary>Windows</summary>
-        <p data-message="prepWin">Buka Start → PowerShell. Unduh dan jalankan installer Git dan Python resmi. Pastikan Git dapat digunakan dari command line, Python Launcher (py) tersedia, dan aktifkan Add Python to PATH jika tersedia. Tutup dan buka kembali PowerShell.</p>
-        <p><a href="https://git-scm.com/download/win">Git · Windows</a> · <a href="https://www.python.org/downloads/windows/">Python · Windows</a></p>
-        <div class="code"><pre dir="ltr" translate="no"><code id="prep-win-check">git --version
-py -3 --version
-py -3 -m pip --version
-py -3 -m venv --help</code></pre><button type="button" data-copy="prep-win-check" data-message="copy">Salin</button></div>
-      </details>
-      <details><summary>Linux (Ubuntu / Debian)</summary>
-        <p data-message="prepLinux">Buka Terminal. Contoh instalasi untuk Ubuntu/Debian; distribusi lain gunakan pengelola paket masing-masing.</p>
-        <div class="code"><pre dir="ltr" translate="no"><code id="prep-linux-install">sudo apt update
-sudo apt install git python3 python3-pip python3-venv</code></pre><button type="button" data-copy="prep-linux-install" data-message="copy">Salin</button></div>
         <div class="code"><pre dir="ltr" translate="no"><code id="prep-linux-check">git --version
 python3 --version
 python3 -m pip --version
 python3 -m venv --help</code></pre><button type="button" data-copy="prep-linux-check" data-message="copy">Salin</button></div>
+        
+        <div class="code"><pre dir="ltr" translate="no"><code id="prep-win-check">git --version
+py -3 --version
+py -3 -m pip --version
+py -3 -m venv --help</code></pre><button type="button" data-copy="prep-win-check" data-message="copy">Salin</button></div>
+        
+        <div class="code"><pre dir="ltr" translate="no"><code id="prep-mac-check">git --version
+python3 --version
+python3 -m pip --version
+python3 -m venv --help</code></pre><button type="button" data-copy="prep-mac-check" data-message="copy">Salin</button></div>
+        
+        <p>Buka Terminal. Periksa versi dahulu. Jika Git belum tersedia, jalankan xcode-select --install. Jika Python belum tersedia atau kurang dari 3.8, pilih installer kompatibel dengan macOS Anda.</p>
+        <div class="code"><pre dir="ltr" translate="no"><code id="prep-mac-install">xcode-select --install</code></pre><button type="button" data-copy="prep-mac-install" data-message="copy">Salin</button></div>
+        <p><a href="https://git-scm.com/download/mac" target="_blank" rel="noopener noreferrer">Git · macOS</a> · <a href="https://www.python.org/downloads/macos/" target="_blank" rel="noopener noreferrer">Python · macOS</a></p>
+        
+      </details>
+      <details><summary>Windows</summary>
+        <p>Buka PowerShell. Periksa versi terlebih dahulu. Unduh Git atau Python hanya jika belum tersedia atau tidak kompatibel. Buka ulang PowerShell setelah instalasi.</p>
+        <p><a href="https://git-scm.com/download/win" target="_blank" rel="noopener noreferrer">Git · Windows</a> · <a href="https://www.python.org/downloads/windows/" target="_blank" rel="noopener noreferrer">Python · Windows</a></p>
+        
+      </details>
+      <details><summary>Linux (Ubuntu / Debian)</summary>
+        <p>Buka Terminal. Periksa versi terlebih dahulu. Instal hanya paket yang belum tersedia.</p>
+        <div class="code"><pre dir="ltr" translate="no"><code id="prep-linux-install">sudo apt update
+sudo apt install NAMA_PAKET_YANG_BELUM_ADA</code></pre><button type="button" data-copy="prep-linux-install" data-message="copy">Salin</button></div>
+        
       </details>
     </section>
     <section id="install">
@@ -154,7 +160,7 @@ git merge --ff-only origin/fix/online-readiness
     <section id="network">
       <h2 data-message="sync">Status sinkronisasi</h2>
       <p data-message="syncDetail">Discovery menggunakan genesis yang sama pada semua perangkat, tetapi sinkronisasi internet publik belum tersedia. Tanpa koneksi peer dan sinkronisasi, perangkat dapat memiliki cabang rantai yang berbeda. Jangan menganggap MSV uji sudah berada pada satu jaringan publik.</p>
-      <p><a href="https://github.com/maxtradeadv/MAXSAVE/blob/fix/online-readiness/docs/DISCOVERY_TESTNET.md" data-message="technical">Dokumentasi teknis uji antarperangkat</a></p>
+      <p><a href="https://github.com/maxtradeadv/MAXSAVE/blob/fix/online-readiness/docs/DISCOVERY_TESTNET.md" target="_blank" rel="noopener noreferrer" data-message="technical">Dokumentasi teknis uji antarperangkat</a></p>
     </section>
     <p id="status" class="status" role="status"></p>
   </main>
