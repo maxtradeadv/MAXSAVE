@@ -105,6 +105,13 @@ def main():
         with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT) as db:
             cursor=sync(db,0)
             log("net",f"synchronized · height {db.chain.entries[db.chain.tip].height}")
+            def show_annual(entry):
+                elapsed=db.chain.emission_elapsed(entry)
+                if elapsed>=HORIZON_SECONDS:return
+                progress=annual_progress(CAP,elapsed,entry.state.issued if entry.state else 0,entry.height)
+                average=progress["average_atoms_per_remaining_target_block"]
+                log("miner",f"tahun {progress['year']}/99 · kuota tersisa {_format_msv(progress['remaining_to_year_end_atoms'])} MSV · target blok tersisa {progress['target_blocks_to_year_end']:,} · rata-rata anggaran/blok "+(_format_msv(average)+" MSV" if average is not None else "target terlampaui"))
+            show_annual(db.chain.entries[db.chain.tip])
             # Re-publish durable active history on restart; idempotent cloud inserts.
             for block_id in db.chain.active_path():
                 raw,payload=db.db.execute("SELECT raw,payload FROM lab_blocks WHERE block_id=?",(block_id,)).fetchone()
@@ -137,6 +144,7 @@ def main():
                             balance=balance_for(a.address,e).spendable_next_block
                             other=" (reward miner lain)" if paid and not own else ""
                             log("cpu",paint("accepted","1;32")+f" block {e.height} · {e.block_id.hex()[:12]} · {label} MSV · saldo {paint(_format_msv(balance),'1;36')} MSV{other}")
+                            if e.height%60==0:show_annual(e)
                             break
                         if result.next_nonce>=1<<64:raise RuntimeError("nonce exhausted")
                         old=db.chain.tip
