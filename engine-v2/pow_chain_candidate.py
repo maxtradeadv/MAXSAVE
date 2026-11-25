@@ -130,7 +130,9 @@ class ConsensusChain(ResearchChain):
                 if elapsed<HORIZON_SECONDS:
                     end=(elapsed//YEAR_SECONDS+1)*YEAR_SECONDS
                     slots=max(1,end//INTERVAL_SECONDS-entry.height)
-                    desired=max(60,min(240,(end-elapsed+slots-1)//slots))
+                    # Round down whole seconds: median clock lag must not
+                    # introduce a one-second penalty at the normal 60s pace.
+                    desired=max(60,min(240,(end-elapsed)//slots))
                 times=[self.ancestor(parent,i).timestamp for i in range(entry.height-ADAPTIVE_WINDOW,entry.height+1)]
                 target=adaptive_target(times,target,self.pow_limit,desired)
             return target,epoch_key(self.anchor_id,entry.height+1,lambda i:self.ancestor(parent,i).block_id)
