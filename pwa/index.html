@@ -11,8 +11,8 @@
   <link rel="icon" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="stylesheet" href="./styles.css">
-  <script src="./languages-v30.js" defer></script>
-  <script src="./guide-v29.js" defer></script>
+  <script src="./languages-v31.js" defer></script>
+  <script src="./guide-v31.js" defer></script>
   <script src="./connection-v29.js" defer></script>
 </head>
 <body>
@@ -127,13 +127,7 @@ git merge --ff-only origin/fix/online-readiness
       <div class="code"><pre dir="ltr" translate="no"><code id="wallet-app-command">.venv/bin/python -m maxsave.wallet_ui --open-browser</code></pre></div>
       <p data-message="discoverySteps">Untuk membuka wallet Discovery yang sudah ada, ganti <code>FOLDER_DATA_DISCOVERY</code> dengan folder wallet tersebut. Contoh ini memakai port <code>8767</code>. Pilih port lain jika sudah digunakan.</p>
       <div class="code"><pre dir="ltr" translate="no"><code id="discovery-command">.venv/bin/python -m maxsave.wallet_ui --network discovery --data-dir "FOLDER_DATA_DISCOVERY" --port 8767 --open-browser</code></pre></div>
-      <p data-message="openRunningWallet">Tombol di bawah membuka wallet yang sudah berjalan di komputer ini. Jika wallet memakai port lain, masukkan port yang dicetak oleh terminal. Di halaman wallet, buat wallet jika diminta, lalu salin alamat atau perintah miner.</p>
-      <div class="wallet-link">
-        <a class="jump" id="open-wallet" href="http://127.0.0.1:8765/" target="_blank" rel="noopener" data-message="openWallet">Buka Wallet</a>
-        <label for="wallet-port" id="wallet-port-label" hidden><span data-message="walletPort">Port wallet</span>
-          <input id="wallet-port" type="number" min="1" max="65535" step="1" value="8765" inputmode="numeric" dir="ltr" required>
-        </label>
-      </div>
+      <p data-message="openRunningWallet">Setelah menjalankan launcher atau perintah di atas, wallet lokal akan terbuka otomatis di browser. Jika tidak, buka alamat yang dicetak di Terminal. Biarkan Terminal tetap berjalan. Buat wallet jika diminta, lalu salin alamat atau perintah miner.</p>
     </section>
     <section id="mining">
       <h2 data-message="mine">3. Tambang ke alamat wallet</h2>
