@@ -1,0 +1,3 @@
+# C04.10 native proof and SQLite replay lab
+
+Native smoke mines at a fixed lab-only half-range target and independently verifies a valid proof and rejects a genuinely insufficient proof. Bounded 64-nonce search; no real network or reward. SQLite journal stores canonical headers and opaque payloads, revalidates all proofs and fork order on reopen, rejects configuration mismatch and corrupt payloads, rolls back model mutation on failed insert. Single writer only; no interprocess synchronization, no trusted wall-clock reception check during historical replay, no transaction ledger or consensus activation. Never use a Discovery database path. CI pending.
