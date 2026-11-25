@@ -20,6 +20,10 @@ def main():
     assert native.batch(key,[header.encode(),changed,header.encode()]) == (
         digest,native(key,changed),digest)
     assert native.batch(key,[header.encode()]*8) == (digest,)*8
+    parallel_headers = [header.encode(),changed,header.encode(),changed,header.encode()]
+    expected = native.batch(key,parallel_headers)
+    for threads in (2,4):
+        assert NativeLight(sys.argv[1],threads=threads).batch(key,parallel_headers) == expected
     with NativeSession(sys.argv[1],key) as session:
         assert session(key,header.encode()) == digest
         assert session(key,changed) == native(key,changed)
@@ -49,7 +53,10 @@ def main():
         with NativeSession(sys.argv[1],key,fast=True,secure_jit=True) as session:
             assert session(key,header.encode()) == digest
             assert session(key,changed) == native(key,changed)
-        print("Full-memory, secure JIT and light digests match.")
+        for threads in (2,4):
+            parallel = NativeLight(sys.argv[1],fast=True,secure_jit=True,threads=threads)
+            assert parallel.batch(key,parallel_headers) == expected
+        print("Full-memory, secure JIT, parallel and light digests match.")
     print("MAXSAVE research header RandomX v2 digest:",digest.hex())
 
 if __name__ == "__main__":

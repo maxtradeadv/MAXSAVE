@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 #include <stdexcept>
+#include <thread>
+#include <algorithm>
 
 static std::vector<unsigned char> decode(const std::string& s, size_t bytes) {
     if (s.size() != bytes * 2) throw std::runtime_error("wrong input length");
@@ -21,18 +23,27 @@ static std::vector<unsigned char> decode(const std::string& s, size_t bytes) {
 
 int main(int argc, char** argv) {
     try {
-        if (argc < 3 || argc > 68) throw std::runtime_error("expected key and 1-64 headers");
+        if (argc < 3 || argc > 70) throw std::runtime_error("expected key and 1-64 headers");
         int arg = 1;
         const bool fast = std::string(argv[arg]) == "--fast";
         if (fast) ++arg;
         const bool jit = arg < argc && std::string(argv[arg]) == "--secure-jit";
         if (jit) ++arg;
+        unsigned workers = 1;
+        if (arg < argc && std::string(argv[arg]) == "--threads") {
+            ++arg;
+            if (arg >= argc || std::string(argv[arg]).size() != 1 ||
+                argv[arg][0] < '1' || argv[arg][0] > '4')
+                throw std::runtime_error("threads must be 1-4");
+            workers = argv[arg++][0] - '0';
+        }
         const int first = arg + 1;
         if (first >= argc) throw std::runtime_error("missing key or header");
         const bool session = argc == first + 1 && std::string(argv[first]) == "--session";
         if (argc <= first || argc > first + 64) throw std::runtime_error("invalid batch size");
         auto key = decode(argv[first-1], 32);
         std::vector<std::vector<unsigned char>> headers;
+        if (session && workers != 1) throw std::runtime_error("parallel mode requires batch");
         if (!session) for (int i=first; i<argc; ++i) headers.push_back(decode(argv[i], 120));
         using Cache = std::unique_ptr<randomx_cache, decltype(&randomx_release_cache)>;
         using VM = std::unique_ptr<randomx_vm, decltype(&randomx_destroy_vm)>;
@@ -58,14 +69,21 @@ int main(int argc, char** argv) {
             randomx_init_dataset(dataset.get(), cache.get(), 0, randomx_dataset_item_count());
             flags |= RANDOMX_FLAG_FULL_MEM;
         }
-        VM vm(randomx_create_vm(flags, fast ? nullptr : cache.get(), dataset.get()), randomx_destroy_vm);
-        if (!vm) throw std::runtime_error("VM allocation failed");
-        auto emit = [&](const std::vector<unsigned char>& header) {
-        std::array<unsigned char, RANDOMX_HASH_SIZE> hash{};
-        randomx_calculate_hash(vm.get(), header.data(), header.size(), hash.data());
-        const char* hex = "0123456789abcdef";
-        for (auto c : hash) std::cout << hex[c >> 4] << hex[c & 15];
-        std::cout << std::endl;
+        std::vector<VM> vms;
+        const unsigned count = session ? 1 : std::min(workers, static_cast<unsigned>(headers.size()));
+        for (unsigned i=0; i<count; ++i) {
+            VM vm(randomx_create_vm(flags, fast ? nullptr : cache.get(), dataset.get()), randomx_destroy_vm);
+            if (!vm) throw std::runtime_error("VM allocation failed");
+            vms.push_back(std::move(vm));
+        }
+        using Digest = std::array<unsigned char, RANDOMX_HASH_SIZE>;
+        auto hash_one = [&](unsigned worker, const std::vector<unsigned char>& header, Digest& hash) {
+            randomx_calculate_hash(vms[worker].get(), header.data(), header.size(), hash.data());
+        };
+        auto emit = [](const Digest& hash) {
+            const char* hex = "0123456789abcdef";
+            for (auto c : hash) std::cout << hex[c >> 4] << hex[c & 15];
+            std::cout << std::endl;
         };
         if (session) {
             std::cout << "READY" << std::endl;
@@ -77,10 +95,27 @@ int main(int argc, char** argv) {
                     throw std::runtime_error("truncated session frame");
                 }
                 if (std::cin.get() != '\n') throw std::runtime_error("invalid session delimiter");
-                emit(decode(std::string(frame.data(), frame.size()), 120));
+                Digest hash{};
+                hash_one(0, decode(std::string(frame.data(), frame.size()), 120), hash);
+                emit(hash);
             }
         } else {
-            for (const auto& header : headers) emit(header);
+            std::vector<Digest> hashes(headers.size());
+            std::vector<std::thread> threads;
+            threads.reserve(count);
+            auto run = [&](unsigned worker) {
+                for (size_t i=worker; i<headers.size(); i+=count)
+                    hash_one(worker, headers[i], hashes[i]);
+            };
+            try {
+                for (unsigned i=1; i<count; ++i) threads.emplace_back(run, i);
+                run(0);
+            } catch (...) {
+                for (auto& thread : threads) if (thread.joinable()) thread.join();
+                throw;
+            }
+            for (auto& thread : threads) thread.join();
+            for (const auto& hash : hashes) emit(hash);
         }
         return 0;
     } catch (const std::exception& e) {

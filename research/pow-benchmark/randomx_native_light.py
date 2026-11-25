@@ -10,10 +10,14 @@ from pow_header_candidate import FORMAT
 
 
 class NativeLight:
-    def __init__(self, executable, *, fast=False):
+    def __init__(self, executable, *, fast=False, secure_jit=False, threads=1):
         if type(fast) is not bool:
             raise ValueError("fast must be boolean")
+        if type(secure_jit) is not bool or type(threads) is not int or not 1 <= threads <= 4:
+            raise ValueError("invalid JIT or thread count")
         self.fast = fast
+        self.secure_jit = secure_jit
+        self.threads = threads
         self.executable = Path(executable).resolve(strict=True)
         if not self.executable.is_file():
             raise ValueError("native executable required")
@@ -26,7 +30,9 @@ class NativeLight:
             raise ValueError("batch must contain 1-64 headers")
         if any(type(raw) is not bytes or len(raw) != FORMAT.size for raw in headers):
             raise ValueError("invalid header")
-        result = subprocess.run([str(self.executable), *(["--fast"] if self.fast else []), key.hex(),
+        result = subprocess.run([str(self.executable), *(["--fast"] if self.fast else []),
+                                 *(["--secure-jit"] if self.secure_jit else []),
+                                 *(["--threads", str(self.threads)] if self.threads != 1 else []), key.hex(),
                                  *(raw.hex() for raw in headers)],
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 timeout=600 if self.fast else 120, check=True)
