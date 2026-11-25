@@ -46,10 +46,11 @@ def main():
     p.add_argument("--open", action="store_true", help="Buka wallet di tab browser baru (default untuk wallet).")
     a=p.parse_args()
     try:
-        from .online_wallet import serve, native_path, node
+        from .online_wallet import serve, native_path, ensure_native, node
         status=node.api("status")
         if status.get("genesis")!=node.GENESIS.hex() or not status.get("database_ok"):
             raise RuntimeError("MAXSAVE Online tidak tersedia.")
+        ensure_native()
         if a.mine:
             return subprocess.call([sys.executable,str(native_path().parent/"engine-v2"/"online_node.py"),"--native",str(native_path()),"--address",a.mine])
         serve(a.data_dir,a.port)
