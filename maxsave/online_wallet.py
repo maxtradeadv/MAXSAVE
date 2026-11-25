@@ -67,6 +67,12 @@ class OnlineSession(WalletSession):
         self.receive_only=False
         self.network="online"
         self.lock=Lock()
+        self.verifier=None
+        self.journal=None
+        self.cursor=0
+    def close(self):
+        if self.journal is not None:self.journal.close()
+        if self.verifier is not None:self.verifier.close()
     def call(self,action,data,**kwargs):
         if action in ("create","open","password"):
             return self._call(action,data)
@@ -81,15 +87,15 @@ class OnlineSession(WalletSession):
         if status.get("genesis")!=node.GENESIS.hex() or not status.get("database_ok"):
             raise ValueError("Identitas jaringan Online tidak cocok.")
         result["cloud_connected"]=True
-        if not native_path().is_file() and status.get("cached_blocks")!=0:
-            return dict(result,balance_verified=False,height=None)
-        # Independent replay from the public transport; never read the old ledger.
-        with node.Verifier(native_path()) as verify:
-            with ResearchJournal(":memory:",node.GENESIS,node.GENESIS_TIME,node.INITIAL_TARGET,verify,pow_limit=node.POW_LIMIT) as db:
-                node.sync(db,0)
-                tip=db.chain.entries[db.chain.tip]
-                bal=balance_for(address,tip)
-                return dict(result,balance_verified=True,height=tip.height,spendable_next_block_atoms=str(bal.spendable_next_block),immature_atoms=str(bal.immature),last_block=tip.block_id.hex())
+        # Reuse the verified chain across requests instead of rebuilding RandomX each poll.
+        if self.journal is None:
+            executable=ensure_native()
+            self.verifier=node.Verifier(executable)
+            self.journal=ResearchJournal(":memory:",node.GENESIS,node.GENESIS_TIME,node.INITIAL_TARGET,self.verifier,pow_limit=node.POW_LIMIT)
+        self.cursor=node.sync(self.journal,self.cursor)
+        tip=self.journal.chain.entries[self.journal.chain.tip]
+        bal=balance_for(address,tip)
+        return dict(result,balance_verified=True,height=tip.height,spendable_next_block_atoms=str(bal.spendable_next_block),immature_atoms=str(bal.immature),last_block=tip.block_id.hex())
 
 class OnlineHandler(Handler):
     def do_POST(self):
@@ -120,4 +126,5 @@ def serve(directory,port):
         url="http://"+server.authority+"/"
         print("MAXSAVE Online Wallet: "+url,flush=True)
         Thread(target=webbrowser.open_new_tab,args=(url,),daemon=True).start()
-        server.serve_forever()
+        try:server.serve_forever()
+        finally:server.session.close()
