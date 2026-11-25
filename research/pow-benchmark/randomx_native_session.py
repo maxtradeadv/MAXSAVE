@@ -11,10 +11,11 @@ from threading import Thread, Lock
 import re
 import subprocess
 from pow_header_candidate import FORMAT
+from memory_budget import DEFAULT_BUDGET, MemoryBudget
 
 
 class NativeSession:
-    def __init__(self, executable, key, *, fast=False, secure_jit=False, threads=1, startup_timeout=600, hash_timeout=30):
+    def __init__(self, executable, key, *, fast=False, secure_jit=False, threads=1, budget=DEFAULT_BUDGET, startup_timeout=600, hash_timeout=30):
         if type(key) is not bytes or len(key) != 32:
             raise ValueError("invalid key")
         if type(fast) is not bool or type(secure_jit) is not bool:
@@ -27,14 +28,19 @@ class NativeSession:
         self.hash_timeout = hash_timeout
         self._lock = Lock()
         self._queue = Queue(maxsize=65)
-        self._process = subprocess.Popen(
-            [str(Path(executable).resolve(strict=True)), *(["--fast"] if fast else []),
-             *(["--secure-jit"] if secure_jit else []),
-             *(["--threads", str(threads)] if threads != 1 else []), key.hex(), "--session"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL)
-        self._reader = Thread(target=self._read, daemon=True)
-        self._reader.start()
+        if not isinstance(budget, MemoryBudget):
+            raise ValueError("invalid memory budget")
+        self._lease = budget.reserve(fast,threads)
+        self._process = None
+        self._reader = None
         try:
+            self._process = subprocess.Popen(
+                [str(Path(executable).resolve(strict=True)), *(["--fast"] if fast else []),
+                 *(["--secure-jit"] if secure_jit else []),
+                 *(["--threads", str(threads)] if threads != 1 else []), key.hex(), "--session"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL)
+            self._reader = Thread(target=self._read, daemon=True)
+            self._reader.start()
             if self._receive(startup_timeout) != b"READY":
                 raise RuntimeError("invalid native handshake")
         except BaseException:
@@ -118,12 +124,16 @@ class NativeSession:
         return self.batch(key,(raw,))[0]
 
     def _stop(self):
-        if self._process.poll() is None:
-            self._process.kill()
-        self._process.wait(timeout=10)
-        self._process.stdin.close()
-        self._reader.join(timeout=2)
-        self._process.stdout.close()
+        if self._process is not None:
+            if self._process.poll() is None:
+                self._process.kill()
+            # Retain reservation if we cannot prove child exit.
+            self._process.wait(timeout=10)
+            self._process.stdin.close()
+            if self._reader is not None and self._reader.ident is not None:
+                self._reader.join(timeout=2)
+            self._process.stdout.close()
+        self._lease.close()
 
     def close(self):
         with self._lock:
