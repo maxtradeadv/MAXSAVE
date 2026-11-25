@@ -14,6 +14,7 @@ import webbrowser
 
 from .block_store import BlockStore, BlockStoreBusy, is_sqlite_busy
 from .lan_sync import relay_lan
+from .discovery_link import discovery_link
 from .ledger import CAP
 from .local import (
     MINER_LOCK, WalletWriterBusy, _default_address, _format_msv, _save_address, account_summary, change_wallet_password, create_wallet, mine_saved, open_wallet, pending_summary, prepare_mining_payment, send_saved, wallet_writer,
@@ -564,6 +565,8 @@ def main():
     lan = parser.add_mutually_exclusive_group()
     lan.add_argument("--lan-peer", help="send blocks automatically to this private IPv4 peer")
     lan.add_argument("--lan-receive", help="receive blocks on this private IPv4 address")
+    lan.add_argument("--mesh-peer", help="experimental bidirectional Discovery VPN peer")
+    parser.add_argument("--mesh-bind", help="local VPN IPv4 for bidirectional Discovery")
     parser.add_argument("--vpn", action="store_true", help="use a preconfigured private VPN for testnet")
     parser.add_argument("--allow-peer", help="accept block connections only from this IPv4 address")
     parser.add_argument("--lan-port", type=int, default=18765)
@@ -572,7 +575,12 @@ def main():
     genesis = NETWORKS[args.network]
     if not 0 <= args.port <= 65535 or not 1 <= args.lan_port <= 65535:
         parser.error("port wallet: 0–65535; port LAN: 1–65535")
-    endpoint = args.lan_peer or args.lan_receive
+    if args.mesh_peer:
+        if args.network != "discovery" or not args.vpn or not args.mesh_bind:
+            parser.error("--mesh-peer requires --network discovery --vpn --mesh-bind.")
+    elif args.mesh_bind:
+        parser.error("--mesh-bind requires --mesh-peer.")
+    endpoint = args.lan_peer or args.lan_receive or args.mesh_peer
     if args.vpn and (args.network == "local" or not endpoint):
         parser.error("--vpn memerlukan profil testnet atau discovery dan mode pengirim atau penerima.")
     if args.vpn and args.lan_receive and not args.allow_peer:
@@ -582,6 +590,9 @@ def main():
     try:
         host = local_host(endpoint, vpn=args.vpn) if endpoint else None
         source = local_host(args.allow_peer, vpn=args.vpn) if args.allow_peer else None
+        bind = local_host(args.mesh_bind, vpn=True) if args.mesh_bind else None
+        if args.mesh_peer and bind == host:
+            raise ValueError("Mesh peer must be a different IPv4 address.")
     except ValueError as exc:
         parser.error(str(exc))
 
@@ -590,7 +601,16 @@ def main():
             server = stack.enter_context(make_server(args.data_dir, args.port,
                                                       receive_only=bool(args.lan_receive), network=args.network))
             store_path = server.session.store_path
-            if args.lan_receive:
+            if args.mesh_peer:
+                server.relay_status = {"state": "waiting"}
+
+                def update_mesh(**status):
+                    server.relay_status = status
+
+                server.wake_relay = stack.enter_context(discovery_link(
+                    store_path, bind, host, args.lan_port,
+                    report=lambda message: print(message, flush=True), update=update_mesh))
+            elif args.lan_receive:
                 stack.enter_context(wallet_writer(args.data_dir))
                 store = BlockStore(store_path, genesis=genesis)
                 peer = store.restore()
