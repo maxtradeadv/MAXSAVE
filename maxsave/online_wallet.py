@@ -91,7 +91,7 @@ class OnlineSession(WalletSession):
         if self.journal is None:
             executable=ensure_native()
             self.verifier=node.Verifier(executable)
-            self.journal=ResearchJournal(":memory:",node.GENESIS,node.GENESIS_TIME,node.INITIAL_TARGET,self.verifier,pow_limit=node.POW_LIMIT)
+            self.journal=ResearchJournal(":memory:",node.GENESIS,node.GENESIS_TIME,node.INITIAL_TARGET,self.verifier,pow_limit=node.POW_LIMIT,check_same_thread=False)
         self.cursor=node.sync(self.journal,self.cursor)
         tip=self.journal.chain.entries[self.journal.chain.tip]
         bal=balance_for(address,tip)
