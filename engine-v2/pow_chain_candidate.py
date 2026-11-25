@@ -1,0 +1,104 @@
+"""Isolated in-memory PoW chain model. Not the Discovery ledger or consensus."""
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
+import sys
+from pow_header_candidate import ResearchHeader, MAX_TARGET, epoch_key, verify_proof
+# Reuse the existing research difficulty formula, not a second copy.
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"reward-simulation"))
+from difficulty_60_candidate import WINDOW, next_normal_target, eligible_now, work
+
+MAX_PAYLOAD=65536
+
+class FutureBlock(ValueError):
+    """Reception deferral; may be retried later."""
+
+@dataclass(frozen=True)
+class Entry:
+    block_id: bytes
+    parent: bytes
+    height: int
+    timestamp: int
+    target: int
+    cumulative_work: int
+
+class ResearchChain:
+    """Trusted local caller, bounded lab storage; no balances or networking."""
+    def __init__(self,anchor_id,anchor_time,initial_target,backend,*,pow_limit=MAX_TARGET,max_entries=10000):
+        if type(anchor_id) is not bytes or len(anchor_id)!=32:
+            raise ValueError("invalid lab anchor")
+        if type(anchor_time) is not int or not 0<=anchor_time<1<<64:
+            raise ValueError("invalid anchor time")
+        work(initial_target)
+        work(pow_limit)
+        if initial_target>pow_limit or not callable(backend):
+            raise ValueError("invalid target or missing backend")
+        if type(max_entries) is not int or max_entries<2:
+            raise ValueError("invalid entry limit")
+        self.anchor_id=anchor_id
+        self.pow_limit=pow_limit
+        self.backend=backend
+        self.max_entries=max_entries
+        self.entries={anchor_id:Entry(anchor_id,b"",0,anchor_time,initial_target,0)}
+        self.tip=anchor_id
+
+    def ancestor(self,parent,height):
+        entry=self.entries[parent]
+        if type(height) is not int or not 0<=height<=entry.height:
+            raise ValueError("ancestor outside branch")
+        while entry.height>height:
+            entry=self.entries[entry.parent]
+        return entry
+
+    def context(self,parent):
+        if parent not in self.entries:
+            raise ValueError("unknown parent")
+        entry=self.entries[parent]
+        height=entry.height+1
+        target=entry.target
+        if entry.height and entry.height%WINDOW==0:
+            times=[self.ancestor(parent,i).timestamp
+                   for i in range(entry.height-WINDOW,entry.height+1)]
+            target=next_normal_target(times,target,self.pow_limit)
+        key=epoch_key(self.anchor_id,height,lambda i:self.ancestor(parent,i).block_id)
+        return target,key
+
+    def accept(self,raw,payload,*,local_time):
+        header=ResearchHeader.decode(raw)
+        if type(payload) is not bytes or len(payload)>MAX_PAYLOAD:
+            raise ValueError("invalid payload")
+        if sha256(payload).digest()!=header.payload_hash:
+            raise ValueError("payload mismatch")
+        if type(local_time) is not int or local_time<0:
+            raise ValueError("invalid local time")
+        if not eligible_now(header.timestamp,local_time):
+            raise FutureBlock("future timestamp")
+        if header.parent not in self.entries:
+            raise ValueError("unknown parent")
+        parent=self.entries[header.parent]
+        if header.timestamp<=parent.timestamp:
+            raise ValueError("non-increasing timestamp")
+        block_id=header.block_id
+        if block_id in self.entries:
+            if block_id==self.anchor_id:
+                raise ValueError("anchor collision")
+            return self.entries[block_id]
+        if len(self.entries)>=self.max_entries:
+            raise RuntimeError("lab entry limit reached")
+        target,key=self.context(header.parent)
+        added=verify_proof(header,target,key,self.backend)
+        entry=Entry(block_id,parent.block_id,parent.height+1,header.timestamp,
+                    target,parent.cumulative_work+added)
+        self.entries[block_id]=entry
+        # Equal work retains current tip, consistent with Discovery policy.
+        if entry.cumulative_work>self.entries[self.tip].cumulative_work:
+            self.tip=block_id
+        return entry
+
+    def active_path(self):
+        entry=self.entries[self.tip]
+        path=[]
+        while entry.height:
+            path.append(entry.block_id)
+            entry=self.entries[entry.parent]
+        return tuple(reversed(path))
