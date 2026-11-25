@@ -51,3 +51,48 @@ def reward(remaining,offset,bucket,issued_since):
     nominal=era.tiers[index]
     unlocked=era.before+(offset-era.start)*era.budget//(era.end-era.start)
     return NAMES[index],nominal,min(nominal,max(0,unlocked-issued_since),remaining-issued_since)
+
+
+# Calendar-relative issuance clock, in consensus seconds since genesis.
+# Use an exact integer schedule; a Gregorian mean year is 31,556,952 seconds.
+YEAR_SECONDS=31556952
+HORIZON_SECONDS=YEARS*YEAR_SECONDS
+
+def calendar_budget(remaining,elapsed):
+    """Cumulative unlocked budget; never advances due to block height."""
+    if type(elapsed) is not int or elapsed<0:
+        raise ValueError("invalid elapsed time")
+    rows=schedule(remaining)
+    if elapsed>=HORIZON_SECONDS:
+        return remaining
+    year,passed=divmod(elapsed,YEAR_SECONDS)
+    era=rows[year]
+    return era.before+era.budget*passed//YEAR_SECONDS
+
+def calendar_reward(remaining,elapsed,bucket,issued_since):
+    """Annual nominal tiers with continuous time-based issuance ceiling.
+    Unspent unlocked budget carries forward; no automatic final sweep.
+    """
+    if type(elapsed) is not int or elapsed<0 or not 0<=bucket<100 or not 0<=issued_since<=remaining:
+        raise ValueError("invalid calendar emission state")
+    if elapsed>=HORIZON_SECONDS:
+        return "Empty",0,0
+    era=schedule(remaining)[elapsed//YEAR_SECONDS]
+    index=bisect_left((4,50,80,96,99),bucket)
+    nominal=era.tiers[index]
+    unlocked=calendar_budget(remaining,elapsed)
+    return NAMES[index],nominal,min(nominal,max(0,unlocked-issued_since),remaining-issued_since)
+
+def annual_progress(remaining,elapsed,issued,height):
+    """Read-only pacing statistics; do not trust them as a PoW target."""
+    if not 0<=elapsed<HORIZON_SECONDS or not 0<=issued<=remaining or height<0:
+        raise ValueError("invalid pacing state")
+    year,passed=divmod(elapsed,YEAR_SECONDS)
+    era=schedule(remaining)[year]
+    end=(year+1)*YEAR_SECONDS
+    return {"year":year+1,"annual_budget_atoms":era.budget,
+            "cumulative_budget_atoms":era.before+era.budget,
+            "unlocked_atoms":calendar_budget(remaining,elapsed),
+            "remaining_to_year_end_atoms":max(0,era.before+era.budget-issued),
+            "target_blocks_to_year_end":max(0,end//INTERVAL_SECONDS-height),
+            "seconds_to_year_end":end-elapsed}
