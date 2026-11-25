@@ -2,7 +2,7 @@
 
 const platformButtons = document.querySelectorAll("[data-platform]");
 const status = document.querySelector("#status");
-let platform = "posix";
+let platform = /Win/i.test(navigator.userAgentData?.platform || navigator.platform || "") ? "windows" : "posix";
 const language = document.querySelector("#language");
 const localized = Array.from(document.querySelectorAll("[data-message]"), element => ({
   element,
@@ -44,6 +44,7 @@ language.addEventListener("change", () => {
 });
 
 function render() {
+  for (const option of platformButtons) option.setAttribute("aria-pressed", String(option.dataset.platform === platform));
   const python = platform === "windows" ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
   const create = platform === "windows" ? "py -3" : "python3";
   document.querySelector("#install-command").textContent = [
@@ -54,19 +55,14 @@ function render() {
     python + " -m pip install --only-binary=:all: -r requirements-local.txt"
   ].join("\n");
   document.querySelector("#update-command").textContent = [
-    "git fetch origin",
-    "git switch fix/online-readiness",
-    "git merge --ff-only origin/fix/online-readiness",
+    "git pull --ff-only origin fix/online-readiness",
     python + " -m pip install --upgrade pip",
     python + " -m pip install --only-binary=:all: -r requirements-local.txt"
   ].join("\n");
   document.querySelector("#wallet-app-command").textContent = python + " -m maxsave.online --open";
-  document.querySelector("#wallet-command").textContent = python + " -m maxsave.local --network discovery wallet-create";
-  document.querySelector("#mine-command").textContent = python + " -m maxsave.local --network discovery mine-cpu ALAMAT_WALLET";
-  document.querySelector("#send-command").textContent = [
-    python + " -m maxsave.local --network discovery send ALAMAT_PENERIMA 1",
-    python + " -m maxsave.local --network discovery balance ALAMAT_PENERIMA"
-  ].join("\n");
+  document.querySelector("#wallet-command").textContent = python + " -m maxsave.online --open";
+  document.querySelector("#mine-command").textContent = python + " -m maxsave.online --mine ALAMAT_WALLET";
+  document.querySelector("#send-command").textContent = "";
 }
 
 for (const button of platformButtons) {
