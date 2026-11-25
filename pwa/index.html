@@ -108,7 +108,7 @@ git merge --ff-only origin/fix/online-readiness
 .venv/bin/python -m pip install --upgrade pip
 .venv/bin/python -m pip install --only-binary=:all: -r requirements-local.txt</code></pre><button type="button" data-copy="update-command" data-message="copy">Salin</button></div>
     </section>
-    <section id="wallet-app"><h2>2. Buka wallet</h2><p>Wallet berbasis web belum tersedia. Jangan membuat wallet baru atau menghapus wallet yang sudah ada.</p></section>
+    <section id="wallet-app"><h2>2. Buka wallet</h2><p>Buat wallet atau buka cadangan langsung melalui browser. Simpan cadangan terenkripsi sebelum menerima reward.</p><a class="jump" href="./wallet.html" target="_blank" rel="noopener noreferrer">Buka Wallet MAXSAVE</a></section>
     <section id="mining"><h2>3. Mining Online</h2><p>Jalankan dari folder MAXSAVE. Cek <code>cmake --version</code> terlebih dahulu; instal CMake dan compiler C++ hanya jika belum tersedia. <a href="https://cmake.org/download/" target="_blank" rel="noopener noreferrer">CMake</a></p>
 <details open><summary>macOS / Linux</summary><div class="code"><pre dir="ltr"><code id="rx-posix">git clone https://github.com/tevador/RandomX.git RandomX
 git -C RandomX checkout --detach aaafe71322df6602c21a5c72937ac284724ae561
@@ -120,8 +120,8 @@ cmake -S engine-v2/native -B build-randomx -DRANDOMX_SOURCE="$PWD/RandomX"
 cmake --build build-randomx --config Release --target maxsave-rx-light</code></pre><button type="button" data-copy="rx-win">Salin</button></div><div class="code"><pre dir="ltr"><code id="mine-win">.\.venv\Scripts\python.exe engine-v2/online_node.py --native .\build-randomx\Release\maxsave-rx-light.exe --address ALAMAT_WALLET --threads 2</code></pre><button type="button" data-copy="mine-win">Salin</button></div></details><p>Jika folder RandomX sudah ada, lewati clone. Berhenti jika perintah gagal. Blok pertama melalui internet belum terverifikasi.</p></section>
     
     
-    <section id="transfer"><h2>Transfer</h2><p>Pengiriman melalui wallet Online belum tersedia.</p></section>
-    <section id="network"><h2>MAXSAVE Online</h2><p>Node memvalidasi blok RandomX. Saldo terverifikasi pada web wallet belum tersedia.</p></section>
+    
+    
     <div hidden aria-hidden="true"><span id="wallet-app-command"></span><span id="wallet-command"></span><span id="mine-command"></span><span id="send-command"></span></div>
     <p id="status" class="status" role="status"></p>
   </main>
