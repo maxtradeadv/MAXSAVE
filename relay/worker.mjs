@@ -69,7 +69,7 @@ export class DiscoveryRelay {
     const url=new URL(request.url);
     if(url.pathname==="/api/v2/status"){
       const count=this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM cache").one().n;
-      return json({service:"MAXSAVE Online",genesis:await onlineGenesis(),database_ok:true,token_required:false,cached_blocks:count,ledger_authority:false,pow:"RandomX v2",target_seconds:60,cache_limit:MAX_CACHE});
+      return json({service:"MAXSAVE Online",genesis:await onlineGenesis(),database_ok:true,token_required:false,cached_blocks:count,ledger_authority:false,pow:"RandomX v2",emission_version:3,target_seconds:60,cache_limit:MAX_CACHE});
     }
     if(url.pathname==="/api/v2/blocks"){
       const sql=this.ctx.storage.sql;
@@ -80,6 +80,7 @@ export class DiscoveryRelay {
           const body=await request.text();
           if(body.length>MAX_MESSAGE)return json({error:"too large"},413);
           const m=JSON.parse(body);
+          if(m.emission_version!==3)return json({error:"Update MAXSAVE client"},409);
           if(m.genesis!==await onlineGenesis()||!validMessage(JSON.stringify({...m,type:"block"})))return json({error:"invalid frame"},400);
           const {id,parent}=await inspectOnline(m.data);
           if(parent!==await onlineGenesis()&&!sql.exec("SELECT 1 FROM cache WHERE id=?",parent).toArray().length)return json({error:"unknown parent"},409);
