@@ -103,3 +103,8 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: "false"
         run: npx --yes wrangler@4.166.0 deploy --dry-run --outdir "$RUNNER_TEMP/maxsave-worker"
+
+      - name: Validate experimental relay
+        run: |
+          node --test relay/worker.test.mjs
+          npx --yes wrangler@4.166.0 deploy --config wrangler.relay.jsonc --dry-run --outdir "$RUNNER_TEMP/maxsave-relay"
