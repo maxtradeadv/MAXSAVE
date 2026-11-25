@@ -24,7 +24,7 @@ Do not mark a stage complete merely because a PR is open, merged, or green. Reco
 | G06 | Public Testnet | OPEN; current public PWA is a prototype, not this release | G03–G05 and C01–C05 acceptance; published network/version identity, resource limits, independent operators, security review and explicit release authorization |
 | G07 | Mainnet readiness | OPEN | G06 evidence, independent audit, reproducible release, consensus and activation specification, operational recovery and explicit authorization |
 
-G01/G02 verified scope does not imply a public node. G03/G04 branches are independent of PR #97; integrate deliberately, never bulk merge historical PRs. Production PWA `coin` remains separate from the relay; legacy Worker `maxsave` still reports build failure. Non-production preview builds for coin were disabled by operator; prior failed checks remain historical.
+G01/G02 verified scope does not imply a public node. G03/G04 branches are independent of PR #97; integrate deliberately, never bulk merge historical PRs. Production PWA `coin` remains separate from the relay; legacy Worker `maxsave` previously failed because Wrangler preview configuration was missing; operator reports correction, pending verification on subsequent commits. Non-production preview builds for coin were disabled by operator; prior failed checks remain historical.
 
 ## C — Parallel consensus workstream
 
@@ -49,13 +49,13 @@ All candidates are research only in [draft PR #97](https://github.com/maxtradead
 | C04.5 | Native light verification | VERIFIED in adapter CI at `c156e9a` |
 | C04.6 | Bounded batch cache reuse | VERIFIED in native CI run 45592448872; up to 64 same-key headers, not persistent across calls |
 | C04.7 | Full-memory fast mode | VERIFIED for tested scope at `389fa32`: main CI 5/5, native 3/3 run 45595040260; full-memory parity tested on Linux |
-| C04.8 | Continuous mining engine | IMPLEMENTED: single-key persistent native session, bounded response waits and process teardown; CI pending. Mining job scheduler, key transition, memory admission and secure performance optimization remain open |
-| C04.9 | Household hardware benchmark | OPEN: Catalina iMac, Windows; cold start, RAM, throughput, thermal, key rotation, light sync |
+| C04.8 | Continuous mining engine | PARTIAL VERIFIED: single-key persistent native session, native CI 3/3 at `a52d1ff` (run 45598211053). Wallet regression failure on one macOS main CI run remains open (job 139149825257; another run passed). Mining job scheduler, key transition, memory admission and secure performance optimization remain open |
+| C04.9 | Household hardware benchmark | PARTIAL VERIFIED: [MacBookPro9,2 upstream benchmark](HARDWARE_TRIAL_C04_9.md), non-AVX2 native 106 pass / 1 skip, measured throughput and RSS. MAXSAVE adapter, loaded thermal, key rotation, Catalina iMac and Windows still open |
 | C04.10 | PoW ledger integration | OPEN: full validation, target/key derived from validated branch, fork work and reorg, pinned native digest fixture, fail closed; feeds C05 |
 
 ## Next action order and dependencies
 
-1. C04.7 native parity verified on Linux; verify C04.8 persistent session before expanding the mining engine.
+1. C04.7 native parity verified on Linux; C04.8 single-key native session CI passed; finish scheduler, key transition, memory admission and investigate intermittent wallet regression.
 2. Continue C04.8–10 in isolated research and keep C02/C03 security gates open.
 3. In parallel close G03 actual-node test, then G04 private relay deployment and G05 resilience. Never confuse mocked relay CI with live WAN proof.
 4. Bring C01–C05 and G03–G05 together before G06. G07 follows verified G06 and audit, not merely green CI.
