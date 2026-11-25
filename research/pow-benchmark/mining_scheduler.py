@@ -22,9 +22,13 @@ class SliceResult:
 
 class MiningScheduler:
     """Single caller only; one session at a time, no implicit SHA fallback."""
-    def __init__(self, executable, *, fast=False, factory=NativeSession):
+    def __init__(self, executable, *, fast=False, secure_jit=False, threads=1, factory=NativeSession):
         if type(fast) is not bool:
             raise ValueError("invalid mode")
+        if type(secure_jit) is not bool or type(threads) is not int or not 1 <= threads <= 4:
+            raise ValueError("invalid mining options")
+        self.secure_jit = secure_jit
+        self.threads = threads
         self.executable = executable
         self.fast = fast
         self.factory = factory
@@ -50,7 +54,9 @@ class MiningScheduler:
         if self.key != key or self.session is None:
             self.template = None
             self._close_session()
-            self.session = self.factory(self.executable, key, fast=self.fast)
+            self.session = self.factory(self.executable, key, fast=self.fast,
+                                        **({"secure_jit": self.secure_jit, "threads": self.threads}
+                                           if self.secure_jit or self.threads != 1 else {}))
             self.key = key
         if self.template != template:
             self.template = template
@@ -73,17 +79,22 @@ class MiningScheduler:
             while attempts < limit and self.next_nonce < NONCE_END:
                 if self.cancel.is_set():
                     break
-                header = replace(self.template, nonce=self.next_nonce)
-                digest = self.session(self.key, header.encode())
-                if type(digest) is not bytes or len(digest) != 32:
-                    raise RuntimeError("invalid native digest")
-                self.next_nonce += 1
-                attempts += 1
+                n = min(self.threads, limit-attempts, NONCE_END-self.next_nonce)
+                headers = tuple(replace(self.template, nonce=self.next_nonce+i) for i in range(n))
+                if self.threads == 1:
+                    digests = (self.session(self.key, headers[0].encode()),)
+                else:
+                    digests = self.session.batch(self.key,(header.encode() for header in headers))
+                if len(digests) != n or any(type(d) is not bytes or len(d) != 32 for d in digests):
+                    raise RuntimeError("invalid native digest batch")
+                self.next_nonce += n
+                attempts += n
                 if self.cancel.is_set():
                     break
-                if int.from_bytes(digest, "big") <= header.target:
-                    self.solved = True
-                    return SliceResult(header, attempts, self.next_nonce, False)
+                for header,digest in zip(headers,digests):
+                    if int.from_bytes(digest,"big") <= header.target:
+                        self.solved = True
+                        return SliceResult(header, attempts, self.next_nonce, False)
             return SliceResult(None, attempts, self.next_nonce, self.cancel.is_set())
         except BaseException:
             self.template = None

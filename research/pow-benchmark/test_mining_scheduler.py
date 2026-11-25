@@ -66,3 +66,27 @@ class SchedulerTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.m.run_slice(1)
         self.assertIsNone(self.m.session)
+
+class ParallelSchedulerTests(unittest.TestCase):
+    def test_order_bounds_and_key_rotation(self):
+        log = []
+        class BatchFake(Fake):
+            def batch(self,key,headers):
+                return tuple(self(key,raw) for raw in headers)
+        def factory(exe,key,fast,secure_jit,threads):
+            self.assertEqual(threads,4)
+            return BatchFake(key,log)
+        header = ResearchHeader(b"p"*32,b"q"*32,1,123,7)
+        with MiningScheduler("unused",threads=4,factory=factory) as miner:
+            miner.set_job(header,b"k"*32)
+            self.assertEqual(miner.run_slice(5).next_nonce,12)
+            self.assertEqual([v for k,v in log if k=="hash"],list(range(7,12)))
+            first = miner.session
+            miner.set_job(header,b"z"*32)
+            self.assertTrue(first.closed)
+            self.assertEqual(miner.run_slice(1).next_nonce,8)
+            miner.session.digest=bytes(32)
+            result=miner.run_slice(4)
+            self.assertEqual(result.header.nonce,8)
+            self.assertEqual(result.attempts,4)
+            self.assertEqual(result.next_nonce,12)

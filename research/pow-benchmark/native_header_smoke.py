@@ -34,7 +34,11 @@ def main():
             pass
         else:
             raise AssertionError("wrong session key accepted")
-    with MiningScheduler(sys.argv[1]) as miner:
+    with NativeSession(sys.argv[1],key,threads=2) as session:
+        assert session.batch(key,parallel_headers) == expected
+        assert session.batch(key,reversed(parallel_headers)) == tuple(reversed(expected))
+        assert session(key,header.encode()) == digest
+    with MiningScheduler(sys.argv[1],threads=2) as miner:
         miner.set_job(header,key)
         assert miner.run_slice(1).header == header
         miner.set_job(replace(header,nonce=10),key)
@@ -56,7 +60,10 @@ def main():
         for threads in (2,4):
             parallel = NativeLight(sys.argv[1],fast=True,secure_jit=True,threads=threads)
             assert parallel.batch(key,parallel_headers) == expected
-        print("Full-memory, secure JIT, parallel and light digests match.")
+        with NativeSession(sys.argv[1],key,fast=True,secure_jit=True,threads=4) as session:
+            assert session.batch(key,parallel_headers) == expected
+            assert session.batch(key,parallel_headers) == expected
+        print("Full-memory, secure JIT, persistent parallel and light digests match.")
     print("MAXSAVE research header RandomX v2 digest:",digest.hex())
 
 if __name__ == "__main__":

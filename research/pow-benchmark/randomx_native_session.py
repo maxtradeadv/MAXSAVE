@@ -1,10 +1,12 @@
 """Single-key native session; research only, local trusted callers.
 
-One native VM per session; bounded waits and explicit process teardown.
-No automatic key rotation or parallel dataset allocation.
+One shared dataset, up to four VMs, bounded request and response sizes.
+Key rotation is managed by the caller.
 """
 from pathlib import Path
 from queue import Queue, Empty, Full
+from itertools import islice
+from time import monotonic
 from threading import Thread, Lock
 import re
 import subprocess
@@ -12,20 +14,23 @@ from pow_header_candidate import FORMAT
 
 
 class NativeSession:
-    def __init__(self, executable, key, *, fast=False, secure_jit=False, startup_timeout=600, hash_timeout=30):
+    def __init__(self, executable, key, *, fast=False, secure_jit=False, threads=1, startup_timeout=600, hash_timeout=30):
         if type(key) is not bytes or len(key) != 32:
             raise ValueError("invalid key")
         if type(fast) is not bool or type(secure_jit) is not bool:
             raise ValueError("invalid mode")
+        if type(threads) is not int or not 1 <= threads <= 4:
+            raise ValueError("invalid thread count")
         if not 0 < startup_timeout <= 600 or not 0 < hash_timeout <= 120:
             raise ValueError("invalid timeout")
         self.key = key
         self.hash_timeout = hash_timeout
         self._lock = Lock()
-        self._queue = Queue(maxsize=2)
+        self._queue = Queue(maxsize=65)
         self._process = subprocess.Popen(
             [str(Path(executable).resolve(strict=True)), *(["--fast"] if fast else []),
-             *(["--secure-jit"] if secure_jit else []), key.hex(), "--session"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+             *(["--secure-jit"] if secure_jit else []),
+             *(["--threads", str(threads)] if threads != 1 else []), key.hex(), "--session"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL)
         self._reader = Thread(target=self._read, daemon=True)
         self._reader.start()
@@ -63,24 +68,54 @@ class NativeSession:
             raise RuntimeError("native session ended")
         return value
 
-    def __call__(self, key, raw):
+    def batch(self, key, headers):
         if key != self.key or type(key) is not bytes:
             raise ValueError("session key mismatch")
-        if type(raw) is not bytes or len(raw) != FORMAT.size:
+        headers = tuple(islice(headers,65))
+        if not 1 <= len(headers) <= 64:
+            raise ValueError("invalid batch size")
+        if any(type(raw) is not bytes or len(raw) != FORMAT.size for raw in headers):
             raise ValueError("invalid header")
         with self._lock:
             try:
                 if self._process.poll() is not None:
                     raise RuntimeError("native session closed")
-                self._process.stdin.write(raw.hex().encode("ascii") + b"\n")
-                self._process.stdin.flush()
-                line = self._receive(self.hash_timeout)
-                if re.fullmatch(rb"[0-9a-f]{64}", line) is None:
-                    raise RuntimeError("invalid native digest")
-                return bytes.fromhex(line.decode("ascii"))
+                # At most 15361 bytes. Only trusted local callers may use this pipe.
+                frame = bytes([len(headers)]) + b"".join(raw.hex().encode("ascii") for raw in headers)
+                # Reader thread drains output while native reads the complete request.
+                deadline = monotonic() + self.hash_timeout
+                sent = Queue(maxsize=1)
+                def write_frame():
+                    try:
+                        self._process.stdin.write(frame)
+                        self._process.stdin.flush()
+                        sent.put(None)
+                    except BaseException as exc:
+                        sent.put(exc)
+                writer = Thread(target=write_frame, daemon=True)
+                writer.start()
+                try:
+                    error = sent.get(timeout=self.hash_timeout)
+                except Empty:
+                    raise TimeoutError("native write timeout")
+                if error is not None:
+                    raise error
+                results = []
+                for _ in headers:
+                    remaining = deadline - monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError("native batch timeout")
+                    line = self._receive(remaining)
+                    if re.fullmatch(rb"[0-9a-f]{64}", line) is None:
+                        raise RuntimeError("invalid native digest")
+                    results.append(bytes.fromhex(line.decode("ascii")))
+                return tuple(results)
             except BaseException:
                 self._stop()
                 raise
+
+    def __call__(self, key, raw):
+        return self.batch(key,(raw,))[0]
 
     def _stop(self):
         if self._process.poll() is None:
