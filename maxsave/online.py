@@ -47,9 +47,9 @@ def main():
     a=p.parse_args()
     try:
         from .online_wallet import serve, native_path, ensure_native, node
-        status=node.api("status")
-        if status.get("genesis")!=node.GENESIS.hex() or not status.get("database_ok"):
-            raise RuntimeError("MAXSAVE Online tidak tersedia.")
+        status=node.api("status",retry=bool(a.mine))
+        if status.get("genesis")!=node.GENESIS.hex() or not status.get("database_ok") or status.get("emission_version")!=4:
+            raise RuntimeError("MAXSAVE Online belum siap untuk versi terbaru.")
         ensure_native()
         if a.mine:
             return subprocess.call([sys.executable,str(native_path().parent/"engine-v2"/"online_node.py"),"--native",str(native_path()),"--address",a.mine])
