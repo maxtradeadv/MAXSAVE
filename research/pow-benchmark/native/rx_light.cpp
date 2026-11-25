@@ -24,10 +24,11 @@ int main(int argc, char** argv) {
         if (argc < 3 || argc > 67) throw std::runtime_error("expected key and 1-64 headers");
         const bool fast = std::string(argv[1]) == "--fast";
         const int first = fast ? 3 : 2;
+        const bool session = argc == first + 1 && std::string(argv[first]) == "--session";
         if (argc <= first || argc > first + 64) throw std::runtime_error("invalid batch size");
         auto key = decode(argv[first-1], 32);
         std::vector<std::vector<unsigned char>> headers;
-        for (int i=first; i<argc; ++i) headers.push_back(decode(argv[i], 120));
+        if (!session) for (int i=first; i<argc; ++i) headers.push_back(decode(argv[i], 120));
         using Cache = std::unique_ptr<randomx_cache, decltype(&randomx_release_cache)>;
         using VM = std::unique_ptr<randomx_vm, decltype(&randomx_destroy_vm)>;
         Cache cache(randomx_alloc_cache(RANDOMX_FLAG_DEFAULT), randomx_release_cache);
@@ -44,12 +45,27 @@ int main(int argc, char** argv) {
         }
         VM vm(randomx_create_vm(flags, fast ? nullptr : cache.get(), dataset.get()), randomx_destroy_vm);
         if (!vm) throw std::runtime_error("VM allocation failed");
-        for (const auto& header : headers) {
+        auto emit = [&](const std::vector<unsigned char>& header) {
         std::array<unsigned char, RANDOMX_HASH_SIZE> hash{};
         randomx_calculate_hash(vm.get(), header.data(), header.size(), hash.data());
         const char* hex = "0123456789abcdef";
         for (auto c : hash) std::cout << hex[c >> 4] << hex[c & 15];
-        std::cout << '\n';
+        std::cout << std::endl;
+        };
+        if (session) {
+            std::cout << "READY" << std::endl;
+            // Local trusted pipe only. Read fixed-size frames without an unbounded line buffer.
+            for (;;) {
+                std::array<char, 240> frame{};
+                if (!std::cin.read(frame.data(), frame.size())) {
+                    if (std::cin.eof() && std::cin.gcount() == 0) break;
+                    throw std::runtime_error("truncated session frame");
+                }
+                if (std::cin.get() != '\n') throw std::runtime_error("invalid session delimiter");
+                emit(decode(std::string(frame.data(), frame.size()), 120));
+            }
+        } else {
+            for (const auto& header : headers) emit(header);
         }
         return 0;
     } catch (const std::exception& e) {

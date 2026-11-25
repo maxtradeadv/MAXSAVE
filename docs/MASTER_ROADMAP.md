@@ -48,14 +48,14 @@ All candidates are research only in [draft PR #97](https://github.com/maxtradead
 | C04.4 | Branch-bound key schedule | RESEARCH PASS: 2048-block epoch and 64-block lookback are provisional; key grinding open |
 | C04.5 | Native light verification | VERIFIED in adapter CI at `c156e9a` |
 | C04.6 | Bounded batch cache reuse | VERIFIED in native CI run 45592448872; up to 64 same-key headers, not persistent across calls |
-| C04.7 | Full-memory fast mode | IMPLEMENTED `389fa32`; main CI 5/5, native parity jobs pending at snapshot |
-| C04.8 | Continuous mining engine | OPEN: persistent dataset, cancellable bounded work, key transition, memory admission and secure performance optimization |
+| C04.7 | Full-memory fast mode | VERIFIED for tested scope at `389fa32`: main CI 5/5, native 3/3 run 45595040260; full-memory parity tested on Linux |
+| C04.8 | Continuous mining engine | IMPLEMENTED: single-key persistent native session, bounded response waits and process teardown; CI pending. Mining job scheduler, key transition, memory admission and secure performance optimization remain open |
 | C04.9 | Household hardware benchmark | OPEN: Catalina iMac, Windows; cold start, RAM, throughput, thermal, key rotation, light sync |
 | C04.10 | PoW ledger integration | OPEN: full validation, target/key derived from validated branch, fork work and reorg, pinned native digest fixture, fail closed; feeds C05 |
 
 ## Next action order and dependencies
 
-1. Verify C04.7 native parity before relying on fast mode; fix failed checks, if any.
+1. C04.7 native parity verified on Linux; verify C04.8 persistent session before expanding the mining engine.
 2. Continue C04.8–10 in isolated research and keep C02/C03 security gates open.
 3. In parallel close G03 actual-node test, then G04 private relay deployment and G05 resilience. Never confuse mocked relay CI with live WAN proof.
 4. Bring C01–C05 and G03–G05 together before G06. G07 follows verified G06 and audit, not merely green CI.

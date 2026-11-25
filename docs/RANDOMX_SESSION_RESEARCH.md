@@ -1,0 +1,3 @@
+# C04.8 persistent single-key native session
+
+Local trusted research pipe, not a network endpoint. A single native process retains one cache/VM and optional dataset across header requests. Fixed 240-hex-character frames, bounded output, startup/hash deadlines and explicit teardown. Wrong key rejected; close before starting a replacement session. No automatic fallback. Native smoke compares repeated light and Linux full-memory session digests with the previous adapter. CI pending. No complete miner, automatic key transition, concurrent resource admission, JIT, ledger integration or production activation.
