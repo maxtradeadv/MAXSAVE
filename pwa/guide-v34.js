@@ -60,7 +60,7 @@ function render() {
     python + " -m pip install --upgrade pip",
     python + " -m pip install --only-binary=:all: -r requirements-local.txt"
   ].join("\n");
-  document.querySelector("#wallet-app-command").textContent = python + " -m maxsave.online";
+  document.querySelector("#wallet-app-command").textContent = python + " -m maxsave.online --open";
   document.querySelector("#wallet-command").textContent = python + " -m maxsave.local --network discovery wallet-create";
   document.querySelector("#mine-command").textContent = python + " -m maxsave.local --network discovery mine-cpu ALAMAT_WALLET";
   document.querySelector("#send-command").textContent = [
