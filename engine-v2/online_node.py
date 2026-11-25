@@ -12,7 +12,7 @@ from mining_scheduler import MiningScheduler
 from maxsave.ledger import encode_payload
 from maxsave.local import wallet_writer, MINER_LOGO, MINER_INTRO, _format_msv
 from maxsave.wallet import balance_for
-from maxsave.annual_emission import reward, CAP
+from maxsave.annual_emission import annual_progress, CAP, HORIZON_SECONDS
 from maxsave.signing import decode_hex
 
 GENESIS=sha256(b"MAXSAVE-v2-public-preview:randomx-v2:annual-2pct:60s").digest()
@@ -129,10 +129,7 @@ def main():
                             e=db.accept(raw,payload,local_time=int(time.time()))
                             publish(raw,payload)
                             coin=e.state.coins.get(e.block_id.hex()+":reward")
-                            tier,paid="-",0
-                            if parent.state is not None:
-                                bucket=(int.from_bytes(sha256(b"MSV-V2-REWARD\x00"+e.block_id).digest(),"big")*100)>>256
-                                tier,_,paid=reward(CAP,parent.height,bucket,parent.state.issued)
+                            tier,_,paid=db.chain.settled_reward(parent,e.block_id)
                             # Reward settles the previous miner; report only this wallet's payout.
                             own=coin.atoms if coin is not None and coin.owner==a.address else 0
                             colors={"Empty":"90","Dust":"90","Small":"34","Large":"33","Unique Nugget":"1;35","-":"90"}
