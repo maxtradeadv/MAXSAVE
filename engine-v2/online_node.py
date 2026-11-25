@@ -21,11 +21,25 @@ INITIAL_TARGET=(1<<242)-1
 POW_LIMIT=(1<<248)-1
 URL="https://coin.maxsave.workers.dev/api/v2/"
 
-def api(path,body=None):
+def api(path,body=None,*,retry=False):
     data=None if body is None else json.dumps(body,separators=(",",":")).encode()
     req=urllib.request.Request(URL+path,data=data,headers={"User-Agent":"MAXSAVE-Node/2.0","Accept":"application/json","Content-Type":"application/json"})
-    with urllib.request.urlopen(req,timeout=15) as res:
-        return json.loads(res.read(800000))
+    delay=2
+    while True:
+        try:
+            with urllib.request.urlopen(req,timeout=15) as res:
+                result=json.loads(res.read(800000))
+            if delay!=2:print("[net] connected again",flush=True)
+            return result
+        except urllib.error.HTTPError as exc:
+            if not retry or exc.code not in (408,429,500,502,503,504):raise
+            error=str(exc)
+        except (OSError,urllib.error.URLError) as exc:
+            if not retry:raise
+            error=str(exc)
+        print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] net   connection lost · {error} · retry in {delay}s",flush=True)
+        time.sleep(delay)
+        delay=min(delay*2,60)
 
 class Verifier:
     def __init__(self,exe):self.exe=exe;self.session=None
@@ -38,9 +52,9 @@ class Verifier:
     def __enter__(self):return self
     def __exit__(self,*args):self.close()
 
-def sync(db,cursor):
+def sync(db,cursor,*,retry=False):
     while True:
-        rows=api("blocks?after="+str(cursor))["blocks"]
+        rows=api("blocks?after="+str(cursor),retry=retry)["blocks"]
         if not rows:return cursor
         for row in rows:
             raw=base64.b64decode(row["data"],validate=True)
@@ -51,7 +65,7 @@ def sync(db,cursor):
             cursor=row["seq"]
 
 def publish(raw,payload):
-    result=api("blocks",{"type":"block","genesis":GENESIS.hex(),"emission_version":3,"data":base64.b64encode(raw+payload).decode()})
+    result=api("blocks",{"type":"block","genesis":GENESIS.hex(),"emission_version":3,"data":base64.b64encode(raw+payload).decode()},retry=True)
     if result.get("cached") is not True or result.get("id")!=ResearchHeader.decode(raw).block_id.hex():
         raise RuntimeError("cloud did not acknowledge block")
 
@@ -64,7 +78,7 @@ def main():
     p.add_argument("--light",action="store_true")
     a=p.parse_args()
     decode_hex(a.address,32)
-    status=api("status")
+    status=api("status",retry=True)
     if status.get("genesis")!=GENESIS.hex() or not status.get("database_ok") or status.get("token_required") is not False or status.get("emission_version")!=3:
         raise SystemExit("MAXSAVE Online cloud unavailable or wrong network")
     a.data_dir.mkdir(parents=True,exist_ok=True,mode=0o700)
@@ -103,7 +117,7 @@ def main():
         last_report=now
     with wallet_writer(a.data_dir),Verifier(a.native) as verify:
         with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT) as db:
-            cursor=sync(db,0)
+            cursor=sync(db,0,retry=True)
             log("net",f"synchronized · height {db.chain.entries[db.chain.tip].height}")
             def show_annual(entry):
                 elapsed=db.chain.emission_elapsed(entry)
@@ -118,7 +132,7 @@ def main():
                 publish(raw,payload)
             with MiningScheduler(a.native,fast=not a.light,secure_jit=not a.light,threads=a.threads) as miner:
                 while True:
-                    cursor=sync(db,cursor)
+                    cursor=sync(db,cursor,retry=True)
                     parent=db.chain.entries[db.chain.tip]
                     now=int(time.time())
                     if now<=parent.timestamp:time.sleep(1);continue
