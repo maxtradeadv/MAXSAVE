@@ -6,6 +6,7 @@ from types import MappingProxyType
 from typing import Mapping
 
 from .core import Chain, sha256d
+from .annual_emission import reward as annual_reward, COMMITMENTS as ANNUAL_COMMITMENTS
 from .network import DISCOVERY_GENESIS_ID
 from .signing import LOCAL_GENESIS_ID, decode_hex, signing_message, verify_spend
 
@@ -21,6 +22,9 @@ DISCOVERY_TIERS = (("Empty", 0), ("Dust", 574_449_559), ("Small", 690_000_000),
                    ("Large", 699_000_000), ("Unique Nugget", 700_000_000))
 DISCOVERY_BOUNDARIES = (40, 70, 90, 97)
 DISCOVERY_DOMAIN = b"MSV-DISCOVERY-REWARD-v1\x00"
+# Deliberately disabled until a single activation height is agreed by all nodes.
+ANNUAL_ACTIVATION_HEIGHT = None
+ANNUAL_DOMAIN = b"MSV-DISCOVERY-ANNUAL-v1\x00"
 
 
 def discovery_tier(source_id):
@@ -71,6 +75,7 @@ class LedgerState:
     issued: int
     coins: Mapping[str, Coin]
     pending_miner: str
+    annual_base_issued: int = -1
 
 
 def _apply_transaction(coins, transaction, height, genesis_id):
@@ -124,6 +129,20 @@ def _apply_transaction(coins, transaction, height, genesis_id):
     coins.update(created)
 
 
+def annual_settlement(previous, commitment_height, source_id):
+    """Keep all historical commitments under their original rules."""
+    activation=ANNUAL_ACTIVATION_HEIGHT
+    if activation is None or commitment_height<activation:
+        name,nominal=discovery_tier(source_id)
+        return name,min(nominal,CAP-previous.issued) if commitment_height<=TARGET_BLOCKS else 0
+    base=previous.annual_base_issued
+    if base<0:
+        raise ValueError("missing annual activation state")
+    bucket=(int.from_bytes(sha256d(ANNUAL_DOMAIN+source_id),"big")*100)>>256
+    name,_,paid=annual_reward(CAP-base,commitment_height-activation+1,bucket,previous.issued-base)
+    return name,paid
+
+
 class LedgerChain(Chain):
     """Validate branch accounting before a block can contribute work."""
 
@@ -138,14 +157,17 @@ class LedgerChain(Chain):
         height = parent.height + 1
         for transaction in transactions:
             _apply_transaction(coins, transaction, height, self.genesis_id)
-        if previous and (not discovery or parent.height <= TARGET_BLOCKS):
+        base=previous.annual_base_issued if previous else -1
+        if previous:
             if discovery:
-                _, nominal = discovery_tier(block_id)
+                _, amount = annual_settlement(previous,parent.height,block_id)
             else:
                 nominal = CAP * RAW_TENTHS[tier] * 50 // (TARGET_BLOCKS * 10 * 198)
-            amount = min(nominal, CAP - issued)
+                amount = min(nominal, CAP - issued)
             if amount:
                 reward_id = f"{block_id.hex()}:reward"
                 coins[reward_id] = Coin(previous.pending_miner, amount, height + MATURITY)
                 issued += amount
-        return LedgerState(issued, MappingProxyType(coins), miner)
+        if discovery and ANNUAL_ACTIVATION_HEIGHT is not None and height==ANNUAL_ACTIVATION_HEIGHT:
+            base=issued
+        return LedgerState(issued, MappingProxyType(coins), miner,base)

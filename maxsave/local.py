@@ -18,7 +18,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from .block_store import BlockStore, BlockStoreBusy, is_sqlite_busy
 from .checkpoint import load_checkpoint, save_checkpoint
-from .ledger import TARGET_BLOCKS, _apply_transaction, discovery_tier
+from .ledger import TARGET_BLOCKS, _apply_transaction, annual_settlement
 from .miner import DEFAULT_ATTEMPTS, NONCE_SPACE, mine_on_tip
 from .network import DISCOVERY_GENESIS_ID, NETWORKS, NETWORK_LABELS, default_data_dir
 from .peer import local_host
@@ -198,6 +198,7 @@ def mine_saved(peer, store, address, *, transfer=None, reward_cutoff=None,
         store.append(block, pending=pending, reward_cutoff=reward_cutoff,
                      mining_payment=settled, receipt=receipt)
 
+    reward_parent = peer.tip
     block = mine_on_tip(peer, address, tier=tier,
                         transactions=[transaction] if transaction else (), persist=persist,
                         attempts=attempts)
@@ -205,8 +206,8 @@ def mine_saved(peer, store, address, *, transfer=None, reward_cutoff=None,
         raise ValueError("local nonce window exhausted; previous blocks remain saved")
     result = {"height": peer.tip.height, "block": block.header.block_id.hex(),
               "nonce": block.header.nonce, "network": "local-test"}
-    if peer.genesis_id == DISCOVERY_GENESIS_ID and 1 < peer.tip.height <= TARGET_BLOCKS + 1:
-        name, _ = discovery_tier(block.header.block_id)
+    if peer.genesis_id == DISCOVERY_GENESIS_ID and peer.tip.height > 1:
+        name, _ = annual_settlement(reward_parent.state, reward_parent.height, block.header.block_id)
         paid = peer.tip.state.coins.get(f"{result['block']}:reward")
         result["settled_reward"] = {"tier": name, "atoms": paid.atoms if paid else 0,
                                     "address": paid.owner if paid else None}
