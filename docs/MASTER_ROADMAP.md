@@ -49,8 +49,8 @@ All candidates are research only in [draft PR #97](https://github.com/maxtradead
 | C04.5 | Native light verification | VERIFIED in adapter CI at `c156e9a` |
 | C04.6 | Bounded batch cache reuse | VERIFIED in native CI run 45592448872; up to 64 same-key headers, not persistent across calls |
 | C04.7 | Full-memory fast mode | VERIFIED for tested scope at `389fa32`: main CI 5/5, native 3/3 run 45595040260; full-memory parity tested on Linux |
-| C04.8 | Continuous mining engine | PARTIAL VERIFIED: single-key persistent native session, native CI 3/3 at `a52d1ff` (run 45598211053). Wallet regression failure on one macOS main CI run remains open (job 139149825257; another run passed). Mining job scheduler, key transition, memory admission and secure performance optimization remain open |
-| C04.9 | Household hardware benchmark | PARTIAL VERIFIED: [MacBookPro9,2 upstream benchmark](HARDWARE_TRIAL_C04_9.md), non-AVX2 native 106 pass / 1 skip, measured throughput and RSS. MAXSAVE adapter, loaded thermal, key rotation, Catalina iMac and Windows still open |
+| C04.8 | Continuous mining engine | PARTIAL VERIFIED: single-key persistent native session, native CI 3/3 at `a52d1ff` (run 45598211053). Wallet regression failure on one macOS main CI run remains open (job 139149825257; another run passed). Bounded single-owner scheduler and close-before-open key rotation implemented; tests pending. Native multithreading, memory admission and secure performance optimization remain open |
+| C04.9 | Household hardware benchmark | PARTIAL VERIFIED: [MacBookPro9,2 upstream benchmark](HARDWARE_TRIAL_C04_9.md), non-AVX2 native 106 pass / 1 skip, measured throughput and RSS; extended 50000 nonce run 379.351 H/s, sensor samples up to 67.25 C (timing not aligned). MAXSAVE adapter, confirmed loaded thermal, key rotation, Catalina iMac and Windows still open |
 | C04.10 | PoW ledger integration | OPEN: full validation, target/key derived from validated branch, fork work and reorg, pinned native digest fixture, fail closed; feeds C05 |
 
 ## Next action order and dependencies

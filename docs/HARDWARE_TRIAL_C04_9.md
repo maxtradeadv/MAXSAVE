@@ -31,3 +31,7 @@ powermetrics SMC returned 'unable to get smc values'. Operator's existing iStats
 ## Other open blockers
 
 C04.8 native CI passed on Linux/macOS Intel/Windows at a52d1ff; full-memory session smoke Linux only. One macOS wallet regression run failed on failed_payments length (2 vs 1); root cause unresolved, do not weaken assertion. Legacy maxsave Worker preview error operator reports fixed, verify on subsequent commits. G03/G04 real network/deployment still open.
+
+## Extended two-thread run
+
+Operator reported 50000 nonces with identical flags except nonce count: init 17.8325 s, 379.351 H/s, 149.74 s elapsed, max RSS 2450464768 bytes, zero swaps, digest 68a333f236b3362b7b96d7197397891cf2e69a16ab38027e385aacfbc4790bf1. iStats samples 20:32:57–20:37:33 show 56.5–67.25 C and 1989–2008 RPM; exact benchmark start/end not recorded, so not a verified loaded peak. No power or throttling measurement. Two threads remain candidate, not consensus restriction. No overnight test needed.
