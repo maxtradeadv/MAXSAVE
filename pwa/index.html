@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="stylesheet" href="./styles.css">
   <script src="./languages-v32.js" defer></script>
-  <script src="./guide-v32.js" defer></script>
+  <script src="./guide-v33.js" defer></script>
   <script src="./connection-v29.js" defer></script>
 </head>
 <body>
@@ -73,6 +73,7 @@
       <p data-message="intent">MAXSAVE dibuat dengan niat baik untuk membuka kesempatan dan mendorong kepedulian. Perjalanan sekitar 99 tahun bisa melampaui usia para pengembangnya. Sebagian dari kami mungkin sudah meninggal ketika penambangan masih berlangsung. Semoga manfaat MAXSAVE menjadi amal jariyah dan terus membawa kebaikan.</p>
       <p data-message="liability">Penyalahgunaan koin bertentangan dengan niat pendiri. Kami tidak menghendaki perbuatan buruk itu menjadi keburukan jariyah dari pengembang. Pengembang tidak bertanggung jawab atas penyalahgunaan oleh pihak lain sejauh diizinkan hukum yang berlaku. Setiap orang bertanggung jawab atas tindakannya sendiri.</p>
     </section>
+    <section aria-labelledby="cloud-title"><h2 id="cloud-title">MAXSAVE Internet</h2><p>Server: coin.maxsave.workers.dev · <a href="/api/status">Status database dan node online</a></p><p>Gunakan satu wallet internet. Wallet dan kunci privat tetap di komputer Anda. Akses jaringan pilot memerlukan token.</p></section>
     <section id="prepare">
       <h2 data-message="prepTitle">0. Persiapan komputer</h2>
       <p data-message="prepIntro">Persiapan ini hanya sekali. Jika Git dan Python sudah tersedia, langsung jalankan pemeriksaan di bawah. Python 3.8 adalah batas minimum prototipe; pilih versi yang masih didukung dan kompatibel dengan sistem operasi Anda (Python 3.13 telah diuji).</p>
@@ -124,7 +125,7 @@ git merge --ff-only origin/fix/online-readiness
     <section id="wallet-app">
       <h2 data-message="open">2. Buka wallet dan salin alamat</h2>
       <p data-message="openSteps">Dari folder MAXSAVE, jalankan satu perintah di bawah. Folder data bawaan ~/.maxsave-discovery digunakan otomatis. Jangan membuat folder data baru. Jika sebelumnya menggunakan folder data khusus, tetap gunakan folder lama itu dengan --data-dir. Biarkan Terminal tetap terbuka.</p>
-      <div class="code"><pre dir="ltr" translate="no"><code id="wallet-app-command">.venv/bin/python -m maxsave.wallet_ui --network discovery --port 0 --open-browser</code></pre><button type="button" data-copy="wallet-app-command" data-message="copy">Salin</button></div>
+      <div class="code"><pre dir="ltr" translate="no"><code id="wallet-app-command">.venv/bin/python -m maxsave.online --remember-token</code></pre><button type="button" data-copy="wallet-app-command" data-message="copy">Salin</button></div>
       <p data-message="openRunningWallet">Wallet akan terbuka otomatis di browser. Jika tidak, buka alamat yang dicetak di Terminal. Buat wallet hanya jika belum punya wallet Discovery; kemudian salin perintah miner dari wallet.</p>
     </section>
     <section id="mining">

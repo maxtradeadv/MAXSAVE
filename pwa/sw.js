@@ -5,7 +5,7 @@ const prefix = "maxsave-guide:" + scope + ":";
 const cacheName = prefix + "v32";
 const navigationTimeout = 2500;
 const cachedHome = new URL("./", scope).href;
-const files = ["./", "./styles.css", "./guide-v32.js", "./languages-v32.js",
+const files = ["./", "./styles.css", "./guide-v33.js", "./languages-v32.js",
   "./connection-v29.js", "./manifest.webmanifest",
   "./icon-192.png", "./icon-512.png", "./coin.png"];
 
