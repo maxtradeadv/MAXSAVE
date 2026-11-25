@@ -1,6 +1,7 @@
 """MAXSAVE Online: public HTTPS mining with native RandomX verification."""
 import argparse,base64,json,time,urllib.request,urllib.error,sys,os
 from datetime import datetime
+from collections import deque
 from pathlib import Path
 from hashlib import sha256
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -73,10 +74,37 @@ def main():
     print(paint(MINER_LOGO.strip("\n"),"1;33"))
     print(MINER_INTRO)
     print("Miner CPU · MAXSAVE Online · "+a.address+" · Ctrl+C untuk berhenti")
-    print("Tanggal dan jam     | Status    |   Tinggi | Hash blok    |      Nonce | Tier          Reward (MSV) | Saldo tersedia",flush=True)
+    def log(kind,message):
+        codes={"net":"97;44","miner":"97;45","cpu":"30;42","error":"97;41"}
+        timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+        print(f"[{timestamp}] {paint(kind.ljust(5),codes[kind])} {message}",flush=True)
+    log("net","connected "+paint("coin.maxsave.workers.dev","36")+" · MAXSAVE Online")
+    log("cpu",f"threads {a.threads} · "+("light" if a.light else "fast")+" · RandomX")
+    samples=deque()
+    peak=0.0
+    last_report=time.monotonic()
+    started=last_report
+    total_hashes=0
+    def speed_report(attempts,elapsed):
+        nonlocal peak,last_report,total_hashes
+        now=time.monotonic()
+        total_hashes+=attempts
+        samples.append((now,attempts,elapsed))
+        while samples and samples[0][0]<now-900:samples.popleft()
+        rate=attempts/max(elapsed,1e-9)
+        peak=max(peak,rate)
+        if now-last_report<10:return
+        def avg(window):
+            selected=[x for x in samples if x[0]>=now-window]
+            duration=sum(x[2] for x in selected)
+            return sum(x[1] for x in selected)/duration if duration else 0
+        values=" ".join(f"{avg(w):.1f}" if now-started>=w else "-" for w in (10,60,900))
+        log("miner",f"speed 10s/60s/15m {paint(values,'1;36')} H/s max {paint(f'{peak:.1f}','36')} H/s · {total_hashes:,} hashes")
+        last_report=now
     with wallet_writer(a.data_dir),Verifier(a.native) as verify:
         with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT) as db:
             cursor=sync(db,0)
+            log("net",f"synchronized · height {db.chain.entries[db.chain.tip].height}")
             # Re-publish durable active history on restart; idempotent cloud inserts.
             for block_id in db.chain.active_path():
                 raw,payload=db.db.execute("SELECT raw,payload FROM lab_blocks WHERE block_id=?",(block_id,)).fetchone()
@@ -91,8 +119,11 @@ def main():
                     payload=encode_payload(a.address,0,[])
                     header=ResearchHeader(parent.block_id,sha256(payload).digest(),target,now,0)
                     miner.set_job(header,key)
+                    log("net",paint("new job","35")+f" · height {parent.height+1} · diff {(1<<256)//(target+1):,} · {parent.block_id.hex()[:12]}")
                     while True:
+                        slice_start=time.monotonic()
                         result=miner.run_slice(256)
+                        speed_report(result.attempts,time.monotonic()-slice_start)
                         if result.header is not None:
                             raw=result.header.encode()
                             e=db.accept(raw,payload,local_time=int(time.time()))
@@ -107,15 +138,15 @@ def main():
                             colors={"Empty":"90","Dust":"90","Small":"34","Large":"33","Unique Nugget":"1;35","-":"90"}
                             label=paint(f"{tier:<13} {_format_msv(paid):>12}",colors[tier])
                             balance=balance_for(a.address,e).spendable_next_block
-                            timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                            found=paint("DITEMUKAN","32")
                             other=" (reward miner lain)" if paid and not own else ""
-                            print(f"{timestamp} | {found} | {e.height:>7} | {e.block_id.hex()[:12]} | {result.header.nonce:>10} | {label} | {_format_msv(balance)} MSV{other}",flush=True)
+                            log("cpu",paint("accepted","1;32")+f" block {e.height} · {e.block_id.hex()[:12]} · {label} MSV · saldo {paint(_format_msv(balance),'1;36')} MSV{other}")
                             break
                         if result.next_nonce>=1<<64:raise RuntimeError("nonce exhausted")
                         old=db.chain.tip
                         cursor=sync(db,cursor)
-                        if db.chain.tip!=old:break
+                        if db.chain.tip!=old:
+                            log("net",f"new block · height {db.chain.entries[db.chain.tip].height}")
+                            break
 if __name__=="__main__":
     try:main()
     except KeyboardInterrupt:print("\nMAXSAVE dihentikan.",flush=True)
