@@ -4,8 +4,6 @@ from hashlib import sha256
 from pathlib import Path
 import sys
 from pow_header_candidate import ResearchHeader, MAX_TARGET, epoch_key, verify_proof
-# Reuse the existing research difficulty formula, not a second copy.
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"reward-simulation"))
 from difficulty_60_candidate import WINDOW, next_normal_target, eligible_now, work
 
 MAX_PAYLOAD=65536
@@ -21,6 +19,7 @@ class Entry:
     timestamp: int
     target: int
     cumulative_work: int
+    state: object = None
 
 class ResearchChain:
     """Trusted local caller, bounded lab storage; no balances or networking."""
@@ -87,13 +86,17 @@ class ResearchChain:
             raise RuntimeError("lab entry limit reached")
         target,key=self.context(header.parent)
         added=verify_proof(header,target,key,self.backend)
+        state=self.next_state(parent,payload,block_id)
         entry=Entry(block_id,parent.block_id,parent.height+1,header.timestamp,
-                    target,parent.cumulative_work+added)
+                    target,parent.cumulative_work+added,state)
         self.entries[block_id]=entry
         # Equal work retains current tip, consistent with Discovery policy.
         if entry.cumulative_work>self.entries[self.tip].cumulative_work:
             self.tip=block_id
         return entry
+
+    def next_state(self,parent,payload,block_id):
+        return None
 
     def active_path(self):
         entry=self.entries[self.tip]
@@ -102,3 +105,26 @@ class ResearchChain:
             path.append(entry.block_id)
             entry=self.entries[entry.parent]
         return tuple(reversed(path))
+
+from types import MappingProxyType
+from maxsave.ledger import LedgerState,Coin,_payload,_apply_transaction,MATURITY
+from maxsave.annual_emission import reward,CAP
+
+class ConsensusChain(ResearchChain):
+    def next_state(self,parent,payload,block_id):
+        miner,tier,transactions=_payload(payload)
+        if tier!=0:
+            raise ValueError("reserved tier must be zero")
+        previous=parent.state
+        issued=previous.issued if previous else 0
+        coins=dict(previous.coins) if previous else {}
+        height=parent.height+1
+        for transaction in transactions:
+            _apply_transaction(coins,transaction,height,self.anchor_id)
+        if previous:
+            bucket=(int.from_bytes(sha256(b"MSV-V2-REWARD\x00"+block_id).digest(),"big")*100)>>256
+            _,_,paid=reward(CAP,parent.height,bucket,issued)
+            if paid:
+                coins[block_id.hex()+":reward"]=Coin(previous.pending_miner,paid,height+MATURITY)
+                issued+=paid
+        return LedgerState(issued,MappingProxyType(coins),miner)
