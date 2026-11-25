@@ -39,3 +39,13 @@ jobs:
             randomx-upstream/build/randomx-tests
             python research/pow-benchmark/randomx_benchmark.py randomx-upstream/build/randomx-benchmark verify --interpreter
           fi
+      - name: Build and exercise MAXSAVE native header adapter
+        shell: bash
+        run: |
+          cmake -S research/pow-benchmark/native -B maxsave-rx-build -DRANDOMX_SOURCE="$PWD/randomx-upstream" -DCMAKE_BUILD_TYPE=Release
+          cmake --build maxsave-rx-build --config Release --parallel 2 --target maxsave-rx-light
+          if [ "$RUNNER_OS" = Windows ]; then
+            python research/pow-benchmark/native_header_smoke.py maxsave-rx-build/Release/maxsave-rx-light.exe
+          else
+            python research/pow-benchmark/native_header_smoke.py maxsave-rx-build/maxsave-rx-light
+          fi
