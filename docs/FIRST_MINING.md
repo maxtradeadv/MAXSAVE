@@ -4,6 +4,36 @@ Gunakan Git dan Python 3.8 atau lebih baru. Untuk mengikuti panduan PWA v29,
 mulai dari branch `fix/online-readiness`. Untuk mencoba profil Discovery,
 ikuti [panduan Discovery](DISCOVERY_TESTNET.md).
 
+## Persiapan komputer baru
+
+Buka Terminal (Finder → Applications → Utilities) di macOS atau PowerShell
+(Start → PowerShell) di Windows. Siapkan Git, Python, pip dan venv.
+Python 3.8 adalah minimum prototipe, bukan rekomendasi keamanan; pilih
+versi yang masih didukung dan kompatibel dengan OS (3.13 telah diuji).
+
+- macOS: jika Git belum ada, jalankan `xcode-select --install` dan selesaikan instalasi.
+  Unduh [Python untuk macOS](https://www.python.org/downloads/macos/);
+  periksa syarat macOS pada halaman rilis untuk komputer lama.
+- Windows: instal [Git](https://git-scm.com/download/win) dan
+  [Python](https://www.python.org/downloads/windows/). Aktifkan Git di
+  command line, Python Launcher (py), dan Add Python to PATH jika tersedia.
+- Ubuntu/Debian: jalankan `sudo apt update` lalu
+  `sudo apt install git python3 python3-pip python3-venv`.
+
+Buka ulang Terminal/PowerShell. Jalankan satu per satu:
+
+```bash
+git --version
+python3 --version
+python3 -m pip --version
+python3 -m venv --help
+```
+
+Di Windows ganti `python3` dengan `py -3`. Berhenti jika ada error.
+Tidak perlu GPU khusus, ASIC, Node.js atau Xcode lengkap.
+
+## Instal miner dan wallet
+
 ```bash
 git clone --branch fix/online-readiness https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
