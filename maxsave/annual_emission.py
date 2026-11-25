@@ -69,7 +69,7 @@ def calendar_budget(remaining,elapsed):
     era=rows[year]
     return era.before+era.budget*passed//YEAR_SECONDS
 
-def calendar_reward(remaining,elapsed,bucket,issued_since):
+def calendar_reward(remaining,elapsed,bucket,issued_since,*,height=None):
     """Annual nominal tiers with continuous time-based issuance ceiling.
     Unspent unlocked budget carries forward; no automatic final sweep.
     """
@@ -81,7 +81,18 @@ def calendar_reward(remaining,elapsed,bucket,issued_since):
     index=bisect_left((4,50,80,96,99),bucket)
     nominal=era.tiers[index]
     unlocked=calendar_budget(remaining,elapsed)
-    return NAMES[index],nominal,min(nominal,max(0,unlocked-issued_since),remaining-issued_since)
+    adjusted=nominal
+    if height is not None:
+        if type(height) is not int or height<0:raise ValueError("invalid height")
+        # Budget remaining through year end, divided by a conservative number
+        # of remaining slots. Never inflate a nominal tier to catch up.
+        end=(elapsed//YEAR_SECONDS+1)*YEAR_SECONDS
+        slots=max(1,end//INTERVAL_SECONDS-height,(end-elapsed+INTERVAL_SECONDS-1)//INTERVAL_SECONDS)
+        budget=max(0,era.before+era.budget-issued_since)
+        mean=sum(p*t for p,t in zip(PROBABILITIES,era.tiers))
+        if mean:
+            adjusted=min(nominal,nominal*budget*100//(slots*mean))
+    return NAMES[index],nominal,min(adjusted,max(0,unlocked-issued_since),remaining-issued_since)
 
 def annual_progress(remaining,elapsed,issued,height):
     """Read-only pacing statistics; do not trust them as a PoW target."""
