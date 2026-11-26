@@ -11,5 +11,10 @@ export default {async fetch(request,env){
   body=await request.text();if(body.length>100000)return new Response("Too large",{status:413});
   headers["Content-Type"]="application/json";
  }
- return fetch(upstream,{method:request.method,headers,body,redirect:"error"});
+ try {
+  const response=await env.COIN.fetch(new Request(upstream,{method:request.method,headers,body,redirect:"error"}));
+  return response;
+ } catch(e) {
+  return Response.json({error:"Coin service binding failed",detail:String(e).slice(0,240)},{status:502,headers:{"Cache-Control":"no-store"}});
+ }
 }};
