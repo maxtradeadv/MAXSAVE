@@ -70,7 +70,7 @@ jobs:
           cp research/mobile-miner/browser.html mobile-preview/index.html
           cp research/mobile-miner/browser.css research/mobile-miner/browser-ui.js research/mobile-miner/browser-worker.js mobile-preview/
           em++ -O2 -I upstream-randomx/src research/mobile-miner/browser_probe.cpp build-wasm/librandomx.a softfloat/build/Linux-x86_64-GCC/softfloat.a --no-entry -sMODULARIZE=1 -sEXPORT_NAME=createMobileProbe -sENVIRONMENT=worker -sINITIAL_MEMORY=335544320 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=402653184 -sEXPORTED_FUNCTIONS='["_malloc","_free","_probe_init","_probe_hash","_probe_close"]' -o mobile-preview/mobile-probe.js
-          cp research/mobile-miner/{header-chain,ledger,emission,proof-integration,online-miner}.mjs research/mobile-miner/proof-worker.js mobile-preview/
+          cp research/mobile-miner/{header-chain,ledger,emission,proof-integration,online-miner,block-cache}.mjs research/mobile-miner/proof-worker.js mobile-preview/
           python3 research/mobile-miner/proof-vectors.py /tmp/native-proof > mobile-preview/proof-vectors.json
           cp upstream-randomx/LICENSE mobile-preview/RandomX-LICENSE
           cp softfloat/COPYING.txt mobile-preview/SoftFloat-LICENSE
@@ -89,6 +89,11 @@ jobs:
       - name: Package public online dashboard (remove internal test fixtures)
         run: |
           cp research/mobile-miner/dashboard.html mobile-preview/index.html
+          cp research/mobile-miner/manifest.webmanifest mobile-preview/
+          cp pwa/{coin,icon-192,icon-512}.png mobile-preview/
+          python3 -m pip install Pillow
+          python3 -c 'from PIL import Image; Image.open("mobile-preview/icon-192.png").resize((180,180),Image.Resampling.LANCZOS).save("mobile-preview/icon-180.png")'
+          node --check mobile-preview/block-cache.mjs
           rm -f mobile-preview/browser-ui.js mobile-preview/browser-worker.js mobile-preview/proof-integration.mjs mobile-preview/proof-vectors.json
       - name: Validate isolated mobile Worker configuration
         run: npx --yes wrangler@4.166.0 deploy --config wrangler.mobile.jsonc --dry-run --outdir /tmp/mobile-worker
