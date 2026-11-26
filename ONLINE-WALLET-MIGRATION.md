@@ -82,3 +82,19 @@ Latest CI snapshot:
 - 8c12d1a: failure (run 45853206245)
 - 1a055bf: success (run 45852943293)
 - a72c3e5: success (run 45852928882)
+
+## Verified local integration and workflow recovery
+
+- fc4608d: all five CI jobs PASS (45854518845). Actual PWA job 140029294833 log confirms 2/2 local integration tests passed: SQLite Durable Object runtime restart (389.260294 ms) and signed HTTP payment (2865.470252 ms). No actual RandomX block confirmation or production transaction in harness.
+- a1ed183 and 309ddc8: failed before jobs were exposed; exact workflow diagnostic unavailable through connector. YAML structure inspected; no definitive parser error established.
+- 6b4966f: restored previously successful workflow structure with explicit payment dependencies installation using runner Python; CI must be verified before release.
+- Release remains HOLD; no production deployment, no consensus edits or mobile branch changes. Physical cross-device confirmation and coordinated integration still pending.
+
+Latest CI snapshot:
+- 6b4966f: failure (run 45854960784)
+- 309ddc8: failure (run 45854571802)
+- a1ed183: failure (run 45854533987)
+- fc4608d: success (run 45854518845)
+- 3ccdd7a: success (run 45854493541)
+- 420b80d: success (run 45854465857)
+- ce1ed2a: failure (run 45854273504)
