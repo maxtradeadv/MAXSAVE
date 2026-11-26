@@ -2,15 +2,15 @@
 export async function openCache(genesis){
  if(!globalThis.indexedDB)return null;
  const db=await new Promise((resolve,reject)=>{
-  const req=indexedDB.open("maxsave-mobile-v4-"+genesis,1);
-  req.onupgradeneeded=()=>req.result.createObjectStore("frames",{keyPath:"seq"});
+  const req=indexedDB.open("maxsave-mobile-v4-"+genesis,2);
+  req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains("frames"))req.result.createObjectStore("frames",{keyPath:"seq"});if(!req.result.objectStoreNames.contains("resume"))req.result.createObjectStore("resume");};
   req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error("cache blocked"));
  });
- function transaction(mode,op){
+ function transaction(mode,op,store="frames"){
   return new Promise((resolve,reject)=>{
-   const tx=db.transaction("frames",mode),req=op(tx.objectStore("frames"));
+   const tx=db.transaction(store,mode),req=op(tx.objectStore(store));
    tx.oncomplete=()=>resolve(req.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error("cache aborted"));
   });
  }
- return {read:()=>transaction("readonly",s=>s.getAll()),put:row=>transaction("readwrite",s=>s.put(row)),clear:()=>transaction("readwrite",s=>s.clear()),close:()=>db.close()};
+ return {readResume:()=>transaction("readonly",s=>s.get("checkpoint"),"resume"),readKey:()=>transaction("readonly",s=>s.get("key"),"resume"),addKey:key=>transaction("readwrite",s=>s.add(key,"key"),"resume"),writeResume:record=>transaction("readwrite",s=>s.put(record,"checkpoint"),"resume"),clearResume:()=>transaction("readwrite",s=>s.delete("checkpoint"),"resume"),read:()=>transaction("readonly",s=>s.getAll()),put:row=>transaction("readwrite",s=>s.put(row)),clear:()=>transaction("readwrite",s=>s.clear()),close:()=>db.close()};
 }

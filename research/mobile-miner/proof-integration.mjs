@@ -2,6 +2,8 @@
 import {HeaderChain,unhex,hex,decode} from "./header-chain.mjs";
 import {nextLedger,selectPackages,balance} from "./ledger.mjs";
 import {replayPair} from "./parallel-replay.mjs";
+import {openCache} from "./block-cache.mjs";
+import {makeKey,sealCheckpoint,restoreCheckpoint} from "./verified-checkpoint.mjs";
 export async function runProofTest(){
  const v=await (await fetch("./proof-vectors.json")).json();
  const worker=new Worker("./proof-worker.js");
@@ -82,6 +84,26 @@ export async function runProofTest(){
    await payChain.accept(raw,data,decode(raw).timestamp);
   }
   if(payChain.tip!==payment.block||balance(payChain.entries.get(payChain.tip),payment.receiver).spendable!==BigInt(payment.atoms))throw Error("independent payment confirmation mismatch");
-  return {accepted,rejected,height:chain.entries.get(chain.tip).height,binaryMs,legacyMs,singleMs,dualMs,benchmarkHashes:samples.length,paymentConfirmed:true,paymentHeight:payment.height,replaySerialMs,replayParallelMs,replayParity:true};
+  // Reload a locally authenticated checkpoint from IndexedDB, then verify incremental proof.
+  const local=await HeaderChain.create(hash,nextLedger);local.entries.get(local.id).target=BigInt(payment.target);
+  const initial=payment.rows.slice(0,-1);
+  for(const row of initial){const raw=unhex(row.raw);await local.accept(raw,unhex(row.payload),decode(raw).timestamp);}
+  const storeId=local.id+"-isolated-checkpoint-test";
+  const db=await openCache(storeId);const k=await makeKey();await db.addKey(k);
+  const record=await sealCheckpoint(local,initial.length,k);await db.writeResume(record);db.close();
+  const reopened=await openCache(storeId);
+  try{
+   const fresh=await HeaderChain.create(hash,nextLedger);fresh.entries.get(fresh.id).target=BigInt(payment.target);
+   const stored=await reopened.readResume(),storedKey=await reopened.readKey();
+   const restored=await restoreCheckpoint(fresh,stored,storedKey);
+   if(!restored||restored.cursor!==initial.length||restored.chain.tip!==local.tip)throw Error("checkpoint restore");
+   const corrupt={data:stored.data.slice(),mac:stored.mac};corrupt.data[0]^=1;
+   if(await restoreCheckpoint(fresh,corrupt,storedKey))throw Error("corrupt checkpoint accepted");
+   if(await restoreCheckpoint(fresh,stored,await makeKey()))throw Error("foreign checkpoint accepted");
+   const row=payment.rows.at(-1),raw=unhex(row.raw);
+   await restored.chain.accept(raw,unhex(row.payload),decode(raw).timestamp);
+   if(restored.chain.tip!==payChain.tip||balance(restored.chain.entries.get(restored.chain.tip),payment.receiver).spendable!==BigInt(payment.atoms))throw Error("incremental payment parity");
+  }finally{await reopened.clearResume();reopened.close();}
+  return {checkpointResume:true,accepted,rejected,height:chain.entries.get(chain.tip).height,binaryMs,legacyMs,singleMs,dualMs,benchmarkHashes:samples.length,paymentConfirmed:true,paymentHeight:payment.height,replaySerialMs,replayParallelMs,replayParity:true};
  }finally{worker.terminate();}
 }

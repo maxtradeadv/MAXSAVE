@@ -2,6 +2,7 @@
 import {HeaderChain,hex,unhex,sha,concat,bytes,integer} from "./header-chain.mjs";
 import {nextLedger,balance,selectPackages} from "./ledger.mjs";
 import {openCache} from "./block-cache.mjs";
+import {makeKey,sealCheckpoint,restoreCheckpoint} from "./verified-checkpoint.mjs";
 import {dualAllowed,keepDual,proofPair} from "./worker-policy.mjs";
 import {replayPair} from "./parallel-replay.mjs";
 const enc=new TextEncoder(),now=()=>BigInt(Math.floor(Date.now()/1000));
@@ -33,13 +34,13 @@ function stop(reason="Dihentikan"){
  if(typeof reason!=="string")reason="Dihentikan";
  if(!active)return;
  const s=active,m=s.metrics;s.cancelled=true;s.abort.abort();s.worker?.terminate();s.reject?.(Error("Stopped"));s.extraClose?.();clearInterval(s.clock);s.cache?.close();render(s);
- el("summary-text").textContent=["MAXSAVE Mobile · Mining Session Summary","Status: "+reason,"Durasi: "+el("duration").textContent,"Inisialisasi/sinkronisasi awal: "+(m.readyMs==null?"belum selesai":duration(m.readyMs)),"API ready: "+timing(m.apiMs),"Cache ready (overlap): "+timing(m.cacheReadyMs),"Replay: "+timing(m.replayMs)+" · "+(m.replayed||0)+" frame","Incremental sync: "+timing(m.syncMs),"RandomX request startup: "+timing(m.startupHashMs)+" · "+(m.startupHashes||0)+" hash","Hashrate rata-rata aktif: "+el("online-rate").textContent,"Hashrate maksimum: "+el("peak").textContent,"Worker mode: "+(m.workerMode||"1"),"Total hash: "+m.hashes,"Blok ditemukan: "+m.discovered,"Diterima relay: "+m.accepted,"Stale / ditolak: "+m.stale+" / "+m.rejected,"Retry koneksi / RandomX: "+m.reconnects+" / "+m.recoveries,"Height terverifikasi: "+el("online-height").textContent,"Reward sesi pada chain aktif lokal: "+el("session-reward").textContent,"Saldo terakhir: "+el("online-balance").textContent,"Error terakhir: "+(m.lastError||"—")].join("\n");
+ el("summary-text").textContent=["MAXSAVE Mobile · Mining Session Summary","Status: "+reason,"Durasi: "+el("duration").textContent,"Inisialisasi/sinkronisasi awal: "+(m.readyMs==null?"belum selesai":duration(m.readyMs)),"API ready: "+timing(m.apiMs),"Cache ready (overlap): "+timing(m.cacheReadyMs),"Resume checkpoint height: "+(m.resumedHeight||0),"Checkpoint error: "+(m.checkpointError||"—"),"Replay: "+timing(m.replayMs)+" · "+(m.replayed||0)+" frame","Incremental sync: "+timing(m.syncMs),"RandomX request startup: "+timing(m.startupHashMs)+" · "+(m.startupHashes||0)+" hash","Hashrate rata-rata aktif: "+el("online-rate").textContent,"Hashrate maksimum: "+el("peak").textContent,"Worker mode: "+(m.workerMode||"1"),"Total hash: "+m.hashes,"Blok ditemukan: "+m.discovered,"Diterima relay: "+m.accepted,"Stale / ditolak: "+m.stale+" / "+m.rejected,"Retry koneksi / RandomX: "+m.reconnects+" / "+m.recoveries,"Height terverifikasi: "+el("online-height").textContent,"Reward sesi pada chain aktif lokal: "+el("session-reward").textContent,"Saldo terakhir: "+el("online-balance").textContent,"Error terakhir: "+(m.lastError||"—")].join("\n");
  el("summary").hidden=false;active=null;el("online-start").disabled=document.hidden;el("online-stop").disabled=true;el("online-address").disabled=false;if(el("dual-worker"))el("dual-worker").disabled=false;display(reason);
 }
 if(el("copy-summary"))el("copy-summary").onclick=async()=>{try{await navigator.clipboard.writeText(el("summary-text").textContent);el("copy-status").textContent="Disalin";}catch{el("copy-status").textContent="Pilih dan salin teks summary secara manual.";}};
 async function run(state,address){
  const check=()=>{if(state.cancelled||document.hidden)throw Error("Stopped");};
- let seq=0,worker=null,chain,cursor=0,cache=null,lastSync=0;const m=state.metrics;const ownBlocks=new Set();
+ let seq=0,worker=null,chain,cursor=0,cache=null,lastSync=0,resumeKey=null,savedCursor=0;const m=state.metrics;const ownBlocks=new Set();
  async function api(path,body){
   let delay=1000;
   for(;;){
@@ -102,11 +103,29 @@ async function run(state,address){
   if(state.cancelled||document.hidden){db.close();return {db:null,rows:null};}
   state.cache=db;
   if(cursor!==0)return {db,rows:null};
+  try{
+   const key=await db.readKey(),record=await db.readResume();
+   const restored=await restoreCheckpoint(fresh,record,key);
+   if(restored)return {db,restored,key};
+  }catch{/* Invalid, incompatible or unavailable local checkpoint: full verification. */}
   try{return {db,rows:await db.read()};}catch{return {db,rows:null};}
  },()=>({db:null,rows:null}));
  const status=await api("status");m.apiMs=performance.now()-m.started;
  check();
  if(status.genesis!==chain.id||status.emission_version!==4||status.database_ok!==true||status.token_required!==false)throw Error("Wrong network");
+ async function persist(force=false){
+  if(!cache||cursor===0||cursor===savedCursor||(!force&&cursor-savedCursor<16))return;
+  check();
+  try{
+   if(!resumeKey){
+    resumeKey=await cache.readKey();
+    if(!resumeKey){const key=await makeKey();try{await cache.addKey(key);}catch{}resumeKey=await cache.readKey();}
+   }
+   if(!resumeKey)return;
+   const at=cursor,record=await sealCheckpoint(chain,at,resumeKey);check();
+   await cache.writeResume(record);savedCursor=at;
+  }catch(e){check();m.checkpointError=e.message;}
+ }
  function report(){
   const tip=chain.entries.get(chain.tip),b=balance(tip,address);
 
@@ -151,12 +170,14 @@ async function run(state,address){
     if(cache){try{await cache.put(bySeq.get(frame.seq));}catch{cache.close();cache=null;state.cache=null;}}
     display("Sinkronisasi · height "+chain.entries.get(chain.tip).height+" · cursor "+cursor);
    });
+   await persist();
   }
-  check();report();lastSync=performance.now();
+  await persist(true);check();report();lastSync=performance.now();
   const retained=new HeaderChain(chain.id,hash,nextLedger);retained.entries=new Map(chain.entries);retained.tip=chain.tip;warm={chain:retained,cursor};
  }
  const opened=await cacheOpening;cache=opened.db;m.cacheReadyMs=performance.now()-m.started;const replayStart=performance.now();
  check();
+ if(opened.restored&&cursor===0){chain=opened.restored.chain;cursor=opened.restored.cursor;savedCursor=cursor;resumeKey=opened.key;m.resumedHeight=chain.entries.get(chain.tip).height;}
  if(cache&&cursor===0){
   try{
    const rows=opened.rows;
@@ -165,10 +186,11 @@ async function run(state,address){
    for(let i=0;i<rows.length;i+=4){
     const frames=await Promise.all(rows.slice(i,i+4).map(prepareRow));
     await acceptFrames(frames,async()=>{count++;m.replayed=count;const stamp=performance.now();if(count===rows.length||stamp-lastPaint>=250){display("Verifikasi cache lokal · "+count+"/"+rows.length);lastPaint=stamp;}});
+    await persist();
    }
   }catch(e){
-   check();try{await cache.clear();}catch{cache.close();cache=null;state.cache=null;}
-   chain=await HeaderChain.create(hash,nextLedger);cursor=0;
+   check();try{await cache.clearResume();await cache.clear();}catch{cache.close();cache=null;state.cache=null;}
+   chain=await HeaderChain.create(hash,nextLedger);cursor=0;savedCursor=0;
   }
  }
  m.replayMs=performance.now()-replayStart;const syncStart=performance.now();
