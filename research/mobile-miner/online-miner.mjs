@@ -1,6 +1,6 @@
 // Explicit foreground opt-in. All accepted blocks use actual consensus and proof.
 import {HeaderChain,hex,unhex,sha,concat,bytes,integer} from "./header-chain.mjs";
-import {nextLedger,balance} from "./ledger.mjs";
+import {nextLedger,balance,selectPackages} from "./ledger.mjs";
 import {openCache} from "./block-cache.mjs";
 import {dualAllowed,keepDual,proofPair} from "./worker-policy.mjs";
 const enc=new TextEncoder(),now=()=>BigInt(Math.floor(Date.now()/1000));
@@ -160,7 +160,26 @@ async function run(state,address){
  }
  m.replayMs=performance.now()-replayStart;const syncStart=performance.now();
  display("Sinkronisasi blok tambahan · cursor "+cursor);await sync();m.syncMs=performance.now()-syncStart;m.readyMs=performance.now()-m.started;
- const payload=enc.encode(JSON.stringify([address,0,[]])),payloadHash=await sha(payload);
+ async function paymentPayload(parent){
+  const packages=[];let after=0;
+  try{
+   for(let page=0;page<8;page++){
+    check();
+    const res=await fetch("/api/v2/mempool?after="+after,{cache:"no-store",signal:state.abort.signal});
+    if(!res.ok)break;
+    const text=await res.text();if(text.length>750000)break;
+    const value=JSON.parse(text);
+    if(value.genesis!==chain.id||!Array.isArray(value.packages)||value.packages.length>8)break;
+    if(!value.packages.length)break;
+    for(const row of value.packages){
+     if(!Number.isSafeInteger(row.seq)||row.seq<=after)throw Error("Invalid mempool cursor");
+     after=row.seq;
+     try{if(typeof row.data!=="string"||row.data.length>87384)continue;const raw=from64(row.data);if(raw.length<=65536&&hex(await sha(raw))===row.id)packages.push(raw);}catch{}
+    }
+   }
+  }catch{check();}
+  check();return selectPackages(parent,packages,chain.id,address);
+ }
  let dual=dualAllowed(state.dual,navigator.deviceMemory,navigator.hardwareConcurrency);
  m.workerMode=dual?"2 (experimental)":"1";
  if(state.dual&&!dual)m.workerMode="1 (memory/CPU gate)";
@@ -171,6 +190,7 @@ async function run(state,address){
   const parent=chain.entries.get(chain.tip),t=now();
   if(t<=parent.timestamp){await sleep(1000);continue;}
   const {target,key}=await chain.context(parent.id);
+  const payload=await paymentPayload(parent),payloadHash=await sha(payload);check();
   const prefix=concat(enc.encode("MSVPOW02"),unhex(parent.id),payloadHash,bytes(target,32),bytes(t,8));
   // Random nonce start avoids overlap with other devices using the same address.
   const seed=crypto.getRandomValues(new Uint8Array(8));let nonce=integer(seed);

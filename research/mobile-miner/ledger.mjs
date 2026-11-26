@@ -86,3 +86,19 @@ export function balance(entry,address){
  for(const c of entry.state?.coins.values()||[]){if(c.owner===address){total+=c.atoms;if(c.unlock<=entry.height+1)spendable+=c.atoms;}}
  return {total,spendable};
 }
+
+// Advisory packages only. Reuse the exact existing ledger validator; commit whole packages.
+export async function selectPackages(parent,candidates,genesis,miner){
+ let coins=new Map(parent.state?.coins||[]),selected=[];
+ for(const raw of candidates.slice(0,64)){
+  try{
+   if(!(raw instanceof Uint8Array)||raw.length>65536)continue;
+   const pack=parse(raw);if(!Array.isArray(pack)||!pack.length||pack.length>256)continue;
+   const trial=new Map(coins);
+   for(const tx of pack)await apply(trial,tx,parent.height+1,genesis);
+   if(enc.encode(encode([miner,0n,selected.concat(pack)])).length>65536)continue;
+   coins=trial;selected=selected.concat(pack);
+  }catch{ /* invalid or conflicting package: never mutate the verified parent */ }
+ }
+ return enc.encode(encode([miner,0n,selected]));
+}
