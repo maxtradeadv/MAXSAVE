@@ -52,7 +52,7 @@ def main():
             raise RuntimeError("MAXSAVE Online belum siap untuk versi terbaru.")
         ensure_native()
         if a.mine:
-            return subprocess.call([sys.executable,str(native_path().parent/"engine-v2"/"online_node.py"),"--native",str(native_path()),"--address",a.mine])
+            return subprocess.call([sys.executable,str(native_path().parent/"engine-v2"/"online_node.py"),"--native",str(native_path()),"--address",a.mine,"--wallet-data-dir",str(a.data_dir)])
         serve(a.data_dir,a.port)
         return 0
     except KeyboardInterrupt:
