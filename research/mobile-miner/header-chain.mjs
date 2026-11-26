@@ -27,8 +27,8 @@ export function adaptiveTarget(times,old,limit=POW_LIMIT,desired=60n){
  return min(limit,max(1n,max((base+1n)/2n,min(base*10n/9n,base*elapsed/(10n*desired)))-1n));
 }
 export class HeaderChain{
- static async create(hash){if(typeof hash!=="function")throw Error("RandomX required");return new HeaderChain(await genesis(),hash);}
- constructor(id,hash){this.id=id;this.hash=hash;this.entries=new Map([[id,{id,parent:null,height:0,timestamp:GENESIS_TIME,target:INITIAL_TARGET,work:0n}]]);this.tip=id;}
+ static async create(hash,nextState=null){if(typeof hash!=="function")throw Error("RandomX required");return new HeaderChain(await genesis(),hash,nextState);}
+ constructor(id,hash,nextState=null){this.id=id;this.hash=hash;this.nextState=nextState;this.entries=new Map([[id,{id,parent:null,height:0,timestamp:GENESIS_TIME,target:INITIAL_TARGET,work:0n}]]);this.tip=id;}
  ancestor(id,h){let e=this.entries.get(id);if(!e||!Number.isSafeInteger(h)||h<0||h>e.height)throw Error("ancestor");while(e.height>h)e=this.entries.get(e.parent);return e;}
  elapsed(e){const t=[];for(let i=0;i<11;i++){t.push(e.timestamp);if(!e.height)break;e=this.entries.get(e.parent);}t.sort((a,b)=>a<b?-1:a>b?1:0);return max(0n,t[Math.floor((t.length-1)/2)]-GENESIS_TIME);}
  async context(id){
@@ -55,6 +55,7 @@ export class HeaderChain{
   const digest=await this.hash(c.key,raw);
   if(!(digest instanceof Uint8Array)||digest.length!==32||integer(digest)>h.target)throw Error("invalid proof");
   const e={...h,id,height:p.height+1,work:p.work+(1n<<256n)/(h.target+1n)};
+  if(this.nextState)e.state=await this.nextState(this,p,payload,id);
   this.entries.set(id,e);if(e.work>this.entries.get(this.tip).work)this.tip=id;return e;
  }
 }
