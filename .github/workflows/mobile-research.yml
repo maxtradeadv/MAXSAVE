@@ -43,7 +43,7 @@ jobs:
         run: |
           git clone https://github.com/ucb-bar/berkeley-softfloat-3.git softfloat
           git -C softfloat checkout --detach afdc157e71f0d97508301ac0965defead49c679b
-          make -C softfloat/build/Linux-x86_64-GCC -j2 COMPILE_C='emcc -c -DSOFTFLOAT_FAST_INT64 $(SOFTFLOAT_OPTS) $(C_INCLUDES) -O2 -o $@' MAKELIB='emar crs $@'
+          make -C softfloat/build/Linux-x86_64-GCC -j2 COMPILE_C='emcc -c -DSOFTFLOAT_FAST_INT64 $(SOFTFLOAT_OPTS) $(C_INCLUDES) -O3 -flto -o $@' MAKELIB='emar crs $@'
       - name: Build native reference before patching
         run: |
           cmake -S upstream-randomx -B build-native -DCMAKE_BUILD_TYPE=Release -DARCH=default
@@ -54,11 +54,11 @@ jobs:
       - name: Build SoftFloat-backed WASM RandomX
         run: |
           python3 research/mobile-miner/patch_softfloat.py upstream-randomx
-          emcmake cmake -S upstream-randomx -B build-wasm -DCMAKE_BUILD_TYPE=Release -DARCH=default -DCMAKE_CXX_FLAGS="-I$PWD/softfloat/source/include"
+          emcmake cmake -S upstream-randomx -B build-wasm -DCMAKE_BUILD_TYPE=Release -DARCH=default -DCMAKE_C_FLAGS="-flto" -DCMAKE_CXX_FLAGS="-I$PWD/softfloat/source/include -flto"
           cmake --build build-wasm --target randomx --parallel 2
       - name: Link WASM diagnostic and compare exact V2 hashes
         run: |
-          em++ -O2 -I upstream-randomx/src research/mobile-miner/parity_probe.cpp build-wasm/librandomx.a softfloat/build/Linux-x86_64-GCC/softfloat.a -sINITIAL_MEMORY=335544320 -sALLOW_MEMORY_GROWTH=1 -o /tmp/wasm-parity.js
+          em++ -O3 -flto -I upstream-randomx/src research/mobile-miner/parity_probe.cpp build-wasm/librandomx.a softfloat/build/Linux-x86_64-GCC/softfloat.a -sINITIAL_MEMORY=335544320 -sALLOW_MEMORY_GROWTH=1 -o /tmp/wasm-parity.js
           node /tmp/wasm-parity.js > /tmp/wasm-hashes
           test "$(wc -l < /tmp/native-hashes)" -eq 8
           test "$(wc -l < /tmp/wasm-hashes)" -eq 8
@@ -69,7 +69,7 @@ jobs:
           mkdir -p mobile-preview
           cp research/mobile-miner/browser.html mobile-preview/index.html
           cp research/mobile-miner/browser.css research/mobile-miner/browser-ui.js research/mobile-miner/browser-worker.js mobile-preview/
-          em++ -O2 -I upstream-randomx/src research/mobile-miner/browser_probe.cpp build-wasm/librandomx.a softfloat/build/Linux-x86_64-GCC/softfloat.a --no-entry -sMODULARIZE=1 -sEXPORT_NAME=createMobileProbe -sENVIRONMENT=worker -sINITIAL_MEMORY=335544320 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=402653184 -sEXPORTED_FUNCTIONS='["_malloc","_free","_probe_init","_probe_hash","_probe_close"]' -o mobile-preview/mobile-probe.js
+          em++ -O3 -flto -I upstream-randomx/src research/mobile-miner/browser_probe.cpp build-wasm/librandomx.a softfloat/build/Linux-x86_64-GCC/softfloat.a --no-entry -sMODULARIZE=1 -sEXPORT_NAME=createMobileProbe -sENVIRONMENT=worker -sINITIAL_MEMORY=335544320 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=402653184 -sEXPORTED_FUNCTIONS='["_malloc","_free","_probe_init","_probe_hash","_probe_close"]' -o mobile-preview/mobile-probe.js
           cp research/mobile-miner/{header-chain,ledger,emission,proof-integration,online-miner,block-cache}.mjs research/mobile-miner/proof-worker.js mobile-preview/
           python3 research/mobile-miner/proof-vectors.py /tmp/native-proof > mobile-preview/proof-vectors.json
           cp upstream-randomx/LICENSE mobile-preview/RandomX-LICENSE
