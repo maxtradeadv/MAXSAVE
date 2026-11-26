@@ -44,3 +44,46 @@ def validated_packages(parent, candidates, genesis, miner):
         coins = trial
         selected.extend(package)
     return selected
+
+def broadcast(api, package, genesis):
+    """Publish signed bytes only; never release reservations on relay failure."""
+    import base64
+    raw = package_bytes(package)
+    result = api("mempool", {"genesis": genesis.hex(), "emission_version": 4,
+                            "data": base64.b64encode(raw).decode("ascii")})
+    if result.get("cached") is not True or result.get("id") != sha256(raw).hexdigest():
+        raise ValueError("invalid mempool acknowledgement")
+    return result["id"]
+
+def fetch_packages(api, genesis):
+    """Bound network reads and verify relay identities before ledger validation."""
+    import base64
+    import binascii
+    cursor = 0
+    packages = []
+    for _ in range(8):
+        response = api("mempool?after=" + str(cursor))
+        if response.get("genesis") != genesis.hex():
+            raise ValueError("wrong mempool genesis")
+        rows = response.get("packages")
+        if not isinstance(rows, list) or len(rows) > 8:
+            raise ValueError("invalid mempool page")
+        if not rows:
+            break
+        for row in rows:
+            if not isinstance(row, dict) or type(row.get("seq")) is not int or row["seq"] <= cursor:
+                raise ValueError("invalid mempool cursor")
+            cursor = row["seq"]
+            try:
+                encoded = row["data"]
+                if not isinstance(encoded, str) or len(encoded) > 87384:
+                    continue
+                raw = base64.b64decode(encoded, validate=True)
+                if len(raw) > MAX_PACKAGE_BYTES or sha256(raw).hexdigest() != row.get("id"):
+                    continue
+                package = json.loads(raw)
+                package_bytes(package)
+                packages.append(package)
+            except (KeyError, ValueError, TypeError, binascii.Error, RecursionError):
+                continue
+    return packages
