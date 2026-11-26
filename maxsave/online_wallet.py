@@ -7,7 +7,8 @@ from pathlib import Path
 from threading import Lock
 from secrets import token_urlsafe
 from http.server import ThreadingHTTPServer
-from .wallet_ui import Handler, WalletSession
+from .wallet_ui import Handler, WalletSession, InsufficientSpendableBalance, InvalidWalletPassword
+from .online_payments import Basket
 from .local import _default_address
 from .wallet import balance_for
 
@@ -71,6 +72,9 @@ class OnlineSession(WalletSession):
         self.snapshot_lock=Lock()
         self.stop_event=Event()
         self.worker=None
+        self.payment_lock=Lock()
+        self.tip=None
+        self.basket=None
         self.snapshot={"sync_state":"waiting","sync_height":0,"sync_cursor":0}
         self.cache_path=self.directory/"online-wallet-balance-v2.json"
         self.journal_path=self.directory/"online-wallet-blocks-v2.sqlite3"
@@ -99,7 +103,7 @@ class OnlineSession(WalletSession):
         with self.snapshot_lock:
             self.snapshot.update(fields)
 
-    def _save_balance(self,address,tip):
+    def _save_balance(self,address,tip,jobs):
         from tempfile import NamedTemporaryFile
         bal=balance_for(address,tip)
         fields=dict(spendable_next_block_atoms=str(bal.spendable_next_block),immature_atoms=str(bal.immature),
@@ -114,7 +118,8 @@ class OnlineSession(WalletSession):
             os.replace(str(temp),str(self.cache_path))
         finally:
             if temp.exists():temp.unlink()
-        self._update(**fields,balance_verified=True,balance_cached=False,sync_state="connected")
+        self.tip=tip
+        self._update(**fields,balance_verified=True,balance_cached=False,sync_state="connected",**self._payment_fields(jobs))
 
     def _sync_worker(self,address):
         import base64
@@ -152,7 +157,9 @@ class OnlineSession(WalletSession):
                                     cursor=row["seq"]
                                     self._update(sync_height=journal.chain.entries[journal.chain.tip].height,sync_cursor=cursor)
                             if self.stop_event.is_set():return
-                            self._save_balance(address,journal.chain.entries[journal.chain.tip])
+                            with self.payment_lock:
+                                jobs=self.basket.reconcile(address,journal.chain,journal,node.GENESIS)
+                                self._save_balance(address,journal.chain.entries[journal.chain.tip],jobs)
                             delay=2
                             if self.stop_event.wait(5):return
             except Exception as exc:
@@ -160,24 +167,61 @@ class OnlineSession(WalletSession):
                 if self.stop_event.wait(delay):return
                 delay=min(delay*2,60)
 
+    def _payment_fields(self,rows):
+        jobs=[j for j,_ in rows]
+        pending=next((j for j in reversed(jobs) if j["state"]=="queued"),None)
+        return dict(send_job=pending or (jobs[-1] if jobs else None),
+                    reserved_transfer_atoms=str(int(pending["atoms"])) if pending else None,
+                    payment_receipts=[j for j in jobs if j["state"]=="succeeded"],
+                    failed_payments=[j for j in jobs if j["state"]=="failed"],
+                    reorged_payments=[j for j in jobs if j["state"]=="reorged"])
+
     def call(self,action,data,**kwargs):
         from threading import Thread
         if action in ("create","open","password"):
             return self._call(action,data)
+        if action in ("send-queue","send-status"):
+            address=_default_address(self.wallet_path)
+            with self.payment_lock:
+                if self.basket is None:self.basket=Basket(self.directory/"online-payments-v2.sqlite3")
+                if action=="send-status":
+                    rows=self.basket.rows(address)
+                    rid=data.get("request_id")
+                    return {"send_job":next((j for j,_ in reversed(rows) if rid is None or j["request_id"]==rid),None)}
+                with self.snapshot_lock:
+                    ready=self.snapshot.get("balance_verified")
+                if self.tip is None or not ready:raise ValueError("Tunggu saldo selesai diverifikasi.")
+                amount=data.get("atoms")
+                if not isinstance(amount,str) or not 1<=len(amount)<=16 or not amount.isascii() or not amount.isdecimal() or not 0<int(amount)<=node.CAP:
+                    raise ValueError("Jumlah MSV tidak valid.")
+                atoms=int(amount)
+                rows=self.basket.rows(address)
+                previous=next((j for j,_ in rows if j["request_id"]==data.get("request_id")),None)
+                if previous is None:
+                    reserved=sum(int(j["atoms"]) for j,_ in rows if j["state"]=="queued")
+                    available=max(0,balance_for(address,self.tip).spendable_next_block-reserved)
+                    if atoms>available:raise InsufficientSpendableBalance(available,atoms)
+                wallet=self.unlock(data.get("password"))
+                job=self.basket.submit(wallet,self.tip,data.get("recipient"),atoms,data.get("request_id"),node.GENESIS)
+                self._update(**self._payment_fields(self.basket.rows(address)))
+                return {"send_job":job}
         if action!="status":
-            raise ValueError("Transfer Online belum tersedia.")
+            raise ValueError("Operasi Online belum tersedia.")
         if not self.wallet_path.is_file():
             return {"wallet_exists":False,"network":"online"}
         try:address=_default_address(self.wallet_path)
         except ValueError:return {"wallet_exists":True,"needs_open":True,"network":"online"}
         if self.worker is None:
+            if self.basket is None:self.basket=Basket(self.directory/"online-payments-v2.sqlite3")
             cached=self._cached(address)
-            self._update(**cached,balance_verified=False,balance_cached=bool(cached))
+            self._update(**cached,balance_verified=False,balance_cached=bool(cached),**self._payment_fields(self.basket.rows(address)))
             self.worker=Thread(target=self._sync_worker,args=(address,),daemon=True)
             self.worker.start()
         with self.snapshot_lock:
             snapshot=dict(self.snapshot)
-        return dict(snapshot,wallet_exists=True,address=address,network="online",transfer_available=False,
+        if snapshot.get("reserved_transfer_atoms") and snapshot.get("spendable_next_block_atoms") is not None:
+            snapshot["available_after_reservation_atoms"]=str(max(0,int(snapshot["spendable_next_block_atoms"])-int(snapshot["reserved_transfer_atoms"])))
+        return dict(snapshot,wallet_exists=True,address=address,network="online",transfer_available=bool(snapshot.get("balance_verified")),
                     miner_platform="windows" if os.name=="nt" else "posix",recent_outputs=[])
 
 class OnlineHandler(Handler):
@@ -186,7 +230,7 @@ class OnlineHandler(Handler):
         if self.headers.get("Host")!=self.server.authority or self.headers.get("Origin")!="http://"+self.server.authority or not compare_digest(self.headers.get("X-MAXSAVE-Session",""),self.server.token):
             self._json(403,{"error":"Sesi wallet tidak valid."});return
         action=self.path[5:] if self.path.startswith("/api/") else ""
-        if action not in ("status","sync","create","open","password"):
+        if action not in ("status","sync","create","open","password","send-queue","send-status"):
             self._json(400,{"error":"Transfer Online belum tersedia."});return
         try:
             size=int(self.headers.get("Content-Length","0"))
@@ -195,7 +239,11 @@ class OnlineHandler(Handler):
             if not isinstance(data,dict):raise ValueError("Permintaan tidak valid.")
             with self.server.session.lock:
                 result={"sync":{"state":"connected"}} if action=="sync" else self.server.session.call(action,data)
-            self._json(200,result)
+            self._json(202 if action=="send-queue" else 200,result)
+        except InsufficientSpendableBalance as exc:
+            self._json(400,{"code":"insufficient_spendable_balance","error":str(exc),"available_atoms":exc.available,"requested_atoms":exc.requested})
+        except InvalidWalletPassword as exc:
+            self._json(400,{"code":"invalid_wallet_password","error":str(exc)})
         except Exception as exc:
             self._json(400,{"error":str(exc)})
 
