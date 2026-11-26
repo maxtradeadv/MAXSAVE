@@ -101,6 +101,10 @@ jobs:
           NODE
       - name: Test coin cloud backend
         run: node --test relay/worker.test.mjs
+      - name: Install local Durable Object runtime
+        run: npm install --no-save --package-lock=false --ignore-scripts miniflare@4
+      - name: Test SQLite Durable Object locally
+        run: node --test relay/worker.integration.test.mjs
       - name: Validate Wrangler deployment configuration
         env:
           WRANGLER_SEND_METRICS: "false"
