@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import worker,{validMessage,inspectBlock,DiscoveryRelay} from "./worker.mjs";
+import worker,{validMessage,inspectBlock,DiscoveryRelay,validPackageShape} from "./worker.mjs";
 import {createHash} from "node:crypto";
 const d=b=>createHash("sha256").update(createHash("sha256").update(b).digest()).digest();
 const payload=Buffer.from("MAXSAVE discovery testnet v1");
@@ -31,10 +31,14 @@ test("database status queries SQL",async()=>{
 });
 
 test("public mempool persists bounded advisory packages, deduplicates and paginates",async()=>{
- const rows=[];let seq=0;
+ const rows=[];let seq=0, admission=null;
  const result=a=>({toArray:()=>a,one:()=>a[0]});
  const sql={exec(q,...p){
   if(q.startsWith("CREATE TABLE"))return result([]);
+  if(q.startsWith("INSERT OR IGNORE INTO mempool_admission")){if(!admission)admission={window:p[0],count:0};return result([]);}
+  if(q.startsWith("UPDATE mempool_admission SET window")){if(admission.window!==p[0])admission={window:p[0],count:0};return result([]);}
+  if(q.startsWith("SELECT count FROM mempool_admission"))return result([admission]);
+  if(q.startsWith("UPDATE mempool_admission SET count")){admission.count++;return result([]);}
   if(q.startsWith("DELETE FROM mempool")){for(let i=rows.length-1;i>=0;i--)if(rows[i].expires<=p[0])rows.splice(i,1);return result([]);}
   if(q.startsWith("SELECT 1 FROM mempool"))return result(rows.filter(x=>x.id===p[0]));
   if(q.startsWith("SELECT COUNT(*) AS n FROM mempool"))return result([{n:rows.length}]);
@@ -45,11 +49,14 @@ test("public mempool persists bounded advisory packages, deduplicates and pagina
  const relay=new DiscoveryRelay({storage:{sql}},{});
  const url="https://coin.example/api/v2/mempool";
  const anchor=createHash("sha256").update("MAXSAVE-v2-public-preview:randomx-v2:annual-2pct:60s").digest("hex");
- const post=(i,g=anchor)=>{const body=JSON.stringify({genesis:g,emission_version:4,data:Buffer.from(JSON.stringify([[String(i),[], "sig"]])).toString("base64")});return relay.fetch(new Request(url,{method:"POST",body,headers:{"Content-Length":String(Buffer.byteLength(body))}}));};
+ const post=(i,g=anchor)=>{const body=JSON.stringify({genesis:g,emission_version:4,data:Buffer.from(JSON.stringify([[i.toString(16).padStart(64,"0")+":reward",[["a".repeat(64),1]],"b".repeat(128)]])).toString("base64")});return relay.fetch(new Request(url,{method:"POST",body,headers:{"Content-Length":String(Buffer.byteLength(body))}}));};
  assert.equal((await post(0,"bad")).status,400);
  const first=await (await post(0)).json();assert.equal(first.cached,true);assert.equal(first.validated_ledger,false);
  assert.equal((await (await post(0)).json()).id,first.id);
- for(let i=1;i<64;i++)assert.equal((await post(i)).status,200);
+ for(let i=1;i<16;i++)assert.equal((await post(i)).status,200);
+ assert.equal((await post(16)).status,429);
+ for(let i=16;i<64;i++){if(i%16===0)admission.window=-1;assert.equal((await post(i)).status,200);}
+ admission.window=-1;
  assert.equal(rows.length,64);assert.equal((await post(64)).status,507);
  const page=await (await relay.fetch(new Request(url))).json();
  assert.equal(page.packages.length,8);assert.equal(page.genesis,anchor);
@@ -57,4 +64,13 @@ test("public mempool persists bounded advisory packages, deduplicates and pagina
  assert.equal(second.packages[0].seq,9);
  rows[0].expires=0;assert.equal((await post(64)).status,200);assert.equal(rows.length,64);
  assert.equal((await relay.fetch(new Request(url+"?after=-1"))).status,400);
+});
+
+test("relay rejects malformed package shapes",()=>{
+ const input="a".repeat(64)+":reward", output=["b".repeat(64),1], sig="c".repeat(128);
+ assert.equal(validPackageShape([[input,[output],sig]]),true);
+ assert.equal(validPackageShape([[[input,input],[output],[sig,sig]]]),false);
+ assert.equal(validPackageShape([[input,[],sig]]),false);
+ assert.equal(validPackageShape([[input,[output],"bad"]]),false);
+ assert.equal(validPackageShape([[input,[[output[0],-1]],sig]]),false);
 });
