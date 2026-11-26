@@ -76,7 +76,10 @@ async function run(state,address){
  chain=fresh;
  if(warm&&warm.chain.id===fresh.id){chain=warm.chain;cursor=warm.cursor;chain.hash=hash;}
  warm=null;
+ // Open persistent cache concurrently with the network handshake; never trust cached state.
+ const cacheOpening=openCache(chain.id).then(db=>{if(state.cancelled||document.hidden){db.close();return null;}state.cache=db;return db;},()=>null);
  const status=await api("status");
+ check();
  if(status.genesis!==chain.id||status.emission_version!==4||status.database_ok!==true||status.token_required!==false)throw Error("Wrong network");
  function report(){
   const tip=chain.entries.get(chain.tip),b=balance(tip,address);
@@ -110,7 +113,7 @@ async function run(state,address){
   check();report();lastSync=performance.now();
   const retained=new HeaderChain(chain.id,hash,nextLedger);retained.entries=new Map(chain.entries);retained.tip=chain.tip;warm={chain:retained,cursor};
  }
- try{cache=await openCache(chain.id);state.cache=cache;}catch{}
+ cache=await cacheOpening;
  check();
  if(cache&&cursor===0){
   try{
