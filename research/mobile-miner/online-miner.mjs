@@ -6,7 +6,9 @@ const enc=new TextEncoder(),now=()=>BigInt(Math.floor(Date.now()/1000));
 const b64=b=>btoa(Array.from(b,x=>String.fromCharCode(x)).join(""));
 const from64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-let active=null;
+let active=null,warm=null;
+const rememberKey=address=>"maxsave-mobile-balance-v4-"+address;
+function restoreBalance(address){try{const b=JSON.parse(localStorage.getItem(rememberKey(address)));if(b&&/^\d+\.\d{8}$/.test(b.amount)&&Number.isSafeInteger(b.height)&&b.height>=0){el("online-balance").textContent=b.amount+" MSV · cache";el("online-height").textContent=b.height+" · cache";}}catch{}}
 const el=id=>document.getElementById(id);
 function display(text){el("online-status").textContent=text;}
 const fmt=n=>String(n/100000000n)+"."+String(n%100000000n).padStart(8,"0");
@@ -31,7 +33,7 @@ function stop(reason="Dihentikan"){
  el("summary-text").textContent=["MAXSAVE Mobile · Mining Session Summary","Status: "+reason,"Durasi: "+el("duration").textContent,"Inisialisasi/sinkronisasi awal: "+(m.readyMs==null?"belum selesai":duration(m.readyMs)),"Hashrate rata-rata aktif: "+el("online-rate").textContent,"Hashrate maksimum: "+el("peak").textContent,"Total hash: "+m.hashes,"Blok ditemukan: "+m.discovered,"Diterima relay: "+m.accepted,"Stale / ditolak: "+m.stale+" / "+m.rejected,"Retry koneksi / RandomX: "+m.reconnects+" / "+m.recoveries,"Height terverifikasi: "+el("online-height").textContent,"Reward sesi pada chain aktif lokal: "+el("session-reward").textContent,"Saldo terakhir: "+el("online-balance").textContent,"Error terakhir: "+(m.lastError||"—")].join("\n");
  el("summary").hidden=false;active=null;el("online-start").disabled=document.hidden;el("online-stop").disabled=true;el("online-address").disabled=false;display(reason);
 }
-el("copy-summary").onclick=async()=>{try{await navigator.clipboard.writeText(el("summary-text").textContent);el("copy-status").textContent="Disalin";}catch{el("copy-status").textContent="Pilih dan salin teks summary secara manual.";}};
+if(el("copy-summary"))el("copy-summary").onclick=async()=>{try{await navigator.clipboard.writeText(el("summary-text").textContent);el("copy-status").textContent="Disalin";}catch{el("copy-status").textContent="Pilih dan salin teks summary secara manual.";}};
 async function run(state,address){
  const check=()=>{if(state.cancelled||document.hidden)throw Error("Stopped");};
  let seq=0,worker=null,chain,cursor=0,cache=null,lastSync=0;const m=state.metrics;const ownBlocks=new Set();
@@ -70,7 +72,10 @@ async function run(state,address){
    catch(e){check();m.lastError=e.message;if(attempt>=2)throw e;m.recoveries++;display("RandomX recovery "+(attempt+1)+"/2");await sleep(2000);}
   }
  }
- chain=await HeaderChain.create(hash,nextLedger);
+ const fresh=await HeaderChain.create(hash,nextLedger);
+ chain=fresh;
+ if(warm&&warm.chain.id===fresh.id){chain=warm.chain;cursor=warm.cursor;chain.hash=hash;}
+ warm=null;
  const status=await api("status");
  if(status.genesis!==chain.id||status.emission_version!==4||status.database_ok!==true||status.token_required!==false)throw Error("Wrong network");
  function report(){
@@ -78,6 +83,7 @@ async function run(state,address){
 
   el("online-height").textContent=String(tip.height);
   el("online-balance").textContent=fmt(b.spendable)+" MSV";
+  try{localStorage.setItem(rememberKey(address),JSON.stringify({amount:fmt(b.spendable),height:tip.height}));}catch{}
   let paid=0n;for(let entry=tip;entry.height>0;entry=chain.entries.get(entry.parent)){if(ownBlocks.has(entry.parent)){const coin=entry.state?.coins.get(entry.id+":reward");if(coin?.owner===address)paid+=coin.atoms;}}
   el("session-reward").textContent=fmt(paid)+" MSV";
  }
@@ -102,14 +108,15 @@ async function run(state,address){
    }
   }
   check();report();lastSync=performance.now();
+  const retained=new HeaderChain(chain.id,hash,nextLedger);retained.entries=new Map(chain.entries);retained.tip=chain.tip;warm={chain:retained,cursor};
  }
  try{cache=await openCache(chain.id);state.cache=cache;}catch{}
  check();
- if(cache){
+ if(cache&&cursor===0){
   try{
    const rows=await cache.read();
    if(rows.length>10000)throw Error("cache limit");
-   for(const row of rows){await acceptRow(row);display("Verifikasi cache lokal · "+cursor+"/"+rows.length);}
+   let count=0;for(const row of rows){await acceptRow(row);count++;display("Verifikasi cache lokal · "+count+"/"+rows.length);}
   }catch(e){
    check();try{await cache.clear();}catch{cache.close();cache=null;state.cache=null;}
    chain=await HeaderChain.create(hash,nextLedger);cursor=0;
@@ -133,26 +140,28 @@ async function run(state,address){
    check();const ms=Math.max(1,performance.now()-begin);m.hashes++;m.hashMs+=ms;const rate=1000/ms;m.peak=Math.max(m.peak,rate);m.samples.push(rate);if(m.samples.length>60)m.samples.shift();render(state);
    if(integer(digest)<=target){
     m.discovered++;await sync();check();if(chain.tip!==parent.id){m.stale++;break;}
-    const entry=await chain.accept(raw,payload,now());check();
+    // Verify a candidate on a separate chain view; never retain an unacknowledged tip.
+    const trial=new HeaderChain(chain.id,hash,nextLedger);trial.entries=new Map(chain.entries);trial.tip=chain.tip;
+    const entry=await trial.accept(raw,payload,now());check();
     let ack;try{ack=await api("blocks",{type:"block",genesis:chain.id,emission_version:4,data:b64(concat(raw,payload))});}catch(e){check();m.lastError=e.message;throw e;}
     if(ack.cached!==true||ack.id!==entry.id){m.rejected++;throw Error("Relay did not acknowledge block");}
-    m.accepted++;ownBlocks.add(entry.id);report();render(state);break;
+    m.accepted++;ownBlocks.add(entry.id);await sync();render(state);break;
    }
    nonce=(nonce+1n)%(1n<<64n);
   }
  }
 }
-el("online-start").onclick=()=>{
+if(el("online-start"))el("online-start").onclick=()=>{
  if(active||document.hidden)return;
  const address=el("online-address").value.trim();
  if(!/^[a-f0-9]{64}$/.test(address)){display("Alamat wallet harus 64 karakter hex lowercase");return;}
  if(!confirm("Mulai mining CPU di perangkat ini? Dapat menguras baterai dan memanaskan perangkat. Hentikan kapan saja."))return;
  const state={cancelled:false,abort:new AbortController(),worker:null,reject:null,metrics:{started:performance.now(),readyMs:null,hashes:0,hashMs:0,peak:0,samples:[],discovered:0,accepted:0,stale:0,rejected:0,reconnects:0,recoveries:0,lastError:""}};active=state;
  el("online-start").disabled=true;el("online-stop").disabled=false;el("online-address").disabled=true;el("summary").hidden=true;
- el("online-height").textContent="—";el("online-balance").textContent="Belum disinkronkan";el("session-reward").textContent="—";
+ el("online-height").textContent="—";el("online-balance").textContent="Belum disinkronkan";restoreBalance(address);el("session-reward").textContent="—";
  state.clock=setInterval(()=>{if(active===state)render(state);},1000);render(state);display("Menghubungkan ke jaringan MAXSAVE…");
  run(state,address).catch(e=>{if(active===state){state.metrics.lastError=e.message;stop("Berhenti: "+e.message);}});
 };
-el("online-stop").onclick=stop;
-document.addEventListener("visibilitychange",()=>{if(document.hidden)stop("Dihentikan karena halaman tersembunyi");else if(!active)el("online-start").disabled=false;});
+if(el("online-stop"))el("online-stop").onclick=stop;
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stop("Dihentikan karena halaman tersembunyi");else if(!active&&el("online-start"))el("online-start").disabled=false;});
 window.addEventListener("pagehide",()=>stop("Halaman ditutup"));
