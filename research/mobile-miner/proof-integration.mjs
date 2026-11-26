@@ -1,6 +1,6 @@
 // Offline browser proof integration; lab target is never used by a network client.
 import {HeaderChain,unhex,hex,decode} from "./header-chain.mjs";
-import {nextLedger} from "./ledger.mjs";
+import {nextLedger,selectPackages,balance} from "./ledger.mjs";
 export async function runProofTest(){
  const v=await (await fetch("./proof-vectors.json")).json();
  const worker=new Worker("./proof-worker.js");
@@ -54,6 +54,20 @@ export async function runProofTest(){
    }
    dualMs=performance.now()-start;
   }finally{second.terminate();}
-  return {accepted,rejected,height:chain.entries.get(chain.tip).height,binaryMs,legacyMs,singleMs,dualMs,benchmarkHashes:samples.length};
+  const payment=await (await fetch("./payment-vectors.json")).json();
+  const payChain=await HeaderChain.create(hash,nextLedger);
+  if(payChain.id!==payment.genesis)throw Error("payment genesis");
+  payChain.entries.get(payChain.id).target=BigInt(payment.target);
+  for(const [i,row] of payment.rows.entries()){
+   const raw=unhex(row.raw),data=unhex(row.payload),ctx=await payChain.context(decode(raw).parent);
+   if(hex(await hash(ctx.key,raw))!==row.digest)throw Error("payment native proof mismatch");
+   if(i===payment.rows.length-1){
+    const selected=await selectPackages(payChain.entries.get(payChain.tip),[unhex(payment.package)],payChain.id,payment.sender);
+    if(hex(selected)!==row.payload)throw Error("payment selection mismatch");
+   }
+   await payChain.accept(raw,data,decode(raw).timestamp);
+  }
+  if(payChain.tip!==payment.block||balance(payChain.entries.get(payChain.tip),payment.receiver).spendable!==BigInt(payment.atoms))throw Error("independent payment confirmation mismatch");
+  return {accepted,rejected,height:chain.entries.get(chain.tip).height,binaryMs,legacyMs,singleMs,dualMs,benchmarkHashes:samples.length,paymentConfirmed:true,paymentHeight:payment.height};
  }finally{worker.terminate();}
 }

@@ -165,9 +165,10 @@ async function run(state,address){
   try{
    for(let page=0;page<8;page++){
     check();
-    const res=await fetch("/api/v2/mempool?after="+after,{cache:"no-store",signal:state.abort.signal});
-    if(!res.ok)break;
-    const text=await res.text();if(text.length>750000)break;
+    const ctl=new AbortController(),abort=()=>ctl.abort();
+    state.abort.signal.addEventListener("abort",abort,{once:true});const timer=setTimeout(abort,3000);
+    let res,text;try{res=await fetch("/api/v2/mempool?after="+after,{cache:"no-store",signal:ctl.signal});if(!res.ok)break;text=await res.text();}finally{clearTimeout(timer);state.abort.signal.removeEventListener("abort",abort);}
+    if(text.length>750000)break;
     const value=JSON.parse(text);
     if(value.genesis!==chain.id||!Array.isArray(value.packages)||value.packages.length>8)break;
     if(!value.packages.length)break;
