@@ -49,3 +49,12 @@ Historical phone baseline from OPTIMIZATION.md: iPhone 12 active 2.65 H/s, peak 
 8. Explicit approval for merge and staged deployment; smoke tests and rollback plan. Production HOLD until gates verified.
 
 Sources: GitHub Actions run IDs above, branch source and trackers ONLINE-WALLET-MIGRATION.md, research/mobile-miner/README.md and OPTIMIZATION.md. Mobile README is older than code/CI; prefer verified logs and source. No consensus changes, no merge, no deployment, no mobile branch modifications in this documentation task.
+
+## Public preview deployment — DEPLOYED AND VERIFIED
+
+- Wallet/Coin preview baseline fd5c325b1de506ad6ca37c2468b6fe3c8d6587ea: deployment run 45856262194 SUCCESS; general CI run 45856262127 5/5 PASS.
+- Cloudflare Coin Worker version: ffd04683-a72d-4d14-82e9-ec4d426c7916, published 2026-11-26 16:11:23 UTC. Live checks passed at 16:11:25 UTC in job 140035326420.
+- Live checks: existing genesis and emission version preserved, database available, block cache count did not decrease, Coin public mempool GET responds with matching genesis and advisory packages, Mobile status and block proxy respond with same network identity.
+- Mobile PWA remains on previously verified deployment c56fd28d-a62d-44c7-b2a3-181d1482994e (8484600); f1aa989 changes desktop wallet recovery only. No new mobile deployment needed for unchanged frontend.
+- **DEPLOYED AND VERIFIED — public preview infrastructure only.** Live mobile mempool forwarding, actual signed transaction inclusion in RandomX block, physical cross-device tests and mobile optimization remain pending. Wallet Python runs locally and must be updated separately. No merge, consensus edits, or mainnet launch.
+- Deployment workflow path-triggered on its own file; this documentation update does not trigger deployment. Previous HOLD applies to production/mainnet release, not the explicitly authorized public preview.
