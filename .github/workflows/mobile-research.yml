@@ -18,7 +18,8 @@ jobs:
       - uses: mymindstorm/setup-emsdk@v14
         with:
           version: '3.1.64'
-      - name: WASM rounding diagnostic
+      - name: Unmodified WASM rounding diagnostic (expected unsupported)
+        continue-on-error: true
         run: |
           em++ -O2 -frounding-math research/mobile-miner/rounding_probe.cpp -o /tmp/wasm-probe.js
           node /tmp/wasm-probe.js
@@ -56,3 +57,27 @@ jobs:
           test "$(wc -l < /tmp/native-hashes)" -eq 8
           test "$(wc -l < /tmp/wasm-hashes)" -eq 8
           diff -u /tmp/native-hashes /tmp/wasm-hashes
+          echo "PASS: 8/8 exact RandomX v2 hashes"
+      - name: Build foreground browser benchmark
+        run: |
+          mkdir -p mobile-preview
+          cp research/mobile-miner/browser.html mobile-preview/index.html
+          cp research/mobile-miner/browser.css research/mobile-miner/browser-ui.js research/mobile-miner/browser-worker.js mobile-preview/
+          em++ -O2 -I upstream-randomx/src research/mobile-miner/browser_probe.cpp build-wasm/librandomx.a softfloat/build/Linux-x86_64-GCC/softfloat.a --no-entry -sMODULARIZE=1 -sEXPORT_NAME=createMobileProbe -sENVIRONMENT=worker -sINITIAL_MEMORY=335544320 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=402653184 -sEXPORTED_FUNCTIONS='["_malloc","_free","_probe_init","_probe_hash","_probe_close"]' -o mobile-preview/mobile-probe.js
+          cp upstream-randomx/LICENSE mobile-preview/RandomX-LICENSE
+          cp softfloat/COPYING.txt mobile-preview/SoftFloat-LICENSE
+          node --check mobile-preview/browser-ui.js
+          node --check mobile-preview/browser-worker.js
+      - name: Browser smoke test with Chromium and WebKit
+        run: |
+          mkdir -p /tmp/mobile-browser-test
+          cp research/mobile-miner/browser-smoke.cjs /tmp/mobile-browser-test/
+          cd /tmp/mobile-browser-test
+          npm install --no-save playwright@1.51.1
+          npx playwright install --with-deps chromium webkit
+          node browser-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maxsave-mobile-benchmark
+          path: mobile-preview/
+          if-no-files-found: error
