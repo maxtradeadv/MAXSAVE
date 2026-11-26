@@ -185,7 +185,7 @@ class OnlineSession(WalletSession):
         jobs=[j for j,_ in rows]
         pending=next((j for j in reversed(jobs) if j["state"]=="queued"),None)
         return dict(send_job=pending or (jobs[-1] if jobs else None),
-                    reserved_transfer_atoms=str(int(pending["atoms"])) if pending else None,
+                    reserved_transfer_atoms=str(sum(int(j["atoms"]) for j in jobs if j["state"]=="queued")) if pending else None,
                     payment_receipts=[j for j in jobs if j["state"]=="succeeded"],
                     failed_payments=[j for j in jobs if j["state"]=="failed"],
                     reorged_payments=[j for j in jobs if j["state"]=="reorged"])
