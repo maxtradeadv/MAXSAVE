@@ -8,10 +8,32 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let active=null;
 const el=id=>document.getElementById(id);
 function display(text){el("online-status").textContent=text;}
-function stop(){if(active){active.cancelled=true;active.abort.abort();active.worker?.terminate();active.reject?.(Error("Stopped"));active=null;}el("online-start").disabled=document.hidden;el("online-stop").disabled=true;display("Dihentikan");}
+const fmt=n=>String(n/100000000n)+"."+String(n%100000000n).padStart(8,"0");
+const duration=ms=>[Math.floor(ms/3600000),Math.floor(ms/60000)%60,Math.floor(ms/1000)%60].map(x=>String(x).padStart(2,"0")).join(":");
+function render(s){
+ const m=s.metrics, elapsed=performance.now()-m.started;
+ el("duration").textContent=duration(elapsed);el("hashes").textContent=String(m.hashes);
+ el("online-rate").textContent=m.hashMs?(m.hashes*1000/m.hashMs).toFixed(2)+" H/s":"—";
+ el("peak").textContent=m.peak?m.peak.toFixed(2)+" H/s":"—";
+ el("discovered").textContent=String(m.discovered);el("online-found").textContent=String(m.accepted);
+ el("rejected").textContent=m.stale+" / "+m.rejected;el("retries").textContent=m.reconnects+" / "+m.recoveries;
+ const c=el("rate-chart"),ctx=c.getContext("2d"),w=c.width,h=c.height;
+ ctx.clearRect(0,0,w,h);ctx.strokeStyle="#444";
+ for(const y of [15,55,95]){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();}
+ if(m.samples.length){const max=Math.max(1,...m.samples);ctx.strokeStyle="#59cd88";ctx.lineWidth=2;ctx.beginPath();
+ m.samples.forEach((v,i)=>{const x=5+i*(w-10)/Math.max(1,m.samples.length-1),y=h-10-v*(h-20)/max;i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.stroke();}
+}
+function stop(reason="Dihentikan"){
+ if(typeof reason!=="string")reason="Dihentikan";
+ if(!active)return;
+ const s=active,m=s.metrics;s.cancelled=true;s.abort.abort();s.worker?.terminate();s.reject?.(Error("Stopped"));clearInterval(s.clock);render(s);
+ el("summary-text").textContent=["MAXSAVE Mobile · Mining Session Summary","Status: "+reason,"Durasi: "+el("duration").textContent,"Inisialisasi/sinkronisasi awal: "+(m.readyMs==null?"belum selesai":duration(m.readyMs)),"Hashrate rata-rata aktif: "+el("online-rate").textContent,"Hashrate maksimum: "+el("peak").textContent,"Total hash: "+m.hashes,"Blok ditemukan: "+m.discovered,"Diterima relay: "+m.accepted,"Stale / ditolak: "+m.stale+" / "+m.rejected,"Retry koneksi / RandomX: "+m.reconnects+" / "+m.recoveries,"Height terverifikasi: "+el("online-height").textContent,"Reward sesi pada chain aktif lokal: "+el("session-reward").textContent,"Saldo terakhir: "+el("online-balance").textContent,"Error terakhir: "+(m.lastError||"—")].join("\n");
+ el("summary").hidden=false;active=null;el("online-start").disabled=document.hidden;el("online-stop").disabled=true;el("online-address").disabled=false;display(reason);
+}
+el("copy-summary").onclick=async()=>{try{await navigator.clipboard.writeText(el("summary-text").textContent);el("copy-status").textContent="Disalin";}catch{el("copy-status").textContent="Pilih dan salin teks summary secara manual.";}};
 async function run(state,address){
  const check=()=>{if(state.cancelled||document.hidden)throw Error("Stopped");};
- let seq=0,worker=null,chain,cursor=0;
+ let seq=0,worker=null,chain,cursor=0;const m=state.metrics;const ownBlocks=new Set();
  async function api(path,body){
   let delay=1000;
   for(;;){
@@ -23,7 +45,7 @@ async function run(state,address){
     const res=await fetch("/api/v2/"+path,{method:body?"POST":"GET",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined,signal:ctl.signal,cache:"no-store"});
     if(!res.ok){const detail=(await res.text()).slice(0,180);if([408,429,500,502,503,504].includes(res.status))throw new TypeError("HTTP "+res.status+" "+detail);throw Error("Relay HTTP "+res.status+" "+detail);}
     return await res.json();
-   }catch(e){check();if(!(e instanceof TypeError)&&e.name!=="AbortError")throw e;display("API "+path.split("?")[0]+" · "+e.message+" · retry "+delay/1000+"s");}
+   }catch(e){check();m.lastError=e.message;if(!(e instanceof TypeError)&&e.name!=="AbortError")throw e;m.reconnects++;display("API "+path.split("?")[0]+" · "+e.message+" · retry "+delay/1000+"s");}
    finally{clearTimeout(timer);state.abort.signal.removeEventListener("abort",abort);}
    await sleep(delay);delay=Math.min(delay*2,30000);
   }
@@ -44,7 +66,7 @@ async function run(state,address){
  async function hash(key,raw){
   for(let attempt=0;;attempt++){
    try{return await hashOnce(key,raw);}
-   catch(e){check();if(attempt>=2)throw e;display("RandomX recovery "+(attempt+1)+"/2");await sleep(2000);}
+   catch(e){check();m.lastError=e.message;if(attempt>=2)throw e;m.recoveries++;display("RandomX recovery "+(attempt+1)+"/2");await sleep(2000);}
   }
  }
  chain=await HeaderChain.create(hash,nextLedger);
@@ -52,9 +74,11 @@ async function run(state,address){
  if(status.genesis!==chain.id||status.emission_version!==4||status.database_ok!==true||status.token_required!==false)throw Error("Wrong network");
  function report(){
   const tip=chain.entries.get(chain.tip),b=balance(tip,address);
-  const fmt=n=>String(n/100000000n)+"."+String(n%100000000n).padStart(8,"0");
+
   el("online-height").textContent=String(tip.height);
   el("online-balance").textContent=fmt(b.spendable)+" MSV";
+  let paid=0n;for(let entry=tip;entry.height>0;entry=chain.entries.get(entry.parent)){if(ownBlocks.has(entry.parent)){const coin=entry.state?.coins.get(entry.id+":reward");if(coin?.owner===address)paid+=coin.atoms;}}
+  el("session-reward").textContent=fmt(paid)+" MSV";
  }
  async function sync(){
   for(;;){
@@ -68,13 +92,14 @@ async function run(state,address){
     const data=from64(row.data),raw=data.slice(0,120),payload=data.slice(120);
     if(hex(await sha(await sha(raw)))!==row.id)throw Error("Relay ID mismatch");
     // Fail closed; never advance past a block that cannot be verified.
-    await chain.accept(raw,payload,now());cursor=row.seq;report();
+    await chain.accept(raw,payload,now());cursor=row.seq;display("Sinkronisasi · height "+chain.entries.get(chain.tip).height+" · cursor "+cursor);
    }
   }
+  check();report();
  }
- display("Sinkronisasi blockchain dari genesis…");await sync();
+ display("Sinkronisasi blockchain dari genesis…");await sync();m.readyMs=performance.now()-m.started;
  const payload=enc.encode(JSON.stringify([address,0,[]])),payloadHash=await sha(payload);
- let count=0,found=0,started=performance.now();
+
  while(true){
   check();await sync();
   const parent=chain.entries.get(chain.tip),t=now();
@@ -86,15 +111,14 @@ async function run(state,address){
   display("Mining online · blok "+(parent.height+1));
   for(let n=0;n<8;n++){
    check();if(now()-t>=60n)break;
-   const raw=concat(prefix,bytes(nonce,8)),digest=await hash(key,raw);
-   check();count++;
-   el("online-rate").textContent=(count/Math.max(0.001,(performance.now()-started)/1000)).toFixed(2)+" H/s";
+   const raw=concat(prefix,bytes(nonce,8)),begin=performance.now(),digest=await hash(key,raw);
+   check();const ms=Math.max(1,performance.now()-begin);m.hashes++;m.hashMs+=ms;const rate=1000/ms;m.peak=Math.max(m.peak,rate);m.samples.push(rate);if(m.samples.length>60)m.samples.shift();render(state);
    if(integer(digest)<=target){
-    await sync();check();if(chain.tip!==parent.id)break;
+    m.discovered++;await sync();check();if(chain.tip!==parent.id){m.stale++;break;}
     const entry=await chain.accept(raw,payload,now());check();
-    const ack=await api("blocks",{type:"block",genesis:chain.id,emission_version:4,data:b64(concat(raw,payload))});
-    if(ack.cached!==true||ack.id!==entry.id)throw Error("Relay did not acknowledge block");
-    found++;el("online-found").textContent=String(found);report();break;
+    let ack;try{ack=await api("blocks",{type:"block",genesis:chain.id,emission_version:4,data:b64(concat(raw,payload))});}catch(e){check();m.lastError=e.message;throw e;}
+    if(ack.cached!==true||ack.id!==entry.id){m.rejected++;throw Error("Relay did not acknowledge block");}
+    m.accepted++;ownBlocks.add(entry.id);report();render(state);break;
    }
    nonce=(nonce+1n)%(1n<<64n);
   }
@@ -105,10 +129,12 @@ el("online-start").onclick=()=>{
  const address=el("online-address").value.trim();
  if(!/^[a-f0-9]{64}$/.test(address)){display("Alamat wallet harus 64 karakter hex lowercase");return;}
  if(!confirm("Mulai mining CPU di perangkat ini? Dapat menguras baterai dan memanaskan perangkat. Hentikan kapan saja."))return;
- const state={cancelled:false,abort:new AbortController(),worker:null,reject:null};active=state;
- el("online-start").disabled=true;el("online-stop").disabled=false;el("start").disabled=true;
- run(state,address).catch(e=>{if(active===state){stop();display("Berhenti: "+e.message);}}).finally(()=>{if(!active)el("start").disabled=document.hidden;});
+ const state={cancelled:false,abort:new AbortController(),worker:null,reject:null,metrics:{started:performance.now(),readyMs:null,hashes:0,hashMs:0,peak:0,samples:[],discovered:0,accepted:0,stale:0,rejected:0,reconnects:0,recoveries:0,lastError:""}};active=state;
+ el("online-start").disabled=true;el("online-stop").disabled=false;el("online-address").disabled=true;el("summary").hidden=true;
+ el("online-height").textContent="—";el("online-balance").textContent="Belum disinkronkan";el("session-reward").textContent="—";
+ state.clock=setInterval(()=>{if(active===state)render(state);},1000);render(state);display("Menghubungkan ke jaringan MAXSAVE…");
+ run(state,address).catch(e=>{if(active===state){state.metrics.lastError=e.message;stop("Berhenti: "+e.message);}});
 };
 el("online-stop").onclick=stop;
-document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();else if(!active)el("online-start").disabled=false;});
-window.addEventListener("pagehide",stop);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stop("Dihentikan karena halaman tersembunyi");else if(!active)el("online-start").disabled=false;});
+window.addEventListener("pagehide",()=>stop("Halaman ditutup"));
