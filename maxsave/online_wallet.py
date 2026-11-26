@@ -9,6 +9,7 @@ from secrets import token_urlsafe
 from http.server import ThreadingHTTPServer
 from .wallet_ui import Handler, WalletSession, InsufficientSpendableBalance, InvalidWalletPassword
 from .online_payments import Basket
+from .public_mempool import broadcast
 from .local import _default_address
 from .wallet import balance_for
 
@@ -160,6 +161,17 @@ class OnlineSession(WalletSession):
                             with self.payment_lock:
                                 jobs=self.basket.reconcile(address,journal.chain,journal,node.GENESIS)
                                 self._save_balance(address,journal.chain.entries[journal.chain.tip],jobs)
+                            # Retry durable signed packages even with no local miner.
+                            # Relay failures are not payment failures and never release funds.
+                            relay_error = None
+                            for job, package in jobs:
+                                if job["state"] != "queued":
+                                    continue
+                                try:
+                                    broadcast(node.api, package, node.GENESIS)
+                                except Exception as exc:
+                                    relay_error = str(exc)
+                            self._update(mempool_relay_error=relay_error)
                             delay=2
                             if self.stop_event.wait(5):return
             except Exception as exc:
