@@ -274,10 +274,10 @@ def account_summary(address, tip, *, reward_cutoff=None, network="local-test"):
 MINER_LOGO = r"""
      *******
    **@@@@@@@**
-  *@         @*
+  *@   <>    @*
  *@  |\   /|  @*
- *@  | \ / |  @*
-  *@    V    @*
+ *@ .| \ / |. @*
+  *@   ==    @*
    **@@@@@@@**
      *******
 """
