@@ -141,3 +141,10 @@ jobs:
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::CLOUDFLARE_ACCOUNT_ID is missing"; exit 1; }
           test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/research/mobile-miner | cut -f1)" || { echo "::error::Stale build; refusing deployment"; exit 1; }
           npx --yes wrangler@4.166.0 deploy --config wrangler.mobile.jsonc
+      - name: Verify live mobile API against coin network
+        run: |
+          curl --fail --retry 5 --retry-delay 3 --max-time 20 https://mobile.maxsave.workers.dev/api/v2/status -o /tmp/mobile-status.json
+          curl --fail --retry 3 --max-time 20 https://coin.maxsave.workers.dev/api/v2/status -o /tmp/coin-status.json
+          python3 -c 'import json; a=json.load(open("/tmp/mobile-status.json")); b=json.load(open("/tmp/coin-status.json")); assert a["genesis"]==b["genesis"] and a["database_ok"] is True and a["emission_version"]==4; print("Live mobile API OK")'
+          curl --fail --retry 3 --max-time 20 "https://mobile.maxsave.workers.dev/api/v2/blocks?after=0" -o /tmp/mobile-blocks.json
+          python3 -c 'import json; assert isinstance(json.load(open("/tmp/mobile-blocks.json"))["blocks"],list)'
