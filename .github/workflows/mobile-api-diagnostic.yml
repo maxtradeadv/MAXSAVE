@@ -1,0 +1,23 @@
+name: Mobile live API diagnostic
+on:
+  push:
+    branches: [research/mobile-miner]
+    paths: ['.github/workflows/mobile-api-diagnostic.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read both live endpoints independently without modifying data
+        run: |
+          for host in coin mobile; do
+            for path in status 'blocks?after=0'; do
+              echo "=== $host $path ==="
+              curl -sS --max-time 20 -D /tmp/headers -o /tmp/body "https://$host.maxsave.workers.dev/api/v2/$path" || true
+              head -n 1 /tmp/headers
+              python3 -c 'import json; from pathlib import Path; s=Path("/tmp/body").read_text(); print(s[:1000] if not s.startswith("{") else {k:v for k,v in json.loads(s).items() if k!="blocks"})' || true
+              rm -f /tmp/headers /tmp/body
+            done
+          done
