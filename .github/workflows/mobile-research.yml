@@ -2,7 +2,7 @@ name: Mobile RandomX feasibility
 on:
   push:
     branches: [research/mobile-miner]
-    paths: ['research/mobile-miner/**', '.github/workflows/mobile-research.yml']
+    paths: ['research/mobile-miner/**', '.github/workflows/mobile-research.yml', 'wrangler.mobile.jsonc']
   workflow_dispatch:
     inputs:
       deploy_mobile:
@@ -86,6 +86,10 @@ jobs:
           npm install --no-save playwright@1.51.1
           npx playwright install --with-deps chromium webkit
           node browser-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview"
+      - name: Package public online dashboard (remove internal test fixtures)
+        run: |
+          cp research/mobile-miner/dashboard.html mobile-preview/index.html
+          rm -f mobile-preview/browser-ui.js mobile-preview/browser-worker.js mobile-preview/proof-integration.mjs mobile-preview/proof-vectors.json
       - name: Validate isolated mobile Worker configuration
         run: npx --yes wrangler@4.166.0 deploy --config wrangler.mobile.jsonc --dry-run --outdir /tmp/mobile-worker
       - uses: actions/upload-artifact@v4
