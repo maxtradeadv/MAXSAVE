@@ -44,9 +44,31 @@ def api(path,body=None,*,retry=False):
 class Verifier:
     def __init__(self,exe):self.exe=exe;self.session=None
     def __call__(self,key,raw):
-        if self.session is None or self.session.key!=key:
-            self.close();self.session=NativeSession(self.exe,key)
-        return self.session(key,raw)
+        # A timed-out pipe cannot safely be reused: a late digest could be
+        # mistaken for the next request. Retry the identical proof in a new
+        # native process, before the journal or sync cursor advances.
+        delay=2
+        while True:
+            try:
+                if self.session is None or self.session.key!=key:
+                    self.close()
+                    self.session=NativeSession(self.exe,key,hash_timeout=120)
+                digest=self.session(key,raw)
+                if delay!=2:
+                    print("[cpu] RandomX verifier recovered",flush=True)
+                return digest
+            except (TimeoutError,BrokenPipeError,ConnectionResetError):
+                self.close()
+                print(f"[cpu] RandomX verifier interrupted · retry in {delay}s",flush=True)
+                time.sleep(delay)
+                delay=min(delay*2,60)
+            except RuntimeError as exc:
+                if str(exc) not in ("native session ended","native session closed"):
+                    raise
+                self.close()
+                print(f"[cpu] RandomX verifier session ended · retry in {delay}s",flush=True)
+                time.sleep(delay)
+                delay=min(delay*2,60)
     def close(self):
         if self.session is not None:self.session.close();self.session=None
     def __enter__(self):return self
