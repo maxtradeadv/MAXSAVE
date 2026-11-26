@@ -1,6 +1,7 @@
 // Explicit foreground opt-in. All accepted blocks use actual consensus and proof.
 import {HeaderChain,hex,unhex,sha,concat,bytes,integer} from "./header-chain.mjs";
 import {nextLedger,balance} from "./ledger.mjs";
+import {openCache} from "./block-cache.mjs";
 const enc=new TextEncoder(),now=()=>BigInt(Math.floor(Date.now()/1000));
 const b64=b=>btoa(Array.from(b,x=>String.fromCharCode(x)).join(""));
 const from64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
@@ -26,14 +27,14 @@ function render(s){
 function stop(reason="Dihentikan"){
  if(typeof reason!=="string")reason="Dihentikan";
  if(!active)return;
- const s=active,m=s.metrics;s.cancelled=true;s.abort.abort();s.worker?.terminate();s.reject?.(Error("Stopped"));clearInterval(s.clock);render(s);
+ const s=active,m=s.metrics;s.cancelled=true;s.abort.abort();s.worker?.terminate();s.reject?.(Error("Stopped"));clearInterval(s.clock);s.cache?.close();render(s);
  el("summary-text").textContent=["MAXSAVE Mobile · Mining Session Summary","Status: "+reason,"Durasi: "+el("duration").textContent,"Inisialisasi/sinkronisasi awal: "+(m.readyMs==null?"belum selesai":duration(m.readyMs)),"Hashrate rata-rata aktif: "+el("online-rate").textContent,"Hashrate maksimum: "+el("peak").textContent,"Total hash: "+m.hashes,"Blok ditemukan: "+m.discovered,"Diterima relay: "+m.accepted,"Stale / ditolak: "+m.stale+" / "+m.rejected,"Retry koneksi / RandomX: "+m.reconnects+" / "+m.recoveries,"Height terverifikasi: "+el("online-height").textContent,"Reward sesi pada chain aktif lokal: "+el("session-reward").textContent,"Saldo terakhir: "+el("online-balance").textContent,"Error terakhir: "+(m.lastError||"—")].join("\n");
  el("summary").hidden=false;active=null;el("online-start").disabled=document.hidden;el("online-stop").disabled=true;el("online-address").disabled=false;display(reason);
 }
 el("copy-summary").onclick=async()=>{try{await navigator.clipboard.writeText(el("summary-text").textContent);el("copy-status").textContent="Disalin";}catch{el("copy-status").textContent="Pilih dan salin teks summary secara manual.";}};
 async function run(state,address){
  const check=()=>{if(state.cancelled||document.hidden)throw Error("Stopped");};
- let seq=0,worker=null,chain,cursor=0;const m=state.metrics;const ownBlocks=new Set();
+ let seq=0,worker=null,chain,cursor=0,cache=null,lastSync=0;const m=state.metrics;const ownBlocks=new Set();
  async function api(path,body){
   let delay=1000;
   for(;;){
@@ -80,6 +81,13 @@ async function run(state,address){
   let paid=0n;for(let entry=tip;entry.height>0;entry=chain.entries.get(entry.parent)){if(ownBlocks.has(entry.parent)){const coin=entry.state?.coins.get(entry.id+":reward");if(coin?.owner===address)paid+=coin.atoms;}}
   el("session-reward").textContent=fmt(paid)+" MSV";
  }
+ async function acceptRow(row){
+    check();
+    if(!Number.isSafeInteger(row.seq)||row.seq<=cursor||typeof row.data!=="string"||row.data.length>100000)throw Error("Invalid relay row");
+    const data=from64(row.data),raw=data.slice(0,120),payload=data.slice(120);
+    if(hex(await sha(await sha(raw)))!==row.id)throw Error("Relay ID mismatch");
+    await chain.accept(raw,payload,now());check();cursor=row.seq;
+ }
  async function sync(){
   for(;;){
    check();
@@ -88,20 +96,30 @@ async function run(state,address){
    if(!result.blocks.length)break;
    for(const row of result.blocks){
     check();
-    if(!Number.isSafeInteger(row.seq)||row.seq<=cursor||typeof row.data!=="string"||row.data.length>100000)throw Error("Invalid relay row");
-    const data=from64(row.data),raw=data.slice(0,120),payload=data.slice(120);
-    if(hex(await sha(await sha(raw)))!==row.id)throw Error("Relay ID mismatch");
-    // Fail closed; never advance past a block that cannot be verified.
-    await chain.accept(raw,payload,now());cursor=row.seq;display("Sinkronisasi · height "+chain.entries.get(chain.tip).height+" · cursor "+cursor);
+    await acceptRow(row);
+    if(cache){try{await cache.put(row);}catch{cache.close();cache=null;state.cache=null;}}
+    display("Sinkronisasi · height "+chain.entries.get(chain.tip).height+" · cursor "+cursor);
    }
   }
-  check();report();
+  check();report();lastSync=performance.now();
  }
- display("Sinkronisasi blockchain dari genesis…");await sync();m.readyMs=performance.now()-m.started;
+ try{cache=await openCache(chain.id);state.cache=cache;}catch{}
+ check();
+ if(cache){
+  try{
+   const rows=await cache.read();
+   if(rows.length>10000)throw Error("cache limit");
+   for(const row of rows){await acceptRow(row);display("Verifikasi cache lokal · "+cursor+"/"+rows.length);}
+  }catch(e){
+   check();try{await cache.clear();}catch{cache.close();cache=null;state.cache=null;}
+   chain=await HeaderChain.create(hash,nextLedger);cursor=0;
+  }
+ }
+ display("Sinkronisasi blok tambahan · cursor "+cursor);await sync();m.readyMs=performance.now()-m.started;
  const payload=enc.encode(JSON.stringify([address,0,[]])),payloadHash=await sha(payload);
 
  while(true){
-  check();await sync();
+  check();if(performance.now()-lastSync>=10000)await sync();
   const parent=chain.entries.get(chain.tip),t=now();
   if(t<=parent.timestamp){await sleep(1000);continue;}
   const {target,key}=await chain.context(parent.id);
@@ -109,8 +127,8 @@ async function run(state,address){
   // Random nonce start avoids overlap with other devices using the same address.
   const seed=crypto.getRandomValues(new Uint8Array(8));let nonce=integer(seed);
   display("Mining online · blok "+(parent.height+1));
-  for(let n=0;n<8;n++){
-   check();if(now()-t>=60n)break;
+  for(let n=0;n<32;n++){
+   check();if(now()-t>=60n||performance.now()-lastSync>=10000)break;
    const raw=concat(prefix,bytes(nonce,8)),begin=performance.now(),digest=await hash(key,raw);
    check();const ms=Math.max(1,performance.now()-begin);m.hashes++;m.hashMs+=ms;const rate=1000/ms;m.peak=Math.max(m.peak,rate);m.samples.push(rate);if(m.samples.length>60)m.samples.shift();render(state);
    if(integer(digest)<=target){
