@@ -39,3 +39,33 @@ class DiskEntriesTest(unittest.TestCase):
             self.assertEqual(actual.active_path(),expected.active_path())
             for key in expected.entries: self.assertEqual(store[key],expected.entries[key])
             self.assertLessEqual(len(store.cache),3)
+
+    def test_journal_reopen_and_indexed_ancestors(self):
+        from tempfile import TemporaryDirectory
+        from pow_journal import ResearchJournal
+        anchor=sha256(b"disk-journal-test").digest()
+        target=(1<<255)-1
+        backend=lambda key,raw:bytes(32)
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/"journal.sqlite"
+            with ResearchJournal(path,anchor,1000,target,backend,pow_limit=target,disk_index=True) as journal:
+                parent=anchor
+                ids=[anchor]
+                for i in range(40):
+                    payload=encode_payload("a"*64,0,[])
+                    raw=ResearchHeader(parent,sha256(payload).digest(),target,1060+60*i,i).encode()
+                    parent=journal.accept(raw,payload,local_time=1060+60*i).block_id
+                    ids.append(parent)
+                for i,key in enumerate(ids):
+                    self.assertEqual(journal.chain.ancestor(parent,i).block_id,key)
+                tip=journal.chain.entries[parent]
+                journal.db.execute("CREATE TRIGGER reject_raw BEFORE INSERT ON lab_blocks BEGIN SELECT RAISE(ABORT,'injected'); END")
+                raw=ResearchHeader(parent,sha256(payload).digest(),target,3500,100).encode()
+                with self.assertRaises(sqlite3.IntegrityError):
+                    journal.accept(raw,payload,local_time=3500)
+                self.assertEqual(journal.chain.tip,parent)
+                self.assertEqual(len(journal.chain.entries),41)
+                journal.db.execute("DROP TRIGGER reject_raw")
+            with ResearchJournal(path,anchor,1000,target,backend,pow_limit=target,disk_index=True) as journal:
+                self.assertEqual(journal.chain.entries[journal.chain.tip],tip)
+                self.assertEqual(journal.chain.active_path(),tuple(ids[1:]))

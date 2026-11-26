@@ -19,6 +19,7 @@ class DiskEntries(MutableMapping):
         self.cache=OrderedDict()
         db.execute("CREATE TEMP TABLE verified_entries (id BLOB PRIMARY KEY, parent BLOB NOT NULL, height INTEGER NOT NULL, stamp TEXT NOT NULL, target TEXT NOT NULL, work TEXT NOT NULL, issued TEXT, miner TEXT)")
         db.execute("CREATE TEMP TABLE verified_delta (id BLOB NOT NULL, coin TEXT NOT NULL, owner TEXT, atoms TEXT, unlock INTEGER, PRIMARY KEY(id,coin))")
+        db.execute("CREATE TEMP TABLE verified_jump (id BLOB NOT NULL, level INTEGER NOT NULL, ancestor BLOB NOT NULL, PRIMARY KEY(id,level))")
         self.count=0
 
     def __len__(self): return self.count
@@ -45,6 +46,15 @@ class DiskEntries(MutableMapping):
                 (key,entry.parent,entry.height,str(entry.timestamp),str(entry.target),str(entry.cumulative_work),
                  str(entry.state.issued) if entry.state else None,entry.state.pending_miner if entry.state else None))
             self.db.executemany("INSERT INTO verified_delta VALUES (?,?,?,?,?)",delta)
+            if entry.height:
+                ancestor=entry.parent
+                level=0
+                while True:
+                    self.db.execute("INSERT INTO verified_jump VALUES (?,?,?)",(key,level,ancestor))
+                    row=self.db.execute("SELECT ancestor FROM verified_jump WHERE id=? AND level=?",(ancestor,level)).fetchone()
+                    if row is None: break
+                    ancestor=row[0]
+                    level+=1
             self.db.execute("RELEASE entry_write")
         except BaseException:
             self.db.execute("ROLLBACK TO entry_write")
@@ -52,6 +62,17 @@ class DiskEntries(MutableMapping):
             raise
         self.count+=1
         self._remember(entry)
+
+    def ancestor_id(self,key,height):
+        row=self.db.execute("SELECT height FROM verified_entries WHERE id=?",(key,)).fetchone()
+        if row is None: raise KeyError(key)
+        if type(height) is not int or not 0<=height<=row[0]: raise ValueError("ancestor outside branch")
+        distance=row[0]-height
+        while distance:
+            level=distance.bit_length()-1
+            key=self.db.execute("SELECT ancestor FROM verified_jump WHERE id=? AND level=?",(key,level)).fetchone()[0]
+            distance-=1<<level
+        return key
 
     def __getitem__(self,key):
         if key in self.cache:
@@ -83,6 +104,7 @@ class DiskEntries(MutableMapping):
 
     def __delitem__(self,key):
         if key not in self: raise KeyError(key)
+        self.db.execute("DELETE FROM verified_jump WHERE id=?",(key,))
         self.db.execute("DELETE FROM verified_delta WHERE id=?",(key,))
         self.db.execute("DELETE FROM verified_entries WHERE id=?",(key,))
         self.cache.pop(key,None)
