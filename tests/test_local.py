@@ -137,13 +137,17 @@ class LocalCommandsTests(unittest.TestCase):
             self.assertIn("MAXSAVE · MSV", banner)
             self.assertIn("Filosofi.", banner)
             self.assertIn("Ikrar 2,5%", banner)
-            self.assertIn("*  *  *", banner)
-            self.assertIn("@  @  @", banner)
-            self.assertIn("<>", banner)
-            self.assertIn("• |", banner)
-            self.assertIn("| •", banner)
-            self.assertIn(r"\/", banner)
-            self.assertIn("==", banner)
+            self.assertEqual(lines[:8], [
+                "     *******",
+                "   **@@@@@@@**",
+                "  *@         @*",
+                r" *@  |\   /|  @*",
+                r" *@  | \ / |  @*",
+                "  *@    V    @*",
+                "   **@@@@@@@**",
+                "     *******",
+            ])
+            self.assertIn("Created by Satoshi Sakurata", banner)
             heading = next(index for index, line in enumerate(lines) if "Hash gagal" in line)
             self.assertTrue(lines[heading].startswith("Tanggal dan jam"))
             self.assertRegex(lines[heading + 1],
