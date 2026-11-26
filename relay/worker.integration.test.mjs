@@ -10,7 +10,7 @@ test("SQLite Durable Object survives local runtime restart",async()=>{
  const dir=await mkdtemp(join(tmpdir(),"maxsave-do-"));
  let mf;
  const start=()=>new Miniflare({
-  modules:true,scriptPath:"relay/worker.mjs",compatibilityDate:"2026-11-23",
+  modules:true,scriptPath:"relay/worker.mjs",compatibilityDate:"2026-08-06",
   durableObjects:{RELAY:{className:"DiscoveryRelay",useSQLite:true}},
   durableObjectsPersist:dir
  });
