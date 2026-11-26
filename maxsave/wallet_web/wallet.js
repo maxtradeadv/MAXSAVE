@@ -209,7 +209,7 @@ function showHistory(data) {
 
 function show(data) {
   if (data.sync !== undefined) showRelay(data.sync);
-  document.querySelector("#network-label").textContent = data.network === "online" ? "MAXSAVE Online" : data.network === "discovery-testnet" ?
+  document.querySelector("#network-label").textContent = data.network === "online" ? "MAXSAVE · MSV" : data.network === "discovery-testnet" ?
     t("Testnet Discovery · MSV uji", "Discovery testnet · Test MSV") :
     data.network === "isolated-testnet" ? t("Testnet terpisah · MSV uji", "Isolated testnet · Test MSV") : t("Jaringan lokal · MSV uji", "Local network · Test MSV");
   receiveOnly = data.receive_only === true;
@@ -230,14 +230,30 @@ function show(data) {
   } else {
     renderTransferReview();
   }
+  const progress = document.querySelector("#online-sync-progress");
+  progress.hidden = data.network !== "online" || !data.address;
+  if (!progress.hidden) {
+    const height = data.sync_height ?? 0;
+    const counts = data.sync_total == null ? "" : " · " + (data.sync_cursor ?? 0) + "/" + data.sync_total;
+    const phase = {
+      waiting: t("Menyiapkan sinkronisasi", "Preparing sync"),
+      replaying: t("Memeriksa riwayat lokal", "Checking local history"),
+      syncing: t("Sinkronisasi blok", "Synchronizing blocks"),
+      retrying: t("Sinkronisasi tertunda; mencoba lagi otomatis", "Sync delayed; retrying automatically"),
+      connected: t("Saldo diperbarui", "Balance updated")
+    }[data.sync_state] || t("Menyiapkan sinkronisasi", "Preparing sync");
+    progress.textContent = phase + " · " + t("tinggi ", "height ") + height + counts +
+      (data.balance_verified === false && data.spendable_next_block_atoms != null ?
+        " · " + t("Saldo terakhir tersimpan, sedang diperbarui", "Last saved balance; updating") : "");
+  }
   if (!data.address) return;
   document.querySelector("#address").textContent = data.address;
   document.querySelector("#miner-command").textContent = minerCommand(data);
   document.querySelector("#spendable").textContent =
-    data.balance_verified === false ? "—" : formatMsv(spendableAtoms);
+    data.network === "online" ? (spendableAtoms == null ? t("Menghitung saldo pertama…", "Calculating initial balance…") : formatMsv(spendableAtoms)) : data.balance_verified === false ? "—" : formatMsv(spendableAtoms);
   document.querySelector("#transfer-reserve-row").hidden = !data.reserved_transfer_atoms;
   document.querySelector("#transfer-reserve").textContent = formatMsv(data.reserved_transfer_atoms || "0");
-  document.querySelector("#immature").textContent = data.balance_verified === false ? "—" : formatMsv(data.immature_atoms);
+  document.querySelector("#immature").textContent = data.network === "online" ? (data.immature_atoms == null ? t("Menghitung…", "Calculating…") : formatMsv(data.immature_atoms)) : data.balance_verified === false ? "—" : formatMsv(data.immature_atoms);
   document.querySelector("#height").textContent = data.height ?? "—";
   showHistory(data);
   const block = document.querySelector("#block");
