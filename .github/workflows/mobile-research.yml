@@ -37,3 +37,16 @@ jobs:
         run: |
           emcmake cmake -S upstream-randomx -B build-wasm -DCMAKE_BUILD_TYPE=Release -DARCH=default
           cmake --build build-wasm --target randomx --parallel 2
+      - name: Build native reference
+        run: |
+          cmake -S upstream-randomx -B build-native -DCMAKE_BUILD_TYPE=Release -DARCH=default
+          cmake --build build-native --target randomx --parallel 2
+          g++ -O2 -I upstream-randomx/src research/mobile-miner/parity_probe.cpp build-native/librandomx.a -pthread -o /tmp/native-parity
+          /tmp/native-parity > /tmp/native-hashes
+      - name: Link WASM diagnostic and compare exact V2 hashes
+        run: |
+          em++ -O2 -I upstream-randomx/src research/mobile-miner/parity_probe.cpp build-wasm/librandomx.a -sINITIAL_MEMORY=335544320 -sALLOW_MEMORY_GROWTH=1 -o /tmp/wasm-parity.js
+          node /tmp/wasm-parity.js > /tmp/wasm-hashes
+          test "$(wc -l < /tmp/native-hashes)" -eq 8
+          test "$(wc -l < /tmp/wasm-hashes)" -eq 8
+          diff -u /tmp/native-hashes /tmp/wasm-hashes
