@@ -32,9 +32,6 @@ def ensure_native():
     import urllib.request
     import zipfile
     target=native_path()
-    if target.is_file():
-        if os.name!="nt":target.chmod(target.stat().st_mode | 0o100)
-        return target
     if platform.machine().lower() not in ("x86_64","amd64"):
         raise RuntimeError("Paket MAXSAVE untuk arsitektur ini belum tersedia.")
     packages={
@@ -44,15 +41,36 @@ def ensure_native():
     if platform.system() not in packages:raise RuntimeError("Sistem operasi belum didukung.")
     variant,digest=packages[platform.system()]
     url="https://github.com/maxtradeadv/MAXSAVE/releases/download/miner-ebc61d8d3d50/maxsave-engine-"+variant+".zip"
-    print("Mengunduh engine MAXSAVE...",flush=True)
-    with urllib.request.urlopen(url,timeout=60) as response:
-        data=response.read(2_000_001)
-    if len(data)>2_000_000 or hashlib.sha256(data).hexdigest()!=digest:
-        raise RuntimeError("Paket engine MAXSAVE gagal verifikasi checksum.")
+    # Keep the pinned release archive, not a mutable local checksum sidecar.
+    # A pre-existing executable alone is never accepted as proof of provenance.
+    archive_path=target.with_name("maxsave-engine-"+variant+".verified.zip")
+    def valid(data):
+        return len(data)<=2_000_000 and hashlib.sha256(data).hexdigest()==digest
+    data=b""
+    if archive_path.is_file():
+        with archive_path.open("rb") as handle:data=handle.read(2_000_001)
+    if not valid(data):
+        print("Mengunduh engine MAXSAVE...",flush=True)
+        with urllib.request.urlopen(url,timeout=60) as response:
+            data=response.read(2_000_001)
+        if not valid(data):
+            raise RuntimeError("Paket engine MAXSAVE gagal verifikasi checksum.")
+        with tempfile.NamedTemporaryFile(dir=ROOT,delete=False) as handle:
+            archive_tmp=Path(handle.name)
+            handle.write(data)
+        try:os.replace(str(archive_tmp),str(archive_path))
+        finally:
+            if archive_tmp.exists():archive_tmp.unlink()
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         item=archive.getinfo(target.name)
         if item.file_size>5_000_000:raise RuntimeError("Ukuran engine tidak valid.")
         binary=archive.read(item)
+    if target.is_file() and not target.is_symlink():
+        with target.open("rb") as handle:existing=handle.read(5_000_001)
+        if existing==binary:
+            if os.name!="nt":target.chmod(0o700)
+            return target
+    # Replace unexpected local bytes only with the independently pinned archive member.
     with tempfile.NamedTemporaryFile(dir=ROOT,delete=False) as tmp:
         temporary=Path(tmp.name)
         tmp.write(binary)
