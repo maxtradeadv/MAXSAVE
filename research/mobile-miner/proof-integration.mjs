@@ -121,7 +121,14 @@ export async function runProofTest(){
    if(restored.chain.tip!==payChain.tip||balance(restored.chain.entries.get(restored.chain.tip),payment.receiver).spendable!==BigInt(payment.atoms))throw Error("incremental payment parity");
    const latest=await sealCheckpoint(restored.chain,payment.rows.length,storedKey);
    const competing=await openCache(storeId);
-   try{if(!await reopened.writeResume(latest)||await competing.writeResume(stored))throw Error("stale tab rollback");const bundle=await competing.readBundle();if(bundle.floor!==latest.cursor||bundle.record.cursor!==latest.cursor)throw Error("atomic checkpoint floor");}finally{competing.close();}
+   try{if(!await reopened.writeResume(latest)||await competing.writeResume(stored))throw Error("stale tab rollback");const bundle=await competing.readBundle();if(bundle.floor!==latest.cursor||bundle.record.cursor!==latest.cursor)throw Error("atomic checkpoint floor");
+   const conflicting={...latest,data:latest.data.slice()};conflicting.data[0]^=1;
+   if(await competing.writeResume(conflicting))throw Error("equal-cursor conflict accepted");
+   if(!await competing.writeResume(latest))throw Error("idempotent write rejected");
+   const future={...latest,cursor:latest.cursor+1};
+   let aborted=false;try{await competing.writeResume(future,{abortBeforeCommit:true});}catch{aborted=true;}
+   const after=await reopened.readBundle();
+   if(!aborted||after.floor!==latest.cursor||after.record.cursor!==latest.cursor)throw Error("aborted checkpoint changed durable state");}finally{competing.close();}
   }finally{await reopened.clearResume();reopened.close();}
   return {checkpointResume:true,accepted,rejected,height:chain.entries.get(chain.tip).height,binaryMs,legacyMs,singleMs,dualMs,benchmarkHashes:samples.length,paymentConfirmed:true,paymentHeight:payment.height,replaySerialMs,replayParallelMs,replayParity:true};
  }finally{worker.terminate();}

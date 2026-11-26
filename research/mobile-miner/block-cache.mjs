@@ -14,9 +14,23 @@ export async function openCache(genesis){
  }
  // IndexedDB serializes competing readwrite transactions on this store. The cursor floor
  // survives checkpoint deletion; a stale tab cannot replace a newer checkpoint.
- function writeResume(record){return new Promise((resolve,reject)=>{
+ function writeResume(record,{abortBeforeCommit=false}={}){return new Promise((resolve,reject)=>{
   const tx=db.transaction("resume","readwrite"),store=tx.objectStore("resume"),req=store.get("floor");let accepted=false;
-  req.onsuccess=()=>{const floor=req.result||0;if(!Number.isSafeInteger(record.cursor)||record.cursor<1||record.cursor<floor)return;store.put(record,"checkpoint");store.put(record.cursor,"floor");accepted=true;};
+  req.onsuccess=()=>{
+   const floor=req.result||0;
+   if(!Number.isSafeInteger(record.cursor)||record.cursor<1||record.cursor<floor)return;
+   const previous=store.get("checkpoint");
+   previous.onsuccess=()=>{
+    // Equal cursor: only an identical authenticated record is idempotent.
+    const old=previous.result;
+    if(record.cursor===floor&&old){
+     const same=(a,b)=>a instanceof Uint8Array&&b instanceof Uint8Array&&a.length===b.length&&a.every((x,i)=>x===b[i]);
+     if(!same(old.data,record.data)||!same(old.mac,record.mac))return;
+    }
+    store.put(record,"checkpoint");store.put(record.cursor,"floor");accepted=true;
+    if(abortBeforeCommit)tx.abort();
+   };
+  };
   tx.oncomplete=()=>resolve(accepted);tx.onabort=()=>reject(tx.error||Error("checkpoint transaction aborted"));tx.onerror=()=>reject(tx.error);
  });}
  function readBundle(){return new Promise((resolve,reject)=>{const tx=db.transaction("resume","readonly"),s=tx.objectStore("resume"),k=s.get("key"),r=s.get("checkpoint"),f=s.get("floor");tx.oncomplete=()=>resolve({key:k.result,record:r.result,floor:f.result||0});tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);});}

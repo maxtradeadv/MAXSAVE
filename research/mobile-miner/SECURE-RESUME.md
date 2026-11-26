@@ -19,3 +19,13 @@ A Merkle root or accumulator alone authenticates data relative to a root; the ex
 ## Independent audit
 
 This is a first-party source review and test plan, not an independent external audit or certification. External review must evaluate the actual commit, trust assumptions, browser origin integrity, storage rollback and denial of service before production approval.
+
+## Five release gates (simplified reporting)
+
+1. Security: authenticated checkpoint tampering, stale/equal-cursor competing writers, abort atomicity, network identity, independent review and explicit local trust boundary. No remote state authority.
+2. Instant Resume: physical reload without genesis proof replay after a verified local checkpoint, crash/reorg recovery and independent state parity, on mobile and desktop.
+3. Scalability: disk-backed bounded resident state and durable raw history; measured synthetic eight-million-entry workload (not eight million real mined proofs), archive retrieval and fork recovery. Current 1,024/10,000 limits remain blockers.
+4. Transaction E2E: real public-chain signed transfer, mobile-mined proof, independently verified recipient balance and sender basket confirmation. Existing offline fixture is necessary but insufficient.
+5. Stability: physical iPhone, Android and desktop, memory/thermal and network interruption recovery.
+
+Retain all existing automated regressions. Deployment HOLD until the applicable gates are evidenced. No consensus changes. This commit adds equal-cursor conflict rejection, idempotent writes and explicit transaction-abort injection; not full-database rollback protection.
