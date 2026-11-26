@@ -1,7 +1,7 @@
 const {chromium,webkit}=require("playwright");
 const http=require("node:http"),fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
 const root=path.resolve(process.argv[2]);
-const mime={".html":"text/html",".js":"application/javascript",".css":"text/css",".wasm":"application/wasm"};
+const mime={".html":"text/html",".js":"application/javascript",".mjs":"application/javascript",".json":"application/json",".css":"text/css",".wasm":"application/wasm"};
 const server=http.createServer((req,res)=>{
  const name=req.url==="/"?"index.html":req.url.slice(1);
  if(!/^[a-zA-Z0-9_.-]+$/.test(name)){res.writeHead(404).end();return;}
@@ -29,6 +29,9 @@ const server=http.createServer((req,res)=>{
     await page.click("#stop");
     assert.equal(await page.locator("#status").textContent(),"Dihentikan");
     assert.equal(await page.locator("#start").isEnabled(),true);
+    const proof=await page.evaluate(async()=> (await import("./proof-integration.mjs")).runProofTest());
+    assert.equal(proof.height,4);assert.equal(proof.accepted,4);
+    console.log(type.name(),"PASS integrated real RandomX offline proof",JSON.stringify(proof));
    }finally{await browser.close();}
   }
  }finally{server.close();}
