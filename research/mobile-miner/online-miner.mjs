@@ -2,6 +2,7 @@
 import {HeaderChain,hex,unhex,sha,concat,bytes,integer} from "./header-chain.mjs";
 import {nextLedger,balance} from "./ledger.mjs";
 import {openCache} from "./block-cache.mjs";
+import {dualAllowed,keepDual,proofPair} from "./worker-policy.mjs";
 const enc=new TextEncoder(),now=()=>BigInt(Math.floor(Date.now()/1000));
 const b64=b=>btoa(Array.from(b,x=>String.fromCharCode(x)).join(""));
 const from64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
@@ -113,13 +114,18 @@ async function run(state,address){
   let paid=0n;for(let entry=tip;entry.height>0;entry=chain.entries.get(entry.parent)){if(ownBlocks.has(entry.parent)){const coin=entry.state?.coins.get(entry.id+":reward");if(coin?.owner===address)paid+=coin.atoms;}}
   el("session-reward").textContent=fmt(paid)+" MSV";
  }
- async function acceptRow(row){
+ async function prepareRow(row){
     check();
     if(!Number.isSafeInteger(row.seq)||row.seq<=cursor||typeof row.data!=="string"||row.data.length>100000)throw Error("Invalid relay row");
     const data=from64(row.data),raw=data.slice(0,120),payload=data.slice(120);
     if(hex(await sha(await sha(raw)))!==row.id)throw Error("Relay ID mismatch");
-    await chain.accept(raw,payload,now());check();cursor=row.seq;
+    return {seq:row.seq,raw,payload};
  }
+ async function acceptPrepared(frame){
+    check();if(frame.seq<=cursor)throw Error("Invalid relay sequence");
+    await chain.accept(frame.raw,frame.payload,now());check();cursor=frame.seq;
+ }
+ async function acceptRow(row){await acceptPrepared(await prepareRow(row));}
  async function sync(){
   for(;;){
    check();
@@ -143,7 +149,10 @@ async function run(state,address){
    const rows=opened.rows;
    if(!Array.isArray(rows)||rows.length>10000)throw Error("cache limit or read failure");
    let count=0,lastPaint=-Infinity;
-   for(const row of rows){await acceptRow(row);count++;m.replayed=count;const stamp=performance.now();if(count===rows.length||stamp-lastPaint>=250){display("Verifikasi cache lokal · "+count+"/"+rows.length);lastPaint=stamp;}}
+   for(let i=0;i<rows.length;i+=4){
+    const frames=await Promise.all(rows.slice(i,i+4).map(prepareRow));
+    for(const frame of frames){await acceptPrepared(frame);count++;m.replayed=count;const stamp=performance.now();if(count===rows.length||stamp-lastPaint>=250){display("Verifikasi cache lokal · "+count+"/"+rows.length);lastPaint=stamp;}}
+   }
   }catch(e){
    check();try{await cache.clear();}catch{cache.close();cache=null;state.cache=null;}
    chain=await HeaderChain.create(hash,nextLedger);cursor=0;
@@ -152,7 +161,7 @@ async function run(state,address){
  m.replayMs=performance.now()-replayStart;const syncStart=performance.now();
  display("Sinkronisasi blok tambahan · cursor "+cursor);await sync();m.syncMs=performance.now()-syncStart;m.readyMs=performance.now()-m.started;
  const payload=enc.encode(JSON.stringify([address,0,[]])),payloadHash=await sha(payload);
- let dual=state.dual&&Number(navigator.deviceMemory)>=4&&navigator.hardwareConcurrency>=4;
+ let dual=dualAllowed(state.dual,navigator.deviceMemory,navigator.hardwareConcurrency);
  m.workerMode=dual?"2 (experimental)":"1";
  if(state.dual&&!dual)m.workerMode="1 (memory/CPU gate)";
  let singleMs=0,singleCount=0,dualMs=0,dualCount=0;
@@ -173,12 +182,11 @@ async function run(state,address){
    const useDual=dual&&singleCount>=4&&n<31;
    if(useDual){
     const second=concat(prefix,bytes((nonce+1n)%(1n<<64n),8));
-    const pair=await Promise.allSettled([hash(key,raw),Promise.resolve().then(()=>extraHash(key,second))]);
+    const pair=await proofPair(()=>hash(key,raw),()=>extraHash(key,second));
     check();
-    if(pair[0].status!=="fulfilled")throw pair[0].reason;
-    results=[{raw,digest:pair[0].value}];
-    if(pair[1].status==="fulfilled"){results.push({raw:second,digest:pair[1].value});dualCount+=2;dualMs+=performance.now()-begin;
-     if(dualCount>=8&&dualCount/dualMs<1.10*singleCount/singleMs){dual=false;closeExtra();m.workerMode="1 (performance fallback)";}
+    results=[{raw,digest:pair.primary}];
+    if(pair.secondary!==null){results.push({raw:second,digest:pair.secondary});dualCount+=2;dualMs+=performance.now()-begin;
+     if(!keepDual(singleCount,singleMs,dualCount,dualMs)){dual=false;closeExtra();m.workerMode="1 (performance fallback)";}
     }else{dual=false;closeExtra();m.workerMode="1 (worker fallback)";}
    }else{results=[{raw,digest:await hash(key,raw)}];if(singleCount<4){singleCount++;singleMs+=performance.now()-begin;}}
    check();const ms=Math.max(1,performance.now()-begin);m.hashes+=results.length;m.hashMs+=ms;const rate=results.length*1000/ms;m.peak=Math.max(m.peak,rate);m.samples.push(rate);if(m.samples.length>60)m.samples.shift();render(state);

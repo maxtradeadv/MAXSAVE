@@ -29,6 +29,9 @@ const server=http.createServer((req,res)=>{
     await page.click("#stop");
     assert.equal(await page.locator("#status").textContent(),"Dihentikan");
     assert.equal(await page.locator("#start").isEnabled(),true);
+    const policy=await page.evaluate(async()=>{const {dualAllowed,keepDual,proofPair}=await import("./worker-policy.mjs");return {gates:[dualAllowed(false,8,8),dualAllowed(true,undefined,8),dualAllowed(true,2,8),dualAllowed(true,8,2),dualAllowed(true,4,4)],slow:keepDual(4,400,8,900),fast:keepDual(4,400,8,400),fallback:await proofPair(()=>7,()=>{throw Error("worker failed");}),primaryFails:await proofPair(()=>{throw Error("primary failed");},()=>8).then(()=>false,()=>true)};});
+    assert.deepEqual(policy.gates,[false,false,false,false,true]);assert.equal(policy.slow,false);assert.equal(policy.fast,true);assert.deepEqual(policy.fallback,{primary:7,secondary:null});assert.equal(policy.primaryFails,true);
+    console.log(type.name(),"PASS dual memory gate and fallback policy");
     const proof=await page.evaluate(async()=> (await import("./proof-integration.mjs")).runProofTest());
     assert.equal(proof.height,4);assert.equal(proof.accepted,4);assert.equal(proof.benchmarkHashes,4);assert.ok(proof.singleMs>0&&proof.dualMs>0);
     console.log(type.name(),"PASS integrated real RandomX offline proof",JSON.stringify(proof));
