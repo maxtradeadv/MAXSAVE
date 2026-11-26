@@ -12,5 +12,13 @@ export async function openCache(genesis){
    tx.oncomplete=()=>resolve(req.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error("cache aborted"));
   });
  }
- return {readResume:()=>transaction("readonly",s=>s.get("checkpoint"),"resume"),readKey:()=>transaction("readonly",s=>s.get("key"),"resume"),addKey:key=>transaction("readwrite",s=>s.add(key,"key"),"resume"),writeResume:record=>transaction("readwrite",s=>s.put(record,"checkpoint"),"resume"),clearResume:()=>transaction("readwrite",s=>s.delete("checkpoint"),"resume"),read:()=>transaction("readonly",s=>s.getAll()),put:row=>transaction("readwrite",s=>s.put(row)),clear:()=>transaction("readwrite",s=>s.clear()),close:()=>db.close()};
+ // IndexedDB serializes competing readwrite transactions on this store. The cursor floor
+ // survives checkpoint deletion; a stale tab cannot replace a newer checkpoint.
+ function writeResume(record){return new Promise((resolve,reject)=>{
+  const tx=db.transaction("resume","readwrite"),store=tx.objectStore("resume"),req=store.get("floor");let accepted=false;
+  req.onsuccess=()=>{const floor=req.result||0;if(!Number.isSafeInteger(record.cursor)||record.cursor<1||record.cursor<floor)return;store.put(record,"checkpoint");store.put(record.cursor,"floor");accepted=true;};
+  tx.oncomplete=()=>resolve(accepted);tx.onabort=()=>reject(tx.error||Error("checkpoint transaction aborted"));tx.onerror=()=>reject(tx.error);
+ });}
+ function readBundle(){return new Promise((resolve,reject)=>{const tx=db.transaction("resume","readonly"),s=tx.objectStore("resume"),k=s.get("key"),r=s.get("checkpoint"),f=s.get("floor");tx.oncomplete=()=>resolve({key:k.result,record:r.result,floor:f.result||0});tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);});}
+ return {readBundle,readResume:()=>transaction("readonly",s=>s.get("checkpoint"),"resume"),readKey:()=>transaction("readonly",s=>s.get("key"),"resume"),addKey:key=>transaction("readwrite",s=>s.add(key,"key"),"resume"),writeResume,clearResume:()=>transaction("readwrite",s=>s.delete("checkpoint"),"resume"),read:()=>transaction("readonly",s=>s.getAll()),put:row=>transaction("readwrite",s=>s.put(row)),clear:()=>transaction("readwrite",s=>s.clear()),close:()=>db.close()};
 }

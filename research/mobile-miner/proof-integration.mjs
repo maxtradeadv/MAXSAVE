@@ -88,21 +88,40 @@ export async function runProofTest(){
   const local=await HeaderChain.create(hash,nextLedger);local.entries.get(local.id).target=BigInt(payment.target);
   const initial=payment.rows.slice(0,-1);
   for(const row of initial){const raw=unhex(row.raw);await local.accept(raw,unhex(row.payload),decode(raw).timestamp);}
-  const storeId=local.id+"-isolated-checkpoint-test";
+  const storeId=local.id+"-isolated-checkpoint-test-"+crypto.randomUUID();
   const db=await openCache(storeId);const k=await makeKey();await db.addKey(k);
   const record=await sealCheckpoint(local,initial.length,k);await db.writeResume(record);db.close();
   const reopened=await openCache(storeId);
   try{
    const fresh=await HeaderChain.create(hash,nextLedger);fresh.entries.get(fresh.id).target=BigInt(payment.target);
-   const stored=await reopened.readResume(),storedKey=await reopened.readKey();
+   const {record:stored,key:storedKey,floor}=await reopened.readBundle();
+   if(floor!==initial.length)throw Error("checkpoint floor");
    const restored=await restoreCheckpoint(fresh,stored,storedKey);
    if(!restored||restored.cursor!==initial.length||restored.chain.tip!==local.tip)throw Error("checkpoint restore");
-   const corrupt={data:stored.data.slice(),mac:stored.mac};corrupt.data[0]^=1;
+   const corrupt={...stored,data:stored.data.slice()};corrupt.data[0]^=1;
    if(await restoreCheckpoint(fresh,corrupt,storedKey))throw Error("corrupt checkpoint accepted");
    if(await restoreCheckpoint(fresh,stored,await makeKey()))throw Error("foreign checkpoint accepted");
+   const encode=new TextEncoder(),decodeText=new TextDecoder();
+   for(const kind of ["work","reward","utxo","header","network","cursor"]){
+    const v=JSON.parse(decodeText.decode(stored.data)),r=v[4].at(-1);
+    if(kind==="work")r[5]=String(BigInt(r[5])+1n);
+    if(kind==="reward")r[8]=String(BigInt(r[8])+1n);
+    if(kind==="utxo"){const coin=v[4].find(x=>x[11].length)?.[11][0];if(!coin)throw Error("fixture missing reward");coin[2]=String(BigInt(coin[2])+1n);}
+    if(kind==="header")r[0]="f".repeat(64);
+    if(kind==="network")v[1]="0".repeat(64);
+    if(kind==="cursor")v[2]++;
+    const data=encode.encode(JSON.stringify(v));
+    if(await restoreCheckpoint(fresh,{...stored,data},storedKey))throw Error("tampering accepted "+kind);
+    const mac=new Uint8Array(await crypto.subtle.sign("HMAC",storedKey,data));
+    let accepted=false;try{accepted=!!await restoreCheckpoint(fresh,{...stored,data,mac},storedKey);}catch{}
+    if(accepted)throw Error("structural tampering accepted "+kind);
+   }
    const row=payment.rows.at(-1),raw=unhex(row.raw);
    await restored.chain.accept(raw,unhex(row.payload),decode(raw).timestamp);
    if(restored.chain.tip!==payChain.tip||balance(restored.chain.entries.get(restored.chain.tip),payment.receiver).spendable!==BigInt(payment.atoms))throw Error("incremental payment parity");
+   const latest=await sealCheckpoint(restored.chain,payment.rows.length,storedKey);
+   const competing=await openCache(storeId);
+   try{if(!await reopened.writeResume(latest)||await competing.writeResume(stored))throw Error("stale tab rollback");const bundle=await competing.readBundle();if(bundle.floor!==latest.cursor||bundle.record.cursor!==latest.cursor)throw Error("atomic checkpoint floor");}finally{competing.close();}
   }finally{await reopened.clearResume();reopened.close();}
   return {checkpointResume:true,accepted,rejected,height:chain.entries.get(chain.tip).height,binaryMs,legacyMs,singleMs,dualMs,benchmarkHashes:samples.length,paymentConfirmed:true,paymentHeight:payment.height,replaySerialMs,replayParallelMs,replayParity:true};
  }finally{worker.terminate();}

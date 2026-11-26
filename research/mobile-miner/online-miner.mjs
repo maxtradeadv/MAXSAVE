@@ -104,8 +104,8 @@ async function run(state,address){
   state.cache=db;
   if(cursor!==0)return {db,rows:null};
   try{
-   const key=await db.readKey(),record=await db.readResume();
-   const restored=await restoreCheckpoint(fresh,record,key);
+   const {key,record,floor}=await db.readBundle();
+   const restored=record?.cursor===floor?await restoreCheckpoint(fresh,record,key):null;
    if(restored)return {db,restored,key};
   }catch{/* Invalid, incompatible or unavailable local checkpoint: full verification. */}
   try{return {db,rows:await db.read()};}catch{return {db,rows:null};}
@@ -123,7 +123,7 @@ async function run(state,address){
    }
    if(!resumeKey)return;
    const at=cursor,record=await sealCheckpoint(chain,at,resumeKey);check();
-   await cache.writeResume(record);savedCursor=at;
+   if(await cache.writeResume(record))savedCursor=at;else m.checkpointError="Stale checkpoint writer rejected";
   }catch(e){check();m.checkpointError=e.message;}
  }
  function report(){
@@ -189,7 +189,7 @@ async function run(state,address){
     await persist();
    }
   }catch(e){
-   check();try{await cache.clearResume();await cache.clear();}catch{cache.close();cache=null;state.cache=null;}
+   check();try{await cache.clear();}catch{cache.close();cache=null;state.cache=null;}
    chain=await HeaderChain.create(hash,nextLedger);cursor=0;savedCursor=0;
   }
  }
