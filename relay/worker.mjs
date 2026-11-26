@@ -41,6 +41,19 @@ export async function inspectOnline(encoded){
  if(hex(await crypto.subtle.digest("SHA-256",raw.slice(120)))!==hex(raw.slice(40,72)))throw Error("invalid payload");
  return {id:hex(await digest(raw.slice(0,120))),parent:hex(raw.slice(8,40))};
 }
+// Relay admission policy only; consensus validation remains on independent nodes.
+export function validPackageShape(pack){
+ const input=x=>typeof x==="string"&&/^[a-f0-9]{64}:(reward|0|[1-9][0-9]{0,5})$/.test(x);
+ const sig=x=>typeof x==="string"&&/^[a-f0-9]{128}$/.test(x);
+ return Array.isArray(pack)&&pack.length>=1&&pack.length<=256&&pack.every(t=>{
+  if(!Array.isArray(t)||t.length!==3)return false;
+  const [ins,outs,sigs]=t;
+  const ids=typeof ins==="string"?[ins]:ins;
+  if(!Array.isArray(ids)||!ids.length||ids.length>128||!ids.every(input)||new Set(ids).size!==ids.length)return false;
+  if(typeof ins==="string"?!sig(sigs):ids.length<2||!Array.isArray(sigs)||sigs.length!==ids.length||!sigs.every(sig))return false;
+  return Array.isArray(outs)&&outs.length>0&&outs.length<=512&&outs.every(o=>Array.isArray(o)&&o.length===2&&typeof o[0]==="string"&&/^[a-f0-9]{64}$/.test(o[0])&&Number.isSafeInteger(o[1])&&o[1]>0&&o[1]<=9900000000000000);
+ });
+}
 export default {
   async fetch(request, env) {
     const path=new URL(request.url).pathname;
@@ -92,12 +105,19 @@ export class DiscoveryRelay {
         const raw=Uint8Array.from(atob(m.data),c=>c.charCodeAt(0));
         if(raw.length>65536||btoa(String.fromCharCode(...raw))!==m.data)return json({error:"invalid package"},400);
         const pack=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw));
-        if(!Array.isArray(pack)||!pack.length||pack.length>256||!pack.every(t=>Array.isArray(t)&&t.length===3))return json({error:"invalid package"},400);
+        if(!validPackageShape(pack))return json({error:"invalid package"},400);
         const id=hex(await crypto.subtle.digest("SHA-256",raw));
         // Advisory relay only: clients independently validate against verified UTXOs.
         if(sql.exec("SELECT 1 FROM mempool WHERE id=?",id).toArray().length)return json({id,cached:true,validated_ledger:false});
+        // Fixed global admission window bounds new writes even when clients rotate IPs.
+        sql.exec("CREATE TABLE IF NOT EXISTS mempool_admission (id INTEGER PRIMARY KEY CHECK(id=1), window INTEGER NOT NULL, count INTEGER NOT NULL)");
+        const window=Math.floor(now/60000);
+        sql.exec("INSERT OR IGNORE INTO mempool_admission VALUES (1,?,0)",window);
+        sql.exec("UPDATE mempool_admission SET window=?,count=0 WHERE id=1 AND window<>?",window,window);
+        if(sql.exec("SELECT count FROM mempool_admission WHERE id=1").one().count>=16)return json({error:"mempool admission rate exceeded"},429);
         if(sql.exec("SELECT COUNT(*) AS n FROM mempool").one().n>=64)return json({error:"capacity reached"},507);
         sql.exec("INSERT OR IGNORE INTO mempool(id,data,expires) VALUES (?,?,?)",id,m.data,now+3600000);
+        sql.exec("UPDATE mempool_admission SET count=count+1 WHERE id=1");
         return json({id,cached:true,validated_ledger:false});
       }catch{return json({error:"invalid package"},400);}
     }
