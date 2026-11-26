@@ -12,6 +12,8 @@ from mining_scheduler import MiningScheduler
 from maxsave.ledger import encode_payload
 from maxsave.local import wallet_writer, MINER_LOGO, MINER_INTRO, _format_msv
 from maxsave.wallet import balance_for
+from maxsave.online_payments import Basket,select_packages
+from maxsave.network import default_data_dir
 from maxsave.annual_emission import annual_progress, CAP, HORIZON_SECONDS
 from maxsave.signing import decode_hex
 
@@ -98,6 +100,7 @@ def main():
     p.add_argument("--data-dir",type=Path,default=Path.home()/".maxsave-online")
     p.add_argument("--threads",type=int,choices=range(1,5),default=2)
     p.add_argument("--light",action="store_true")
+    p.add_argument("--wallet-data-dir",type=Path,default=default_data_dir("discovery"))
     a=p.parse_args()
     decode_hex(a.address,32)
     status=api("status",retry=True)
@@ -137,6 +140,8 @@ def main():
         values=" ".join(f"{avg(w):.1f}" if now-started>=w else "-" for w in (10,60,900))
         log("miner",f"speed 10s/60s/15m {paint(values,'1;36')} H/s max {paint(f'{peak:.1f}','36')} H/s · {total_hashes:,} hashes")
         last_report=now
+    a.wallet_data_dir.mkdir(parents=True,exist_ok=True,mode=0o700)
+    basket=Basket(a.wallet_data_dir/"online-payments-v2.sqlite3")
     with wallet_writer(a.data_dir),Verifier(a.native) as verify:
         with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT) as db:
             cursor=sync(db,0,retry=True)
@@ -159,7 +164,8 @@ def main():
                     now=int(time.time())
                     if now<=parent.timestamp:time.sleep(1);continue
                     target,key=db.chain.context(parent.block_id)
-                    payload=encode_payload(a.address,0,[])
+                    transactions=select_packages(parent,basket.pending(),GENESIS,a.address)
+                    payload=encode_payload(a.address,0,transactions)
                     header=ResearchHeader(parent.block_id,sha256(payload).digest(),target,now,0)
                     miner.set_job(header,key)
                     log("net",paint("new job","35")+f" · height {parent.height+1} · diff {(1<<256)//(target+1):,} · {parent.block_id.hex()[:12]}")
@@ -186,6 +192,9 @@ def main():
                         old=db.chain.tip
                         cursor=sync(db,cursor,retry=True)
                         if int(time.time())-header.timestamp>=60:break
+                        if db.chain.tip==old and transactions!=select_packages(db.chain.entries[db.chain.tip],basket.pending(),GENESIS,a.address):
+                            log("net","payment basket changed · refreshing job")
+                            break
                         if db.chain.tip!=old:
                             log("net",f"new block · height {db.chain.entries[db.chain.tip].height}")
                             break
