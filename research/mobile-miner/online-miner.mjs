@@ -3,6 +3,7 @@ import {HeaderChain,hex,unhex,sha,concat,bytes,integer} from "./header-chain.mjs
 import {nextLedger,balance,selectPackages} from "./ledger.mjs";
 import {openCache} from "./block-cache.mjs";
 import {dualAllowed,keepDual,proofPair} from "./worker-policy.mjs";
+import {replayPair} from "./parallel-replay.mjs";
 const enc=new TextEncoder(),now=()=>BigInt(Math.floor(Date.now()/1000));
 const b64=b=>btoa(Array.from(b,x=>String.fromCharCode(x)).join(""));
 const from64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
@@ -65,7 +66,7 @@ async function run(state,address){
    state.reject=fail;
    worker.onmessage=e=>{if(e.data.id!==id||e.data.error){fail(Error(e.data.error||"Unexpected proof response"));return;}try{const d=e.data.digest instanceof Uint8Array?e.data.digest:unhex(e.data.digest);if(d.length!==32)throw Error("Digest size");clearTimeout(timer);state.reject=null;resolve(d);}catch(err){fail(err);}};
    worker.onerror=e=>fail(Error(e.message||"Worker failed"));
-   worker.postMessage({id,key,raw});
+   try{worker.postMessage({id,key,raw});}catch(e){fail(e);}
   });
  }
  async function hash(key,raw){
@@ -87,9 +88,10 @@ async function run(state,address){
    extraReject=fail;
    extra.onmessage=e=>{if(e.data.id!==id||e.data.error||!(e.data.digest instanceof Uint8Array)||e.data.digest.length!==32){fail(Error(e.data.error||"Extra worker invalid response"));return;}clearTimeout(timer);extraReject=null;resolve(e.data.digest);};
    extra.onerror=e=>fail(Error(e.message||"Extra worker failed"));
-   extra.postMessage({id,key,raw});
+   try{extra.postMessage({id,key,raw});}catch(e){fail(e);}
   });
  }
+ let dual=dualAllowed(state.dual,navigator.deviceMemory,navigator.hardwareConcurrency);
  const fresh=await HeaderChain.create(hash,nextLedger);
  chain=fresh;
  if(warm&&warm.chain.id===fresh.id){chain=warm.chain;cursor=warm.cursor;chain.hash=hash;}
@@ -125,19 +127,30 @@ async function run(state,address){
     check();if(frame.seq<=cursor)throw Error("Invalid relay sequence");
     await chain.accept(frame.raw,frame.payload,now());check();cursor=frame.seq;
  }
- async function acceptRow(row){await acceptPrepared(await prepareRow(row));}
+ async function acceptFrames(frames,onAccepted){
+  for(let i=0;i<frames.length;){
+   check();
+   if(dual&&i+1<frames.length){
+    const pair=frames.slice(i,i+2);
+    if(pair[0].seq<=cursor||pair[1].seq<=pair[0].seq)throw Error("Invalid relay sequence");
+    await replayPair(chain,pair,hash,extraHash,now,check,()=>{dual=false;closeExtra();m.workerMode="1 (replay worker fallback)";});
+    for(const frame of pair){cursor=frame.seq;await onAccepted(frame);}
+    i+=2;
+   }else{const frame=frames[i++];await acceptPrepared(frame);await onAccepted(frame);}
+  }
+ }
  async function sync(){
   for(;;){
    check();
    const result=await api("blocks?after="+cursor);
    if(!Array.isArray(result.blocks)||result.blocks.length>8)throw Error("Invalid relay page");
    if(!result.blocks.length)break;
-   for(const row of result.blocks){
-    check();
-    await acceptRow(row);
-    if(cache){try{await cache.put(row);}catch{cache.close();cache=null;state.cache=null;}}
+   const frames=await Promise.all(result.blocks.map(prepareRow));
+   const bySeq=new Map(result.blocks.map(row=>[row.seq,row]));
+   await acceptFrames(frames,async frame=>{
+    if(cache){try{await cache.put(bySeq.get(frame.seq));}catch{cache.close();cache=null;state.cache=null;}}
     display("Sinkronisasi · height "+chain.entries.get(chain.tip).height+" · cursor "+cursor);
-   }
+   });
   }
   check();report();lastSync=performance.now();
   const retained=new HeaderChain(chain.id,hash,nextLedger);retained.entries=new Map(chain.entries);retained.tip=chain.tip;warm={chain:retained,cursor};
@@ -151,7 +164,7 @@ async function run(state,address){
    let count=0,lastPaint=-Infinity;
    for(let i=0;i<rows.length;i+=4){
     const frames=await Promise.all(rows.slice(i,i+4).map(prepareRow));
-    for(const frame of frames){await acceptPrepared(frame);count++;m.replayed=count;const stamp=performance.now();if(count===rows.length||stamp-lastPaint>=250){display("Verifikasi cache lokal · "+count+"/"+rows.length);lastPaint=stamp;}}
+    await acceptFrames(frames,async()=>{count++;m.replayed=count;const stamp=performance.now();if(count===rows.length||stamp-lastPaint>=250){display("Verifikasi cache lokal · "+count+"/"+rows.length);lastPaint=stamp;}});
    }
   }catch(e){
    check();try{await cache.clear();}catch{cache.close();cache=null;state.cache=null;}
@@ -184,7 +197,6 @@ async function run(state,address){
   }catch{check();}
   check();const payload=await selectPackages(parent,packages,chain.id,address);check();pendingPayload={parent:parent.id,at:performance.now(),payload};return payload;
  }
- let dual=dualAllowed(state.dual,navigator.deviceMemory,navigator.hardwareConcurrency);
  m.workerMode=dual?"2 (experimental)":"1";
  if(state.dual&&!dual)m.workerMode="1 (memory/CPU gate)";
  let singleMs=0,singleCount=0,dualMs=0,dualCount=0;
