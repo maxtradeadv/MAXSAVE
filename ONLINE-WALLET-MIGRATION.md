@@ -98,3 +98,10 @@ Latest CI snapshot:
 - 3ccdd7a: success (run 45854493541)
 - 420b80d: success (run 45854465857)
 - ce1ed2a: failure (run 45854273504)
+
+## CI exact baseline restoration
+
+- 6b4966f (45854960784) and fde732f (45854980077): failure; jobs endpoint returned empty for both. Startup diagnostic unavailable; no definitive YAML parser error established.
+- afd41a1: restored exact ci.yml blob 4d95f27c0d63313366d24ae80992db5bcf79df2e from green fc4608d. Both local integration tests unchanged. Extra dependency step removed; relies on same runner environment as verified baseline.
+- afd41a1 run 45855073200: queued at check time. Do not claim latest CI green until all five jobs complete.
+- Verified baseline fc4608d remains 5/5 jobs and 2/2 Workerd integration tests PASS. Release HOLD; no production deployment or changes to consensus/mobile branch.
