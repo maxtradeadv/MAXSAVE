@@ -30,7 +30,7 @@ const server=http.createServer((req,res)=>{
     assert.equal(await page.locator("#status").textContent(),"Dihentikan");
     assert.equal(await page.locator("#start").isEnabled(),true);
     const proof=await page.evaluate(async()=> (await import("./proof-integration.mjs")).runProofTest());
-    assert.equal(proof.height,4);assert.equal(proof.accepted,4);
+    assert.equal(proof.height,4);assert.equal(proof.accepted,4);assert.equal(proof.benchmarkHashes,4);assert.ok(proof.singleMs>0&&proof.dualMs>0);
     console.log(type.name(),"PASS integrated real RandomX offline proof",JSON.stringify(proof));
     const dashboard=fs.readFileSync(path.join(root,"../research/mobile-miner/dashboard.html"),"utf8");
     await page.route("**/startup-dashboard.html",route=>route.fulfill({contentType:"text/html",body:dashboard}));

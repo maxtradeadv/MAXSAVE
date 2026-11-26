@@ -32,6 +32,28 @@ export async function runProofTest(){
    accepted++;
   }
   if(accepted!==4)throw Error("unexpected height");
-  return {accepted,rejected,height:chain.entries.get(chain.tip).height,binaryMs,legacyMs};
+  const key=unhex(v.key),samples=v.rows.slice(0,4);
+  const second=new Worker("./proof-worker.js");
+  function other(raw){return new Promise((resolve,reject)=>{
+   const id=++seq,timer=setTimeout(()=>reject(Error("dual benchmark timeout")),120000);
+   second.onmessage=e=>{clearTimeout(timer);if(e.data.id!==id||e.data.error)reject(Error(e.data.error||"dual response"));else resolve(e.data.digest);};
+   second.onerror=e=>{clearTimeout(timer);reject(Error(e.message));};
+   second.postMessage({id,key,raw});
+  });}
+  let singleMs=0,dualMs=0;
+  try{
+   await other(unhex(samples[0].raw));
+   const check=(digest,row)=>{if(hex(digest)!==row.digest)throw Error("dual/native mismatch");};
+   let start=performance.now();
+   for(const row of samples)check(await hash(key,unhex(row.raw)),row);
+   singleMs=performance.now()-start;
+   start=performance.now();
+   for(let i=0;i<samples.length;i+=2){
+    const pair=await Promise.all([hash(key,unhex(samples[i].raw)),other(unhex(samples[i+1].raw))]);
+    check(pair[0],samples[i]);check(pair[1],samples[i+1]);
+   }
+   dualMs=performance.now()-start;
+  }finally{second.terminate();}
+  return {accepted,rejected,height:chain.entries.get(chain.tip).height,binaryMs,legacyMs,singleMs,dualMs,benchmarkHashes:samples.length};
  }finally{worker.terminate();}
 }
