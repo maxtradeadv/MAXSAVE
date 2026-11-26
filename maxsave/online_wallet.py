@@ -95,6 +95,7 @@ class OnlineSession(WalletSession):
         self.payment_lock=Lock()
         self.tip=None
         self.verified_address=None
+        self.authenticated_address=None
         self.verified_at=None
         self.basket=None
         self.snapshot={"sync_state":"waiting","sync_height":0,"sync_cursor":0}
@@ -164,7 +165,7 @@ class OnlineSession(WalletSession):
             try:
                 with node.Verifier(ensure_native()) as verifier:
                     self._invalidate(sync_state="replaying")
-                    with ResearchJournal(self.journal_path,node.GENESIS,node.GENESIS_TIME,node.INITIAL_TARGET,verifier,pow_limit=node.POW_LIMIT) as journal:
+                    with wallet_writer(self.directory,timeout=5,lock_name="online-wallet-chain.sqlite3"), ResearchJournal(self.journal_path,node.GENESIS,node.GENESIS_TIME,node.INITIAL_TARGET,verifier,pow_limit=node.POW_LIMIT,disk_index=True) as journal:
                         # Cursor is stored only after durable, fully verified acceptance.
                         with journal.db:
                             journal.db.execute("CREATE TABLE IF NOT EXISTS wallet_relay_cursor (id INTEGER PRIMARY KEY CHECK(id=1), seq INTEGER NOT NULL)")
@@ -230,10 +231,31 @@ class OnlineSession(WalletSession):
     def call(self,action,data,**kwargs):
         from threading import Thread
         if action in ("create","open","password"):
+            from .local import create_wallet, _save_address, change_wallet_password
             with wallet_writer(self.directory,timeout=5,lock_name="online-wallet-key.sqlite3"):
-                return self._call(action,data)
+                if action=="create":
+                    password=data.get("password")
+                    if not isinstance(password,str) or not password or password!=data.get("confirmation"):
+                        raise ValueError("Kata sandi wallet tidak valid.")
+                    wallet=create_wallet(self.wallet_path,password.encode())
+                elif action=="open":
+                    wallet=self.unlock(data.get("password"))
+                else:
+                    current,replacement=data.get("password"),data.get("replacement")
+                    if not isinstance(current,str) or not isinstance(replacement,str) or replacement!=data.get("confirmation"):
+                        raise ValueError("Kata sandi baru tidak valid.")
+                    wallet=change_wallet_password(self.wallet_path,current.encode(),replacement.encode())
+                if self.authenticated_address is not None and wallet.address!=self.authenticated_address:
+                    self._invalidate(sync_state="identity_changed")
+                    raise ValueError("Identitas wallet berubah; restart wallet.")
+                _save_address(self.wallet_path,wallet.address)
+                self.authenticated_address=wallet.address
+                del wallet
+            if action=="password":return {"password_changed":True}
+            return self.call("status",{})
         if action in ("send-queue","send-status"):
             address=_default_address(self.wallet_path)
+            if address!=self.authenticated_address:raise ValueError("Buka wallet dengan kata sandi terlebih dahulu.")
             with self.payment_lock:
                 if self.basket is None:self.basket=Basket(self.directory/"online-payments-v2.sqlite3")
                 if action=="send-status":
@@ -266,6 +288,8 @@ class OnlineSession(WalletSession):
             return {"wallet_exists":False,"network":"online"}
         try:address=_default_address(self.wallet_path)
         except ValueError:return {"wallet_exists":True,"needs_open":True,"network":"online"}
+        if address!=self.authenticated_address:
+            return {"wallet_exists":True,"needs_open":True,"network":"online","transfer_available":False}
         if self.worker is None:
             if self.basket is None:self.basket=Basket(self.directory/"online-payments-v2.sqlite3")
             cached=self._cached(address)

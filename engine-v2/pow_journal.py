@@ -4,9 +4,17 @@ from pathlib import Path
 from pow_chain_candidate import ConsensusChain
 from pow_header_candidate import ResearchHeader
 
+class IndexedConsensusChain(ConsensusChain):
+    # Storage-only optimization: return the same branch ancestor as the base walker.
+    def ancestor(self,parent,height):
+        from disk_entries import DiskEntries
+        if isinstance(self.entries,DiskEntries):
+            return self.entries[self.entries.ancestor_id(parent,height)]
+        return super().ancestor(parent,height)
+
 class ResearchJournal:
-    def __init__(self,path,anchor_id,anchor_time,initial_target,backend,*,pow_limit,max_entries=10000,check_same_thread=True):
-        self.chain=ConsensusChain(anchor_id,anchor_time,initial_target,backend,
+    def __init__(self,path,anchor_id,anchor_time,initial_target,backend,*,pow_limit,max_entries=10000,check_same_thread=True,disk_index=False):
+        self.chain=IndexedConsensusChain(anchor_id,anchor_time,initial_target,backend,
                                  pow_limit=pow_limit,max_entries=max_entries)
         self.db=sqlite3.connect(str(Path(path)),timeout=5,check_same_thread=check_same_thread)
         try:
@@ -18,6 +26,12 @@ class ResearchJournal:
                 self.db.execute("INSERT OR IGNORE INTO lab_identity VALUES (1,?)",(config,))
                 if self.db.execute("SELECT config FROM lab_identity WHERE id=1").fetchone()!=(config,):
                     raise ValueError("lab identity mismatch")
+            if disk_index:
+                from disk_entries import DiskEntries
+                self.db.execute("PRAGMA temp_store=FILE")
+                store=DiskEntries(self.db)
+                store[anchor_id]=self.chain.entries[anchor_id]
+                self.chain.entries=store
             self._replay()
         except BaseException:
             self.db.close()
