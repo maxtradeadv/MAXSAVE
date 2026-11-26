@@ -17,5 +17,5 @@ for i in range(1,2101):
     t+=5 if i%100<50 else (90000 if i in (50,90,150) else 60)
     raw=ResearchHeader(chain.tip,sha256(payload).digest(),target,t,i).encode()
     e=chain.accept(raw,payload,local_time=t)
-    rows.append(dict(raw=raw.hex(),payload=payload.hex(),key=key.hex(),id=e.block_id.hex(),work=str(e.cumulative_work),height=i))
+    rows.append(dict(raw=raw.hex(),payload=payload.hex(),key=key.hex(),id=e.block_id.hex(),work=str(e.cumulative_work),height=i,issued=str(e.state.issued),pending=e.state.pending_miner,coins=len(e.state.coins),balance=str(sum(c.atoms for c in e.state.coins.values() if c.owner=="11"*32)),spendable=str(sum(c.atoms for c in e.state.coins.values() if c.owner=="11"*32 and c.unlock_height<=i+1))))
 print(json.dumps(dict(genesis=ONLINE_ANCHOR.hex(),rows=rows)))
