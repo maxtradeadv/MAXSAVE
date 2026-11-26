@@ -70,12 +70,14 @@ jobs:
           cp research/mobile-miner/browser.html mobile-preview/index.html
           cp research/mobile-miner/browser.css research/mobile-miner/browser-ui.js research/mobile-miner/browser-worker.js mobile-preview/
           em++ -O2 -I upstream-randomx/src research/mobile-miner/browser_probe.cpp build-wasm/librandomx.a softfloat/build/Linux-x86_64-GCC/softfloat.a --no-entry -sMODULARIZE=1 -sEXPORT_NAME=createMobileProbe -sENVIRONMENT=worker -sINITIAL_MEMORY=335544320 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=402653184 -sEXPORTED_FUNCTIONS='["_malloc","_free","_probe_init","_probe_hash","_probe_close"]' -o mobile-preview/mobile-probe.js
-          cp research/mobile-miner/{header-chain,ledger,emission,proof-integration}.mjs research/mobile-miner/proof-worker.js mobile-preview/
+          cp research/mobile-miner/{header-chain,ledger,emission,proof-integration,online-miner}.mjs research/mobile-miner/proof-worker.js mobile-preview/
           python3 research/mobile-miner/proof-vectors.py /tmp/native-proof > mobile-preview/proof-vectors.json
           cp upstream-randomx/LICENSE mobile-preview/RandomX-LICENSE
           cp softfloat/COPYING.txt mobile-preview/SoftFloat-LICENSE
           node --check mobile-preview/browser-ui.js
           node --check mobile-preview/browser-worker.js
+          node --check mobile-preview/online-miner.mjs
+          node --check research/mobile-miner/mobile-relay.mjs
       - name: Browser smoke test with Chromium and WebKit
         run: |
           mkdir -p /tmp/mobile-browser-test
@@ -130,7 +132,7 @@ jobs:
         with:
           name: maxsave-mobile-benchmark
           path: mobile-preview
-      - name: Publish static-only benchmark to mobile Worker
+      - name: Publish mobile frontend and restricted relay proxy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
