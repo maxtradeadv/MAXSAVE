@@ -140,7 +140,9 @@ class LocalCommandsTests(unittest.TestCase):
             self.assertIn("*******", banner)
             self.assertIn("**@@@@@@@**", banner)
             self.assertIn(r"|\   /|", banner)
-            self.assertIn("V", banner)
+            self.assertIn("<>", banner)
+            self.assertIn(r".| \ / |.", banner)
+            self.assertIn("==", banner)
             heading = next(index for index, line in enumerate(lines) if "Hash gagal" in line)
             self.assertTrue(lines[heading].startswith("Tanggal dan jam"))
             self.assertRegex(lines[heading + 1],
