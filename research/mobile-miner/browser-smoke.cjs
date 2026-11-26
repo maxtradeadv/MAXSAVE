@@ -32,6 +32,38 @@ const server=http.createServer((req,res)=>{
     const proof=await page.evaluate(async()=> (await import("./proof-integration.mjs")).runProofTest());
     assert.equal(proof.height,4);assert.equal(proof.accepted,4);
     console.log(type.name(),"PASS integrated real RandomX offline proof",JSON.stringify(proof));
+    const dashboard=fs.readFileSync(path.join(root,"../research/mobile-miner/dashboard.html"),"utf8");
+    await page.route("**/startup-dashboard.html",route=>route.fulfill({contentType:"text/html",body:dashboard}));
+    const genesis=await page.evaluate(async()=> (await import("./header-chain.mjs")).genesis());
+    let mode="wrong",blockCalls=0,releaseBlock;
+    const held=new Promise(resolve=>{releaseBlock=resolve;});
+    await page.route("**/api/v2/status",route=>route.fulfill({json:{genesis:mode==="wrong"?"wrong":genesis,emission_version:4,database_ok:true,token_required:false}}));
+    await page.route("**/api/v2/blocks?*",async route=>{blockCalls++;await held;await route.abort().catch(()=>{});});
+    page.on("dialog",dialog=>dialog.accept());
+    await page.goto("http://127.0.0.1:"+server.address().port+"/startup-dashboard.html");
+    await page.locator("#online-address").fill("a".repeat(64));
+    await page.click("#online-start");
+    await page.waitForFunction(()=>document.querySelector("#online-status").textContent.includes("Wrong network"));
+    assert.equal(blockCalls,0);
+    assert.equal(await page.locator("#online-start").isEnabled(),true);
+    await page.evaluate(async genesis=>{
+      const {openCache}=await import("./block-cache.mjs");
+      const db=await openCache(genesis);await db.put({seq:1,id:"bad",data:"!"});db.close();
+    },genesis);
+    mode="valid";
+    await page.click("#online-start");
+    await page.waitForFunction(()=>document.querySelector("#online-status").textContent.includes("cursor 0"));
+    await page.click("#online-stop");
+    assert.equal(await page.locator("#online-start").isEnabled(),true);
+    assert.equal(await page.locator("#hashes").textContent(),"0");
+    releaseBlock();
+    const rows=await page.evaluate(async genesis=>{
+      const {openCache}=await import("./block-cache.mjs");const db=await openCache(genesis);
+      try{return await db.read();}finally{db.close();}
+    },genesis);
+    assert.equal(rows.length,0);
+    console.log(type.name(),"PASS startup wrong-network rejection, corrupt cache fallback, stop during startup");
+
    }finally{await browser.close();}
   }
  }finally{server.close();}

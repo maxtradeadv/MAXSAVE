@@ -77,7 +77,13 @@ async function run(state,address){
  if(warm&&warm.chain.id===fresh.id){chain=warm.chain;cursor=warm.cursor;chain.hash=hash;}
  warm=null;
  // Open persistent cache concurrently with the network handshake; never trust cached state.
- const cacheOpening=openCache(chain.id).then(db=>{if(state.cancelled||document.hidden){db.close();return null;}state.cache=db;return db;},()=>null);
+ const cacheOpening=openCache(chain.id).then(async db=>{
+  if(!db)return {db:null,rows:null};
+  if(state.cancelled||document.hidden){db.close();return {db:null,rows:null};}
+  state.cache=db;
+  if(cursor!==0)return {db,rows:null};
+  try{return {db,rows:await db.read()};}catch{return {db,rows:null};}
+ },()=>({db:null,rows:null}));
  const status=await api("status");
  check();
  if(status.genesis!==chain.id||status.emission_version!==4||status.database_ok!==true||status.token_required!==false)throw Error("Wrong network");
@@ -113,13 +119,14 @@ async function run(state,address){
   check();report();lastSync=performance.now();
   const retained=new HeaderChain(chain.id,hash,nextLedger);retained.entries=new Map(chain.entries);retained.tip=chain.tip;warm={chain:retained,cursor};
  }
- cache=await cacheOpening;
+ const opened=await cacheOpening;cache=opened.db;
  check();
  if(cache&&cursor===0){
   try{
-   const rows=await cache.read();
-   if(rows.length>10000)throw Error("cache limit");
-   let count=0;for(const row of rows){await acceptRow(row);count++;display("Verifikasi cache lokal · "+count+"/"+rows.length);}
+   const rows=opened.rows;
+   if(!Array.isArray(rows)||rows.length>10000)throw Error("cache limit or read failure");
+   let count=0,lastPaint=-Infinity;
+   for(const row of rows){await acceptRow(row);count++;const stamp=performance.now();if(count===rows.length||stamp-lastPaint>=250){display("Verifikasi cache lokal · "+count+"/"+rows.length);lastPaint=stamp;}}
   }catch(e){
    check();try{await cache.clear();}catch{cache.close();cache=null;state.cache=null;}
    chain=await HeaderChain.create(hash,nextLedger);cursor=0;
