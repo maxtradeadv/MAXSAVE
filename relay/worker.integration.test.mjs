@@ -37,3 +37,14 @@ test("SQLite Durable Object survives local runtime restart",async()=>{
   assert.equal((await mf.dispatchFetch(url+"?after=-1")).status,400);
  }finally{if(mf)await mf.dispose();await rm(dir,{recursive:true,force:true});}
 });
+
+test("signed payment crosses local HTTP relay into independent miner",async()=>{
+ const {execFile}=await import("node:child_process");
+ const {promisify}=await import("node:util");
+ const mf=new Miniflare({modules:true,scriptPath:"relay/worker.mjs",compatibilityDate:"2026-08-06",host:"127.0.0.1",port:0,durableObjects:{RELAY:{className:"DiscoveryRelay",useSQLite:true}}});
+ try{
+  const url=await mf.ready;
+  const {stdout}=await promisify(execFile)("python",["-m","relay.local_payment_e2e",url.href],{timeout:30000});
+  assert.match(stdout,/PASS: local HTTP relay/);
+ }finally{await mf.dispose();}
+});
