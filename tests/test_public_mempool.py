@@ -110,3 +110,32 @@ class PublicMempoolTests(unittest.TestCase):
                 self.assertEqual(Basket(Path(d)/"sender.sqlite3").pending(),[selected])
             finally:
                 db.close()
+
+    def test_reorg_conflicting_reservations_are_not_both_revived(self):
+        import tempfile, sqlite3, json
+        from pathlib import Path
+        from types import SimpleNamespace
+        from maxsave.online_payments import Basket, connection, txid
+        sender, receiver = Wallet.generate(), Wallet.generate()
+        genesis = bytes.fromhex("ab"*32)
+        tip = Tip(10, LedgerState(10, {"a"*64+":reward": Coin(sender.address,10,1)},sender.address))
+        with tempfile.TemporaryDirectory() as d:
+            basket=Basket(Path(d)/"basket.sqlite3")
+            first=basket.submit(sender,tip,receiver.address,3,"first",genesis)
+            first["state"]="succeeded"
+            basket.update(first)
+            second=basket.submit(sender,tip,receiver.address,4,"second",genesis)
+            second["state"]="succeeded"
+            basket.update(second)
+            chain=SimpleNamespace(entries={genesis:tip},tip=genesis,active_path=lambda: ())
+            db=sqlite3.connect(":memory:")
+            try:
+                db.execute("CREATE TABLE lab_blocks (block_id BLOB, payload BLOB)")
+                for _ in range(2):
+                    rows=basket.reconcile(sender.address,chain,SimpleNamespace(db=db),genesis)
+                    self.assertEqual([job["state"] for job,_ in rows],["queued","reorged"])
+                    self.assertEqual(sum(int(job["atoms"]) for job,_ in rows if job["state"]=="queued"),3)
+                    self.assertEqual(len(basket.pending()),1)
+                self.assertEqual(len(Basket(Path(d)/"basket.sqlite3").pending()),1)
+            finally:
+                db.close()
