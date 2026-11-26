@@ -60,3 +60,25 @@ Latest CI snapshot:
 - 30aeae6: success (run 45852818650)
 - fd89fc6: success (run 45852796855)
 - 7f78cc0: success (run 45852767507)
+
+## Local HTTP integration checkpoint
+
+- 4b87381: conflicting reorg reservation regression PASS (45854103321).
+- 6282ce1: local Workerd test failed at runtime startup; binary supports compatibility date through 2026-08-06, not 2026-11-23. Four Python jobs passed.
+- 420b80d: compatibility date corrected only in local integration test; production config unchanged.
+- 3ccdd7a / fc4608d / a1ed183: signed disposable wallet basket through actual local HTTP Workerd relay to independent ledger validation; full balance, duplicate and replay assertions; CI pending verification. Synthetic funding and no actual RandomX block mining or confirmation in this harness.
+- Release remains HOLD until latest CI, actual block confirmation and cross-device/mobile integration verified. No production deployment, no consensus edits, no mobile branch edits.
+
+Latest CI snapshot:
+- a1ed183: failure (run 45854533987)
+- fc4608d: in_progress (run 45854518845)
+- 3ccdd7a: in_progress (run 45854493541)
+- 420b80d: in_progress (run 45854465857)
+- ce1ed2a: failure (run 45854273504)
+- 6282ce1: failure (run 45854185479)
+- a7bfb7f: success (run 45854129329)
+- 4b87381: success (run 45854103321)
+- 28232a1: success (run 45853239660)
+- 8c12d1a: failure (run 45853206245)
+- 1a055bf: success (run 45852943293)
+- a72c3e5: success (run 45852928882)
