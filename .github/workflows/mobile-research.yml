@@ -103,3 +103,7 @@ jobs:
           node research/mobile-miner/emission-smoke.mjs /tmp/emission-vectors.json
       - name: Compare browser and desktop ledger accounting
         run: node research/mobile-miner/ledger-smoke.mjs /tmp/header-vectors.json
+      - name: Compare signed transaction validation
+        run: |
+          python research/mobile-miner/transaction_vectors.py > /tmp/transaction-vectors.json
+          node research/mobile-miner/transaction-smoke.mjs /tmp/transaction-vectors.json
