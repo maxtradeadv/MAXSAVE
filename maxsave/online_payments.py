@@ -97,14 +97,18 @@ class Basket:
                 height,block=included[job["txid"]]
                 job.update(state="succeeded",height=height,block=block)
                 job.pop("error",None)
-            elif job["state"]=="succeeded":
-                job.update(state="reorged",error="Transfer keluar dari rantai aktif; periksa kembali")
-            elif job["state"]=="queued":
+            elif job["state"] in ("succeeded","reorged","queued","failed"):
+                was_confirmed=job["state"] in ("succeeded","reorged")
+                job.pop("height",None)
+                job.pop("block",None)
                 coins=dict(tip.state.coins) if tip.state else {}
                 try:
                     for item in tx:_apply_transaction(coins,item,tip.height+1,genesis)
                 except ValueError:
-                    job.update(state="failed",error="Input tidak lagi tersedia pada rantai aktif")
+                    job.update(state="reorged" if was_confirmed else "failed",error="Input tidak lagi tersedia pada rantai aktif")
+                else:
+                    job.update(state="queued",stage="miner")
+                    job.pop("error",None)
             self.update(job)
             jobs.append((job,tx))
         return jobs
