@@ -9,5 +9,11 @@
       "/api/*"
     ]
   },
-  "main": "research/mobile-miner/mobile-relay.mjs"
+  "main": "research/mobile-miner/mobile-relay.mjs",
+  "services": [
+    {
+      "binding": "COIN",
+      "service": "coin"
+    }
+  ]
 }
