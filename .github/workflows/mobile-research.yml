@@ -97,3 +97,7 @@ jobs:
         run: |
           python research/mobile-miner/header_vectors.py > /tmp/header-vectors.json
           node research/mobile-miner/header-smoke.mjs /tmp/header-vectors.json
+      - name: Compare browser and desktop emission rules
+        run: |
+          python research/mobile-miner/emission_vectors.py > /tmp/emission-vectors.json
+          node research/mobile-miner/emission-smoke.mjs /tmp/emission-vectors.json
