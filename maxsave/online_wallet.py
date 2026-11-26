@@ -10,6 +10,7 @@ from http.server import ThreadingHTTPServer
 from .wallet_ui import Handler, WalletSession, InsufficientSpendableBalance, InvalidWalletPassword
 from .online_payments import Basket
 from .public_mempool import broadcast
+from .online_history import incoming_history
 from .local import _default_address
 from .wallet import balance_for
 
@@ -161,6 +162,7 @@ class OnlineSession(WalletSession):
                             with self.payment_lock:
                                 jobs=self.basket.reconcile(address,journal.chain,journal,node.GENESIS)
                                 self._save_balance(address,journal.chain.entries[journal.chain.tip],jobs)
+                                self._update(recent_outputs=incoming_history(address,journal.chain,journal,node.GENESIS))
                             # Retry durable signed packages even with no local miner.
                             # Relay failures are not payment failures and never release funds.
                             relay_error = None
@@ -234,7 +236,7 @@ class OnlineSession(WalletSession):
         if snapshot.get("reserved_transfer_atoms") and snapshot.get("spendable_next_block_atoms") is not None:
             snapshot["available_after_reservation_atoms"]=str(max(0,int(snapshot["spendable_next_block_atoms"])-int(snapshot["reserved_transfer_atoms"])))
         return dict(snapshot,wallet_exists=True,address=address,network="online",transfer_available=bool(snapshot.get("balance_verified")),
-                    miner_platform="windows" if os.name=="nt" else "posix",recent_outputs=[])
+                    miner_platform="windows" if os.name=="nt" else "posix")
 
 class OnlineHandler(Handler):
     def do_POST(self):
