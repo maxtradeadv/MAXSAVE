@@ -21,9 +21,9 @@ async function run(state,address){
    const timer=setTimeout(abort,15000);
    try{
     const res=await fetch("/api/v2/"+path,{method:body?"POST":"GET",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined,signal:ctl.signal,cache:"no-store"});
-    if(!res.ok){if([408,429,500,502,503,504].includes(res.status))throw new TypeError("HTTP "+res.status);throw Error("Relay HTTP "+res.status);}
+    if(!res.ok){const detail=(await res.text()).slice(0,180);if([408,429,500,502,503,504].includes(res.status))throw new TypeError("HTTP "+res.status+" "+detail);throw Error("Relay HTTP "+res.status+" "+detail);}
     return await res.json();
-   }catch(e){check();if(!(e instanceof TypeError)&&e.name!=="AbortError")throw e;display("Koneksi terputus; retry "+delay/1000+"s");}
+   }catch(e){check();if(!(e instanceof TypeError)&&e.name!=="AbortError")throw e;display("API "+path.split("?")[0]+" · "+e.message+" · retry "+delay/1000+"s");}
    finally{clearTimeout(timer);state.abort.signal.removeEventListener("abort",abort);}
    await sleep(delay);delay=Math.min(delay*2,30000);
   }
