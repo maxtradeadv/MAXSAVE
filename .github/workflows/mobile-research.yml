@@ -33,19 +33,25 @@ jobs:
         run: |
           git clone https://github.com/tevador/RandomX.git upstream-randomx
           git -C upstream-randomx checkout --detach aaafe71322df6602c21a5c72937ac284724ae561
-      - name: Attempt unmodified portable RandomX build
+      - name: Build pinned Berkeley SoftFloat for WASM
         run: |
-          emcmake cmake -S upstream-randomx -B build-wasm -DCMAKE_BUILD_TYPE=Release -DARCH=default
-          cmake --build build-wasm --target randomx --parallel 2
-      - name: Build native reference
+          git clone https://github.com/ucb-bar/berkeley-softfloat-3.git softfloat
+          git -C softfloat checkout --detach afdc157e71f0d97508301ac0965defead49c679b
+          make -C softfloat/build/Linux-x86_64-GCC -j2 COMPILE_C='emcc -c -DSOFTFLOAT_FAST_INT64 $(SOFTFLOAT_OPTS) $(C_INCLUDES) -O2 -o $@' MAKELIB='emar crs $@'
+      - name: Build native reference before patching
         run: |
           cmake -S upstream-randomx -B build-native -DCMAKE_BUILD_TYPE=Release -DARCH=default
           cmake --build build-native --target randomx --parallel 2
           g++ -O2 -I upstream-randomx/src research/mobile-miner/parity_probe.cpp build-native/librandomx.a -pthread -o /tmp/native-parity
           /tmp/native-parity > /tmp/native-hashes
+      - name: Build SoftFloat-backed WASM RandomX
+        run: |
+          python3 research/mobile-miner/patch_softfloat.py upstream-randomx
+          emcmake cmake -S upstream-randomx -B build-wasm -DCMAKE_BUILD_TYPE=Release -DARCH=default -DCMAKE_CXX_FLAGS="-I$PWD/softfloat/source/include"
+          cmake --build build-wasm --target randomx --parallel 2
       - name: Link WASM diagnostic and compare exact V2 hashes
         run: |
-          em++ -O2 -I upstream-randomx/src research/mobile-miner/parity_probe.cpp build-wasm/librandomx.a -sINITIAL_MEMORY=335544320 -sALLOW_MEMORY_GROWTH=1 -o /tmp/wasm-parity.js
+          em++ -O2 -I upstream-randomx/src research/mobile-miner/parity_probe.cpp build-wasm/librandomx.a softfloat/build/Linux-x86_64-GCC/softfloat.a -sINITIAL_MEMORY=335544320 -sALLOW_MEMORY_GROWTH=1 -o /tmp/wasm-parity.js
           node /tmp/wasm-parity.js > /tmp/wasm-hashes
           test "$(wc -l < /tmp/native-hashes)" -eq 8
           test "$(wc -l < /tmp/wasm-hashes)" -eq 8
