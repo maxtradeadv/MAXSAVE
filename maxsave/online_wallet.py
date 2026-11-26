@@ -62,18 +62,106 @@ def ensure_native():
 
 class OnlineSession(WalletSession):
     def __init__(self,key_directory):
-        self.directory=key_directory
-        self.wallet_path=key_directory/"wallet.pem"
+        from threading import Event
+        self.directory=Path(key_directory)
+        self.wallet_path=self.directory/"wallet.pem"
         self.receive_only=False
         self.network="online"
         self.lock=Lock()
-        self.verifier=None
-        self.journal=None
-        self.cursor=0
+        self.snapshot_lock=Lock()
+        self.stop_event=Event()
+        self.worker=None
+        self.snapshot={"sync_state":"waiting","sync_height":0,"sync_cursor":0}
+        self.cache_path=self.directory/"online-wallet-balance-v2.json"
+        self.journal_path=self.directory/"online-wallet-blocks-v2.sqlite3"
+
     def close(self):
-        if self.journal is not None:self.journal.close()
-        if self.verifier is not None:self.verifier.close()
+        self.stop_event.set()
+        if self.worker is not None:
+            self.worker.join(timeout=1)
+
+    def _cached(self,address):
+        try:
+            data=json.loads(self.cache_path.read_text())
+            if data.get("genesis")!=node.GENESIS.hex() or data.get("address")!=address:
+                return {}
+            for key in ("spendable_next_block_atoms","immature_atoms"):
+                value=data[key]
+                if not isinstance(value,str) or not value.isascii() or not value.isdecimal() or not 0<=int(value)<=node.CAP:
+                    return {}
+            if type(data.get("height")) is not int or data["height"]<0:
+                return {}
+            return {k:data[k] for k in ("spendable_next_block_atoms","immature_atoms","height","last_block")}
+        except (OSError,ValueError,TypeError,KeyError):
+            return {}
+
+    def _update(self,**fields):
+        with self.snapshot_lock:
+            self.snapshot.update(fields)
+
+    def _save_balance(self,address,tip):
+        from tempfile import NamedTemporaryFile
+        bal=balance_for(address,tip)
+        fields=dict(spendable_next_block_atoms=str(bal.spendable_next_block),immature_atoms=str(bal.immature),
+                    height=tip.height,last_block=tip.block_id.hex())
+        # Only publish a completed, locally verified snapshot. Cache is display-only.
+        with NamedTemporaryFile(mode="w",dir=self.directory,delete=False) as handle:
+            temp=Path(handle.name)
+            json.dump(dict(fields,address=address,genesis=node.GENESIS.hex()),handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            os.replace(str(temp),str(self.cache_path))
+        finally:
+            if temp.exists():temp.unlink()
+        self._update(**fields,balance_verified=True,balance_cached=False,sync_state="connected")
+
+    def _sync_worker(self,address):
+        import base64
+        from pow_header_candidate import ResearchHeader
+        delay=2
+        while not self.stop_event.is_set():
+            try:
+                with node.Verifier(ensure_native()) as verifier:
+                    self._update(sync_state="replaying",balance_verified=False)
+                    with ResearchJournal(self.journal_path,node.GENESIS,node.GENESIS_TIME,node.INITIAL_TARGET,verifier,pow_limit=node.POW_LIMIT) as journal:
+                        # Cursor is stored only after durable, fully verified acceptance.
+                        with journal.db:
+                            journal.db.execute("CREATE TABLE IF NOT EXISTS wallet_relay_cursor (id INTEGER PRIMARY KEY CHECK(id=1), seq INTEGER NOT NULL)")
+                            journal.db.execute("INSERT OR IGNORE INTO wallet_relay_cursor VALUES (1,0)")
+                        cursor=journal.db.execute("SELECT seq FROM wallet_relay_cursor WHERE id=1").fetchone()[0]
+                        self._update(sync_height=journal.chain.entries[journal.chain.tip].height,sync_cursor=cursor)
+                        while not self.stop_event.is_set():
+                            status=node.api("status")
+                            if status.get("genesis")!=node.GENESIS.hex() or not status.get("database_ok") or status.get("emission_version")!=4:
+                                raise ValueError("Identitas jaringan Online tidak cocok.")
+                            self._update(sync_state="syncing",sync_total=status.get("cached_blocks"),balance_verified=False)
+                            while not self.stop_event.is_set():
+                                rows=node.api("blocks?after="+str(cursor))["blocks"]
+                                if not rows:break
+                                for row in rows:
+                                    if self.stop_event.is_set():return
+                                    if type(row["seq"]) is not int or row["seq"]<=cursor:
+                                        raise ValueError("Cursor relay tidak valid.")
+                                    raw=base64.b64decode(row["data"],validate=True)
+                                    if ResearchHeader.decode(raw[:120]).block_id.hex()!=row["id"]:
+                                        raise ValueError("Identitas blok relay tidak cocok.")
+                                    journal.accept(raw[:120],raw[120:],local_time=int(time.time()))
+                                    with journal.db:
+                                        journal.db.execute("UPDATE wallet_relay_cursor SET seq=? WHERE id=1",(row["seq"],))
+                                    cursor=row["seq"]
+                                    self._update(sync_height=journal.chain.entries[journal.chain.tip].height,sync_cursor=cursor)
+                            if self.stop_event.is_set():return
+                            self._save_balance(address,journal.chain.entries[journal.chain.tip])
+                            delay=2
+                            if self.stop_event.wait(5):return
+            except Exception as exc:
+                self._update(sync_state="retrying",balance_verified=False,sync_error=str(exc))
+                if self.stop_event.wait(delay):return
+                delay=min(delay*2,60)
+
     def call(self,action,data,**kwargs):
+        from threading import Thread
         if action in ("create","open","password"):
             return self._call(action,data)
         if action!="status":
@@ -82,20 +170,15 @@ class OnlineSession(WalletSession):
             return {"wallet_exists":False,"network":"online"}
         try:address=_default_address(self.wallet_path)
         except ValueError:return {"wallet_exists":True,"needs_open":True,"network":"online"}
-        result={"wallet_exists":True,"address":address,"network":"online","transfer_available":False,"miner_platform":"windows" if os.name=="nt" else "posix","recent_outputs":[]}
-        status=node.api("status")
-        if status.get("genesis")!=node.GENESIS.hex() or not status.get("database_ok") or status.get("emission_version")!=4:
-            raise ValueError("Identitas atau versi jaringan Online tidak cocok.")
-        result["cloud_connected"]=True
-        # Reuse the verified chain across requests instead of rebuilding RandomX each poll.
-        if self.journal is None:
-            executable=ensure_native()
-            self.verifier=node.Verifier(executable)
-            self.journal=ResearchJournal(":memory:",node.GENESIS,node.GENESIS_TIME,node.INITIAL_TARGET,self.verifier,pow_limit=node.POW_LIMIT,check_same_thread=False)
-        self.cursor=node.sync(self.journal,self.cursor)
-        tip=self.journal.chain.entries[self.journal.chain.tip]
-        bal=balance_for(address,tip)
-        return dict(result,balance_verified=True,height=tip.height,spendable_next_block_atoms=str(bal.spendable_next_block),immature_atoms=str(bal.immature),last_block=tip.block_id.hex())
+        if self.worker is None:
+            cached=self._cached(address)
+            self._update(**cached,balance_verified=False,balance_cached=bool(cached))
+            self.worker=Thread(target=self._sync_worker,args=(address,),daemon=True)
+            self.worker.start()
+        with self.snapshot_lock:
+            snapshot=dict(self.snapshot)
+        return dict(snapshot,wallet_exists=True,address=address,network="online",transfer_available=False,
+                    miner_platform="windows" if os.name=="nt" else "posix",recent_outputs=[])
 
 class OnlineHandler(Handler):
     def do_POST(self):
