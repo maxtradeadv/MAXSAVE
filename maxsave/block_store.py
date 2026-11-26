@@ -246,6 +246,25 @@ class BlockStore:
                 WHERE submitted_at = (SELECT submitted_at FROM mining_payment WHERE slot = 1)
             """, (outcome,))
 
+    def payment_outcome(self, submitted_at):
+        """Find a completed payment even after the single queue slot is reused."""
+        if submitted_at is None:
+            return None
+        with closing(sqlite3.connect(self.path)) as connection:
+            failure = connection.execute(
+                "SELECT data FROM wallet_payment_failures WHERE submitted_at = ?",
+                (submitted_at,),
+            ).fetchone()
+            if failure is not None:
+                return json.loads(failure[0])
+            # Receipts predate request IDs; use the persisted submission timestamp.
+            for data, in connection.execute(
+                    "SELECT data FROM wallet_payment_receipts ORDER BY rowid DESC"):
+                receipt = json.loads(data)
+                if receipt.get("submitted_at") == submitted_at:
+                    return receipt
+        return None
+
     def payment_receipts(self, limit=10):
         with closing(sqlite3.connect(self.path)) as connection:
             return [data for data, in connection.execute(

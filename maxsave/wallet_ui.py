@@ -382,6 +382,9 @@ class TransferQueue:
             try:
                 payment = store.mining_payment()
                 if payment is None or payment[0] != data or payment[3] != submitted_at:
+                    outcome = store.payment_outcome(submitted_at)
+                    if outcome is not None:
+                        return outcome
                     raise ValueError("Antrean miner berubah. Periksa riwayat.")
                 if payment[1] is not None:
                     return json.loads(payment[1])

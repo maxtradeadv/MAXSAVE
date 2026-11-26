@@ -20,6 +20,24 @@ from maxsave.wallet_ui import TransferQueue, WalletSession, make_server
 
 
 class WalletUiTests(unittest.TestCase):
+    def test_worker_recovers_completed_payment_after_queue_slot_reuse(self):
+        with TemporaryDirectory() as directory:
+            session = WalletSession(Path(directory), network="local")
+            queue = TransferQueue(session, lambda: None)
+            from unittest.mock import Mock
+            store = Mock()
+            store.mining_payment.return_value = ("new-data", None, 0, "new")
+            for outcome in ({"state": "succeeded", "height": 7},
+                            {"state": "failed", "error": "Input sudah berubah."}):
+                store.payment_outcome.return_value = outcome
+                self.assertEqual(queue._mine_payment(store, "address", "old-data", "old"),
+                                 outcome)
+                store.payment_outcome.assert_called_with("old")
+            store.payment_outcome.return_value = None
+            with self.assertRaisesRegex(ValueError, "Antrean miner berubah"):
+                queue._mine_payment(store, "address", "old-data", "old")
+
+
     def test_full_fragmented_balance_is_sendable_but_one_atom_more_is_not(self):
         with TemporaryDirectory() as directory:
             wallet = WalletSession(Path(directory), network="testnet")
