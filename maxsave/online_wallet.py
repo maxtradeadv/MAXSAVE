@@ -11,7 +11,7 @@ from .wallet_ui import Handler, WalletSession, InsufficientSpendableBalance, Inv
 from .online_payments import Basket
 from .public_mempool import broadcast
 from .online_history import incoming_history
-from .local import _default_address
+from .local import _default_address, wallet_writer
 from .wallet import balance_for
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -76,6 +76,8 @@ class OnlineSession(WalletSession):
         self.worker=None
         self.payment_lock=Lock()
         self.tip=None
+        self.verified_address=None
+        self.verified_at=None
         self.basket=None
         self.snapshot={"sync_state":"waiting","sync_height":0,"sync_cursor":0}
         self.cache_path=self.directory/"online-wallet-balance-v2.json"
@@ -105,6 +107,17 @@ class OnlineSession(WalletSession):
         with self.snapshot_lock:
             self.snapshot.update(fields)
 
+    def _invalidate(self,**fields):
+        # Same lock order as signing: no stale-ready race with sync invalidation.
+        with self.payment_lock:
+            self.verified_at=None
+            self._update(balance_verified=False,**fields)
+
+    def _ready(self,address):
+        return (self.tip is not None and self.verified_address==address and
+                self.verified_at is not None and time.monotonic()-self.verified_at<=20 and
+                self.snapshot.get("balance_verified") is True and not self.stop_event.is_set())
+
     def _save_balance(self,address,tip,jobs):
         from tempfile import NamedTemporaryFile
         bal=balance_for(address,tip)
@@ -121,6 +134,8 @@ class OnlineSession(WalletSession):
         finally:
             if temp.exists():temp.unlink()
         self.tip=tip
+        self.verified_address=address
+        self.verified_at=time.monotonic()
         self._update(**fields,balance_verified=True,balance_cached=False,sync_state="connected",**self._payment_fields(jobs))
 
     def _sync_worker(self,address):
@@ -130,7 +145,7 @@ class OnlineSession(WalletSession):
         while not self.stop_event.is_set():
             try:
                 with node.Verifier(ensure_native()) as verifier:
-                    self._update(sync_state="replaying",balance_verified=False)
+                    self._invalidate(sync_state="replaying")
                     with ResearchJournal(self.journal_path,node.GENESIS,node.GENESIS_TIME,node.INITIAL_TARGET,verifier,pow_limit=node.POW_LIMIT) as journal:
                         # Cursor is stored only after durable, fully verified acceptance.
                         with journal.db:
@@ -140,16 +155,19 @@ class OnlineSession(WalletSession):
                         self._update(sync_height=journal.chain.entries[journal.chain.tip].height,sync_cursor=cursor)
                         while not self.stop_event.is_set():
                             status=node.api("status")
-                            if status.get("genesis")!=node.GENESIS.hex() or not status.get("database_ok") or status.get("emission_version")!=4:
+                            if status.get("genesis")!=node.GENESIS.hex() or status.get("database_ok") is not True or status.get("token_required") is not False or status.get("emission_version")!=4:
                                 raise ValueError("Identitas jaringan Online tidak cocok.")
-                            self._update(sync_state="syncing",sync_total=status.get("cached_blocks"),balance_verified=False)
+                            self._invalidate(sync_state="syncing",sync_total=status.get("cached_blocks"))
                             while not self.stop_event.is_set():
                                 rows=node.api("blocks?after="+str(cursor))["blocks"]
+                                if not isinstance(rows,list) or len(rows)>8:raise ValueError("Halaman blok relay tidak valid.")
                                 if not rows:break
                                 for row in rows:
                                     if self.stop_event.is_set():return
                                     if type(row["seq"]) is not int or row["seq"]<=cursor:
                                         raise ValueError("Cursor relay tidak valid.")
+                                    if row["seq"]!=cursor+1:raise ValueError("Riwayat relay tidak lengkap; sinkronisasi dihentikan.")
+                                    if not isinstance(row.get("data"),str) or len(row["data"])>87600:raise ValueError("Ukuran blok relay tidak valid.")
                                     raw=base64.b64decode(row["data"],validate=True)
                                     if ResearchHeader.decode(raw[:120]).block_id.hex()!=row["id"]:
                                         raise ValueError("Identitas blok relay tidak cocok.")
@@ -160,6 +178,7 @@ class OnlineSession(WalletSession):
                                     self._update(sync_height=journal.chain.entries[journal.chain.tip].height,sync_cursor=cursor)
                             if self.stop_event.is_set():return
                             with self.payment_lock:
+                                if _default_address(self.wallet_path)!=address:raise ValueError("Identitas wallet berubah; buka ulang wallet.")
                                 jobs=self.basket.reconcile(address,journal.chain,journal,node.GENESIS)
                                 self._save_balance(address,journal.chain.entries[journal.chain.tip],jobs)
                                 self._update(recent_outputs=incoming_history(address,journal.chain,journal,node.GENESIS))
@@ -177,7 +196,7 @@ class OnlineSession(WalletSession):
                             delay=2
                             if self.stop_event.wait(5):return
             except Exception as exc:
-                self._update(sync_state="retrying",balance_verified=False,sync_error=str(exc))
+                self._invalidate(sync_state="retrying",sync_error=str(exc))
                 if self.stop_event.wait(delay):return
                 delay=min(delay*2,60)
 
@@ -193,7 +212,8 @@ class OnlineSession(WalletSession):
     def call(self,action,data,**kwargs):
         from threading import Thread
         if action in ("create","open","password"):
-            return self._call(action,data)
+            with wallet_writer(self.directory,timeout=5,lock_name="online-wallet-key.sqlite3"):
+                return self._call(action,data)
         if action in ("send-queue","send-status"):
             address=_default_address(self.wallet_path)
             with self.payment_lock:
@@ -202,9 +222,7 @@ class OnlineSession(WalletSession):
                     rows=self.basket.rows(address)
                     rid=data.get("request_id")
                     return {"send_job":next((j for j,_ in reversed(rows) if rid is None or j["request_id"]==rid),None)}
-                with self.snapshot_lock:
-                    ready=self.snapshot.get("balance_verified")
-                if self.tip is None or not ready:raise ValueError("Tunggu saldo selesai diverifikasi.")
+                if not self._ready(address):raise ValueError("Tunggu saldo selesai diverifikasi.")
                 amount=data.get("atoms")
                 if not isinstance(amount,str) or not 1<=len(amount)<=16 or not amount.isascii() or not amount.isdecimal() or not 0<int(amount)<=node.CAP:
                     raise ValueError("Jumlah MSV tidak valid.")
@@ -215,8 +233,13 @@ class OnlineSession(WalletSession):
                     reserved=sum(int(j["atoms"]) for j,_ in rows if j["state"]=="queued")
                     available=max(0,balance_for(address,self.tip).spendable_next_block-reserved)
                     if atoms>available:raise InsufficientSpendableBalance(available,atoms)
-                wallet=self.unlock(data.get("password"))
-                job=self.basket.submit(wallet,self.tip,data.get("recipient"),atoms,data.get("request_id"),node.GENESIS)
+                # Bind signing key to displayed address; public metadata is not authority.
+                with wallet_writer(self.directory,timeout=5,lock_name="online-wallet-key.sqlite3"):
+                    wallet=self.unlock(data.get("password"))
+                    if wallet.address!=address or not self._ready(wallet.address):
+                        raise ValueError("Identitas atau saldo wallet berubah. Sinkronkan ulang.")
+                    job=self.basket.submit(wallet,self.tip,data.get("recipient"),atoms,data.get("request_id"),node.GENESIS)
+                    del wallet
                 self._update(**self._payment_fields(self.basket.rows(address)))
                 return {"send_job":job}
         if action!="status":
@@ -231,8 +254,12 @@ class OnlineSession(WalletSession):
             self._update(**cached,balance_verified=False,balance_cached=bool(cached),**self._payment_fields(self.basket.rows(address)))
             self.worker=Thread(target=self._sync_worker,args=(address,),daemon=True)
             self.worker.start()
-        with self.snapshot_lock:
-            snapshot=dict(self.snapshot)
+        with self.payment_lock:
+            with self.snapshot_lock:
+                snapshot=dict(self.snapshot)
+            if not self._ready(address):
+                snapshot["balance_verified"]=False
+                snapshot["balance_cached"]=bool(snapshot.get("spendable_next_block_atoms") is not None)
         if snapshot.get("reserved_transfer_atoms") and snapshot.get("spendable_next_block_atoms") is not None:
             snapshot["available_after_reservation_atoms"]=str(max(0,int(snapshot["spendable_next_block_atoms"])-int(snapshot["reserved_transfer_atoms"])))
         return dict(snapshot,wallet_exists=True,address=address,network="online",transfer_available=bool(snapshot.get("balance_verified")),
