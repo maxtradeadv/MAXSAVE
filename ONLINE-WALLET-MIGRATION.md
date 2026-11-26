@@ -105,3 +105,10 @@ Latest CI snapshot:
 - afd41a1: restored exact ci.yml blob 4d95f27c0d63313366d24ae80992db5bcf79df2e from green fc4608d. Both local integration tests unchanged. Extra dependency step removed; relies on same runner environment as verified baseline.
 - afd41a1 run 45855073200: queued at check time. Do not claim latest CI green until all five jobs complete.
 - Verified baseline fc4608d remains 5/5 jobs and 2/2 Workerd integration tests PASS. Release HOLD; no production deployment or changes to consensus/mobile branch.
+
+## READY FOR MOBILE INTEGRATION
+
+- Release gate for entering mobile integration testing: PASS. Both recovery runs afd41a1 (45855073200) and b19b7c5 (45855110455) completed successfully, five jobs each (10/10).
+- Local Workerd/SQLite persistence and signed HTTP payment integration tests retained and passed in CI.
+- Wallet Online is READY FOR MOBILE INTEGRATION (testing only). Actual RandomX block confirmation and cross-device/mobile payment remain to be verified.
+- No merge or production deployment authorized. Consensus and research/mobile-miner remain unchanged. Production release remains HOLD.
