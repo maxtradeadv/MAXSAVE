@@ -12,7 +12,8 @@ export default {async fetch(request,env){
   headers["Content-Type"]="application/json";
  }
  try {
-  const response=await env.COIN.fetch(new Request(upstream,{method:request.method,headers,body,redirect:"error"}));
+  const response=await env.COIN.fetch(new Request(upstream,{method:request.method,headers,body,redirect:"manual"}));
+  if(response.status>=300&&response.status<400)return Response.json({error:"Unexpected coin redirect"},{status:502});
   return response;
  } catch(e) {
   return Response.json({error:"Coin service binding failed",detail:String(e).slice(0,240)},{status:502,headers:{"Cache-Control":"no-store"}});
