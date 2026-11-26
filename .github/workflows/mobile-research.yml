@@ -1,0 +1,39 @@
+name: Mobile RandomX feasibility
+on:
+  push:
+    branches: [research/mobile-miner]
+    paths: ['research/mobile-miner/**', '.github/workflows/mobile-research.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rounding:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Native rounding baseline
+        run: |
+          g++ -O2 -frounding-math research/mobile-miner/rounding_probe.cpp -o /tmp/native-probe
+          /tmp/native-probe
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: '3.1.64'
+      - name: WASM rounding diagnostic
+        run: |
+          em++ -O2 -frounding-math research/mobile-miner/rounding_probe.cpp -o /tmp/wasm-probe.js
+          node /tmp/wasm-probe.js
+  compile-light:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: '3.1.64'
+      - name: Fetch same RandomX revision as desktop
+        run: |
+          git clone https://github.com/tevador/RandomX.git upstream-randomx
+          git -C upstream-randomx checkout --detach aaafe71322df6602c21a5c72937ac284724ae561
+      - name: Attempt unmodified portable RandomX build
+        run: |
+          emcmake cmake -S upstream-randomx -B build-wasm -DCMAKE_BUILD_TYPE=Release -DARCH=default
+          cmake --build build-wasm --target randomx --parallel 2
