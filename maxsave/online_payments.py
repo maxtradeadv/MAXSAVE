@@ -1,6 +1,7 @@
 """Durable online payment basket. No wallet keys or passwords are persisted."""
 import json
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from hashlib import sha256
 from maxsave.ledger import _apply_transaction, encode_payload, spend_message
@@ -43,19 +44,27 @@ def select_transactions(parent, candidates, genesis, miner):
         selected.append(tx)
     return selected
 
+@contextmanager
+def connection(path):
+    db=sqlite3.connect(str(path),timeout=5)
+    try:
+        with db:yield db
+    finally:
+        db.close()
+
 class Basket:
     def __init__(self,path):
         self.path=path
-        with sqlite3.connect(str(path),timeout=5) as db:
+        with connection(path) as db:
             db.execute("CREATE TABLE IF NOT EXISTS payments (id TEXT PRIMARY KEY, address TEXT NOT NULL, job TEXT NOT NULL, tx TEXT NOT NULL)")
     def rows(self,address):
-        with sqlite3.connect(str(self.path),timeout=5) as db:
+        with connection(self.path) as db:
             return [(json.loads(j),json.loads(t)) for j,t in db.execute("SELECT job,tx FROM payments WHERE address=? ORDER BY rowid",(address,))]
     def submit(self,wallet,parent,recipient,atoms,request_id,genesis):
         decode_hex(recipient,32)
         if type(atoms) is not int or atoms<=0:raise ValueError("Jumlah tidak valid")
         if not isinstance(request_id,str) or not 1<=len(request_id)<=128:raise ValueError("ID permintaan tidak valid")
-        with sqlite3.connect(str(self.path),timeout=5) as db:
+        with connection(self.path) as db:
             db.execute("BEGIN IMMEDIATE")
             previous=db.execute("SELECT address,job FROM payments WHERE id=?",(request_id,)).fetchone()
             if previous:
@@ -71,7 +80,7 @@ class Basket:
             db.execute("INSERT INTO payments VALUES (?,?,?,?)",(request_id,wallet.address,json.dumps(job),json.dumps(tx)))
             return job
     def update(self,job):
-        with sqlite3.connect(str(self.path),timeout=5) as db:
+        with connection(self.path) as db:
             db.execute("UPDATE payments SET job=? WHERE id=?",(json.dumps(job),job["request_id"]))
     def reconcile(self,address,chain,journal,genesis):
         from maxsave.ledger import _payload
@@ -101,7 +110,7 @@ class Basket:
         return jobs
 
     def pending(self):
-        with sqlite3.connect(str(self.path),timeout=5) as db:
+        with connection(self.path) as db:
             return [json.loads(t) for j,t in db.execute("SELECT job,tx FROM payments ORDER BY rowid") if json.loads(j)["state"]=="queued"]
 
 def select_packages(parent,packages,genesis,miner):
