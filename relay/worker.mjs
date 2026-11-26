@@ -44,8 +44,8 @@ export async function inspectOnline(encoded){
 export default {
   async fetch(request, env) {
     const path=new URL(request.url).pathname;
-    if(path==="/api/v2/status"||path==="/api/v2/blocks"){
-      if(request.method!=="GET"&&!(path==="/api/v2/blocks"&&request.method==="POST"))return new Response("Method not allowed",{status:405});
+    if(path==="/api/v2/status"||path==="/api/v2/blocks"||path==="/api/v2/mempool"){
+      if(request.method!=="GET"&&!((path==="/api/v2/blocks"||path==="/api/v2/mempool")&&request.method==="POST"))return new Response("Method not allowed",{status:405});
       return env.RELAY.get(env.RELAY.idFromName("randomx-v2-preview")).fetch(request);
     }
     if(path==="/api/status" && request.method==="GET") {
@@ -70,6 +70,36 @@ export class DiscoveryRelay {
     if(url.pathname==="/api/v2/status"){
       const count=this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM cache").one().n;
       return json({service:"MAXSAVE Online",genesis:await onlineGenesis(),database_ok:true,token_required:false,cached_blocks:count,ledger_authority:false,pow:"RandomX v2",emission_version:4,target_seconds:60,cache_limit:MAX_CACHE});
+    }
+    if(url.pathname==="/api/v2/mempool"){
+      const sql=this.ctx.storage.sql;
+      sql.exec("CREATE TABLE IF NOT EXISTS mempool (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, data TEXT NOT NULL, expires INTEGER NOT NULL)");
+      const now=Date.now();
+      sql.exec("DELETE FROM mempool WHERE expires<=?",now);
+      if(request.method==="GET"){
+        const after=url.searchParams.get("after")||"0";
+        if(!/^\d{1,15}$/.test(after))return json({error:"invalid cursor"},400);
+        return json({genesis:await onlineGenesis(),validated_ledger:false,packages:sql.exec("SELECT seq,id,data FROM mempool WHERE seq>? ORDER BY seq LIMIT 8",Number(after)).toArray()});
+      }
+      if(request.method!=="POST")return json({error:"method"},405);
+      const size=Number(request.headers.get("Content-Length"));
+      if(!Number.isInteger(size)||size<1||size>90000)return json({error:"invalid length"},413);
+      try{
+        const body=await request.text();
+        if(body.length>90000)return json({error:"too large"},413);
+        const m=JSON.parse(body);
+        if(m.genesis!==await onlineGenesis()||m.emission_version!==4||typeof m.data!=="string"||m.data.length>87384||!/^[A-Za-z0-9+/]+={0,2}$/.test(m.data))return json({error:"invalid frame"},400);
+        const raw=Uint8Array.from(atob(m.data),c=>c.charCodeAt(0));
+        if(raw.length>65536||btoa(String.fromCharCode(...raw))!==m.data)return json({error:"invalid package"},400);
+        const pack=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw));
+        if(!Array.isArray(pack)||!pack.length||pack.length>256||!pack.every(t=>Array.isArray(t)&&t.length===3))return json({error:"invalid package"},400);
+        const id=hex(await crypto.subtle.digest("SHA-256",raw));
+        // Advisory relay only: clients independently validate against verified UTXOs.
+        if(sql.exec("SELECT 1 FROM mempool WHERE id=?",id).toArray().length)return json({id,cached:true,validated_ledger:false});
+        if(sql.exec("SELECT COUNT(*) AS n FROM mempool").one().n>=64)return json({error:"capacity reached"},507);
+        sql.exec("INSERT OR IGNORE INTO mempool(id,data,expires) VALUES (?,?,?)",id,m.data,now+3600000);
+        return json({id,cached:true,validated_ledger:false});
+      }catch{return json({error:"invalid package"},400);}
     }
     if(url.pathname==="/api/v2/blocks"){
       const sql=this.ctx.storage.sql;
