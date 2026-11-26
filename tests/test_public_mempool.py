@@ -59,3 +59,54 @@ class PublicMempoolTests(unittest.TestCase):
             broadcast(lambda *a: {"cached": True, "id": "bad"}, package, genesis)
         with self.assertRaises(ValueError):
             fetch_packages(lambda *a: {"genesis": "bad", "packages": []}, genesis)
+
+    def test_remote_payment_and_reorg_without_local_miner(self):
+        import tempfile, sqlite3
+        from pathlib import Path
+        from types import SimpleNamespace
+        from maxsave.online_payments import Basket
+        from maxsave.public_mempool import broadcast, fetch_packages
+        from maxsave.online_history import incoming_history
+        from maxsave.ledger import encode_payload
+        sender, receiver = Wallet.generate(), Wallet.generate()
+        genesis = bytes.fromhex("ab"*32)
+        root, block = bytes(32), bytes.fromhex("01"*32)
+        coins = {"a"*64+":reward": Coin(sender.address, 10, 1)}
+        parent = SimpleNamespace(height=10,state=LedgerState(10,coins,sender.address))
+        # Basket uses dataclasses.replace, so sign against the existing Tip fixture.
+        with tempfile.TemporaryDirectory() as d:
+            basket=Basket(Path(d)/"sender.sqlite3")
+            job=basket.submit(sender,Tip(10,parent.state),receiver.address,3,"remote",genesis)
+            wire=[]
+            def api(path,body=None):
+                if body is not None:
+                    import base64, hashlib
+                    ident=hashlib.sha256(base64.b64decode(body["data"])).hexdigest()
+                    wire.append(dict(seq=1,id=ident,data=body["data"]))
+                    return dict(cached=True,id=ident)
+                return dict(genesis=genesis.hex(),packages=wire if path.endswith("=0") else [])
+            broadcast(api,basket.pending()[0],genesis)
+            selected=validated_packages(parent,fetch_packages(api,genesis),genesis,receiver.address)
+            self.assertTrue(selected)
+            updated=dict(coins)
+            for tx in selected:_apply_transaction(updated,tx,11,genesis)
+            entry=SimpleNamespace(height=11,parent=root,timestamp=1795564900,state=LedgerState(10,updated,receiver.address))
+            chain=SimpleNamespace(entries={root:parent,block:entry},tip=block)
+            chain.active_path=lambda: (block,) if chain.tip==block else ()
+            db=sqlite3.connect(":memory:")
+            try:
+                db.execute("CREATE TABLE lab_blocks (block_id BLOB, payload BLOB)")
+                db.execute("INSERT INTO lab_blocks VALUES (?,?)",(block,encode_payload(receiver.address,0,selected)))
+                journal=SimpleNamespace(db=db)
+                self.assertEqual(basket.reconcile(sender.address,chain,journal,genesis)[0][0]["state"],"succeeded")
+                self.assertEqual(incoming_history(sender.address,chain,journal,genesis),[])
+                self.assertEqual(incoming_history(receiver.address,chain,journal,genesis)[0]["atoms"],"3")
+                chain.tip=root
+                self.assertEqual(incoming_history(receiver.address,chain,journal,genesis),[])
+                recovered=basket.reconcile(sender.address,chain,journal,genesis)[0][0]
+                self.assertEqual(recovered["state"],"queued")
+                self.assertEqual(recovered["txid"],job["txid"])
+                self.assertNotIn("block",recovered)
+                self.assertEqual(Basket(Path(d)/"sender.sqlite3").pending(),[selected])
+            finally:
+                db.close()
