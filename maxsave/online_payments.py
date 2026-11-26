@@ -5,10 +5,30 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from maxsave.ledger import _apply_transaction, encode_payload, spend_message
 from maxsave.signing import decode_hex
-from maxsave.wallet import balance_for
+from maxsave.wallet import balance_for, FragmentedBalance
+from dataclasses import replace
+from maxsave.wallet_ui import InsufficientSpendableBalance
 
 def txid(tx, genesis):
     return sha256(sha256(spend_message(tx[0],tx[1],genesis)).digest()).hexdigest()
+
+def prepare_package(wallet,parent,recipient,atoms,genesis):
+    working=replace(parent,state=replace(parent.state,coins=dict(parent.state.coins)))
+    package=[]
+    while True:
+        try:
+            final=wallet.transfer(working,recipient,atoms,genesis_id=genesis)
+        except FragmentedBalance as exc:
+            tx=wallet.transfer(working,wallet.address,exc.limit,genesis_id=genesis)
+            _apply_transaction(working.state.coins,tx,parent.height+1,genesis)
+            package.append(tx)
+        else:
+            package.append(final)
+            if len(encode_payload(wallet.address,0,package))>65536:
+                raise ValueError("Paket transfer melebihi kapasitas blok; belum masuk basket.")
+            return package
+        if len(encode_payload(wallet.address,0,package))>65536:
+            raise ValueError("Paket transfer melebihi kapasitas blok; belum masuk basket.")
 
 def select_transactions(parent, candidates, genesis, miner):
     coins=dict(parent.state.coins) if parent.state else {}
@@ -44,9 +64,10 @@ class Basket:
                 return job
             for (j,) in db.execute("SELECT job FROM payments WHERE address=?",(wallet.address,)):
                 if json.loads(j)["state"]=="queued":raise ValueError("Masih ada transfer dalam basket")
-            if atoms>balance_for(wallet.address,parent).spendable_next_block:raise ValueError("Saldo berubah; periksa nominal dan konfirmasi ulang")
-            tx=wallet.transfer(parent,recipient,atoms,genesis_id=genesis)
-            job=dict(request_id=request_id,recipient=recipient,atoms=str(atoms),state="queued",stage="miner",submitted_at=datetime.now(timezone.utc).isoformat(),txid=txid(tx,genesis))
+            available=balance_for(wallet.address,parent).spendable_next_block
+            if atoms>available:raise InsufficientSpendableBalance(available,atoms)
+            tx=prepare_package(wallet,parent,recipient,atoms,genesis)
+            job=dict(request_id=request_id,recipient=recipient,atoms=str(atoms),state="queued",stage="miner",submitted_at=datetime.now(timezone.utc).isoformat(),txid=txid(tx[-1],genesis))
             db.execute("INSERT INTO payments VALUES (?,?,?,?)",(request_id,wallet.address,json.dumps(job),json.dumps(tx)))
             return job
     def update(self,job):
@@ -59,19 +80,39 @@ class Basket:
         for bid,raw in journal.db.execute("SELECT block_id,payload FROM lab_blocks"):
             if bid not in active:continue
             for tx in _payload(raw)[2]:
-                included[txid(tx,genesis)]=chain.entries[bid].height
+                included[txid(tx,genesis)]=(chain.entries[bid].height,bid.hex())
         tip=chain.entries[chain.tip]
         jobs=[]
         for job,tx in self.rows(address):
             if job["txid"] in included:
-                job.update(state="succeeded",height=included[job["txid"]])
+                height,block=included[job["txid"]]
+                job.update(state="succeeded",height=height,block=block)
+                job.pop("error",None)
             elif job["state"]=="succeeded":
                 job.update(state="reorged",error="Transfer keluar dari rantai aktif; periksa kembali")
             elif job["state"]=="queued":
                 coins=dict(tip.state.coins) if tip.state else {}
-                try:_apply_transaction(coins,tx,tip.height+1,genesis)
+                try:
+                    for item in tx:_apply_transaction(coins,item,tip.height+1,genesis)
                 except ValueError:
                     job.update(state="failed",error="Input tidak lagi tersedia pada rantai aktif")
             self.update(job)
             jobs.append((job,tx))
         return jobs
+
+    def pending(self):
+        with sqlite3.connect(str(self.path),timeout=5) as db:
+            return [json.loads(t) for j,t in db.execute("SELECT job,tx FROM payments ORDER BY rowid") if json.loads(j)["state"]=="queued"]
+
+def select_packages(parent,packages,genesis,miner):
+    coins=dict(parent.state.coins) if parent.state else {}
+    selected=[]
+    for package in packages:
+        trial=dict(coins)
+        try:
+            for tx in package:_apply_transaction(trial,tx,parent.height+1,genesis)
+            if len(encode_payload(miner,0,selected+package))>65536:continue
+        except (ValueError,TypeError,IndexError,OverflowError):continue
+        coins=trial
+        selected.extend(package)
+    return selected
