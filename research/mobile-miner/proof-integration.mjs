@@ -1,0 +1,35 @@
+// Offline browser proof integration; lab target is never used by a network client.
+import {HeaderChain,unhex,hex,decode} from "./header-chain.mjs";
+import {nextLedger} from "./ledger.mjs";
+export async function runProofTest(){
+ const v=await (await fetch("./proof-vectors.json")).json();
+ const worker=new Worker("./proof-worker.js");
+ let seq=0;
+ const hash=(key,raw)=>new Promise((resolve,reject)=>{
+  const id=++seq;
+  const timer=setTimeout(()=>{worker.terminate();reject(Error("proof timeout"));},120000);
+  worker.onmessage=e=>{clearTimeout(timer);if(e.data.id!==id||e.data.error)reject(Error(e.data.error||"unexpected response"));else resolve(unhex(e.data.digest));};
+  worker.onerror=e=>{clearTimeout(timer);reject(Error(e.message));};
+  worker.postMessage({id,key:hex(key),raw:hex(raw)});
+ });
+ try{
+  const chain=await HeaderChain.create(hash,nextLedger);
+  if(chain.id!==v.genesis)throw Error("genesis mismatch");
+  // Explicit isolated fixture override; no live target or network submission.
+  chain.entries.get(chain.id).target=BigInt(v.target);
+  let accepted=0,rejected=0;
+  for(const row of v.rows){
+   const raw=unhex(row.raw),payload=unhex(row.payload),ctx=await chain.context(decode(raw).parent);
+   if(hex(ctx.key)!==v.key)throw Error("epoch key mismatch");
+   const digest=await hash(ctx.key,raw);
+   if(hex(digest)!==row.digest)throw Error("native/WASM proof mismatch");
+   const previous=chain.tip;
+   try{await chain.accept(raw,payload,decode(raw).timestamp);}
+   catch(e){if(row.valid||e.message!=="invalid proof"||chain.tip!==previous)throw e;rejected++;continue;}
+   if(!row.valid)throw Error("invalid proof accepted");
+   accepted++;
+  }
+  if(accepted!==4)throw Error("unexpected height");
+  return {accepted,rejected,height:chain.entries.get(chain.tip).height};
+ }finally{worker.terminate();}
+}
