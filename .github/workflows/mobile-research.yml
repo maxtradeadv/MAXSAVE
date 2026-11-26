@@ -101,3 +101,5 @@ jobs:
         run: |
           python research/mobile-miner/emission_vectors.py > /tmp/emission-vectors.json
           node research/mobile-miner/emission-smoke.mjs /tmp/emission-vectors.json
+      - name: Compare browser and desktop ledger accounting
+        run: node research/mobile-miner/ledger-smoke.mjs /tmp/header-vectors.json
