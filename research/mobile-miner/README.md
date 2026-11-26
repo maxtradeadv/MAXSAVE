@@ -8,8 +8,8 @@ Goal: opt-in CPU mining on iPhone 12 Safari and Android browsers, using the iden
 | M02 | Isolate mobile experiment | DONE | research/mobile-miner branch; no production deploy |
 | M03 | WASM light-mode build feasibility | DONE | Compile pinned upstream without native JIT or assembly; report unsupported floating-point semantics rather than alter proof |
 | M04 | Native/WASM parity | INITIAL 8/8 PASS | Identical hashes for native vectors and varied headers, keys, nonces; include floating-point rounding edge cases |
-| M05 | Safari worker benchmark | CI SUBMITTED | Explicit user start/stop, one worker, memory and responsiveness; no hidden/background mining |
-| M06 | Browser consensus verifier | TODO | Independently validate history, cumulative work, difficulty activation, reward and epoch key |
+| M05 | Safari worker benchmark | BROWSER CI PASS | Explicit user start/stop, one worker, memory and responsiveness; no hidden/background mining |
+| M06 | Browser consensus verifier | HEADER PARITY PASS; LEDGER PENDING | Independently validate history, cumulative work, difficulty activation, reward and epoch key |
 | M07 | Mobile job and submission | TODO | Construct canonical payload/header; reject stale or invalid proofs; no trusted remote PoW substitution |
 | M08 | Wallet UI integration | TODO | Public address only; no private keys transmitted; verified balance |
 | M09 | Real iPhone 12 test | TODO | Record iOS version, memory, H/s, thermal observations and suspend behavior |
@@ -22,3 +22,5 @@ Initial scope: isolated research only. No changes to genesis, rewards, existing 
 
 ## Verified progress
 SoftFloat-backed WASM matched all eight native RandomX V2 diagnostic hashes in run 45760127465. This is initial parity, not exhaustive consensus verification. Browser smoke tests and a bounded opt-in benchmark package are now submitted to CI. No deployment to the live network; real iPhone testing remains pending.
+
+Browser CI passed Chromium (2.44 H/s) and WebKit (2.31 H/s) on GitHub runners in run 45767013080; these are not iPhone measurements. Header parity passed 2,100 Python reference vectors in run 45779380165 using mock proof to isolate header rules. Reward, transactions, full ledger verification and integrated live RandomX replay remain pending. No production deployment.
