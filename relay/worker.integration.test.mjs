@@ -48,3 +48,20 @@ test("signed payment crosses local HTTP relay into independent miner",async()=>{
   assert.match(stdout,/PASS: local HTTP relay/);
  }finally{await mf.dispose();}
 });
+
+// Synthetic archive rows test storage migration and raw retrieval, not proof validity.
+test("online archive preserves legacy rows and supports indexed lookup",async()=>{
+ const mf=new Miniflare({modules:true,scriptPath:"relay/worker.mjs",compatibilityDate:"2026-08-06",durableObjects:{RELAY:{className:"DiscoveryRelay",useSQLite:true}}});
+ try{
+  const base="http://localhost/api/v2/",status=await (await mf.dispatchFetch(base+"status")).json();
+  assert.equal(status.archive_bytes,0);assert.ok(status.cache_limit>1024);assert.equal(status.ledger_authority,false);
+  const payload=Buffer.from("archive fixture"),raw=Buffer.alloc(120);raw.write("MSVPOW02");Buffer.from(status.genesis,"hex").copy(raw,8);createHash("sha256").update(payload).digest().copy(raw,40);
+  const id=createHash("sha256").update(createHash("sha256").update(raw).digest()).digest("hex"),data=Buffer.concat([raw,payload]).toString("base64");
+  const body=JSON.stringify({genesis:status.genesis,emission_version:4,data});
+  const post=()=>mf.dispatchFetch(base+"blocks",{method:"POST",headers:{"content-type":"application/json","content-length":String(Buffer.byteLength(body))},body});
+  assert.equal((await post()).status,200);assert.equal((await post()).status,200);
+  const result=await (await mf.dispatchFetch(base+"block?id="+id)).json();assert.equal(result.block.data,data);assert.equal(result.validated_ledger,false);
+  const next=await (await mf.dispatchFetch(base+"status")).json();assert.equal(next.cached_blocks,1);assert.equal(next.archive_bytes,data.length);
+  assert.equal((await mf.dispatchFetch(base+"block?id=invalid")).status,400);
+ }finally{await mf.dispose();}
+});

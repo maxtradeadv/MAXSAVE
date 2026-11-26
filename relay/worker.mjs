@@ -1,6 +1,8 @@
 // Public bounded Discovery testnet relay. No ledger authority or wallet API.
 const MAX_CLIENTS = 8;
-const MAX_CACHE = 1024;
+const MAX_CACHE = 1024; // legacy Discovery only
+const ONLINE_ARCHIVE_BYTES = 128 * 1024 * 1024;
+const ONLINE_ARCHIVE_ROWS = 1000000; // secondary safety bound, not a consensus limit
 const hex = a => Array.from(new Uint8Array(a), x => x.toString(16).padStart(2,"0")).join("");
 const digest = async a => new Uint8Array(await crypto.subtle.digest("SHA-256",await crypto.subtle.digest("SHA-256",a)));
 const json = (data,status=200) => Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
@@ -57,7 +59,7 @@ export function validPackageShape(pack){
 export default {
   async fetch(request, env) {
     const path=new URL(request.url).pathname;
-    if(path==="/api/v2/status"||path==="/api/v2/blocks"||path==="/api/v2/mempool"){
+    if(path==="/api/v2/status"||path==="/api/v2/blocks"||path==="/api/v2/mempool"||path==="/api/v2/block"){
       if(request.method!=="GET"&&!((path==="/api/v2/blocks"||path==="/api/v2/mempool")&&request.method==="POST"))return new Response("Method not allowed",{status:405});
       return env.RELAY.get(env.RELAY.idFromName("randomx-v2-preview")).fetch(request);
     }
@@ -78,11 +80,24 @@ export class DiscoveryRelay {
     this.ctx=ctx; this.env=env;
     if(ctx.storage?.sql) ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS cache (seq INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, parent TEXT NOT NULL, data TEXT NOT NULL)");
   }
+  archiveStats(){
+    const sql=this.ctx.storage.sql;
+    sql.exec("CREATE TABLE IF NOT EXISTS archive_stats (id INTEGER PRIMARY KEY CHECK(id=1), n INTEGER NOT NULL, bytes INTEGER NOT NULL)");
+    sql.exec("INSERT OR IGNORE INTO archive_stats SELECT 1,COUNT(*),COALESCE(SUM(length(data)),0) FROM cache");
+    return sql.exec("SELECT n,bytes FROM archive_stats WHERE id=1").one();
+  }
   async fetch(request) {
     const url=new URL(request.url);
+    if(url.pathname==="/api/v2/block"){
+      if(request.method!=="GET")return json({error:"method"},405);
+      const id=url.searchParams.get("id")||"";
+      if(!/^[a-f0-9]{64}$/.test(id))return json({error:"invalid block id"},400);
+      const row=this.ctx.storage.sql.exec("SELECT seq,id,parent,data FROM cache WHERE id=?",id).toArray()[0];
+      return row?json({validated_ledger:false,block:row}):json({error:"not found"},404);
+    }
     if(url.pathname==="/api/v2/status"){
-      const count=this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM cache").one().n;
-      return json({service:"MAXSAVE Online",genesis:await onlineGenesis(),database_ok:true,token_required:false,cached_blocks:count,ledger_authority:false,pow:"RandomX v2",emission_version:4,target_seconds:60,cache_limit:MAX_CACHE});
+      const stats=this.archiveStats();const count=stats.n;
+      return json({service:"MAXSAVE Online",genesis:await onlineGenesis(),database_ok:true,token_required:false,cached_blocks:count,ledger_authority:false,pow:"RandomX v2",emission_version:4,target_seconds:60,cache_limit:ONLINE_ARCHIVE_ROWS,archive_bytes:stats.bytes,archive_byte_limit:ONLINE_ARCHIVE_BYTES});
     }
     if(url.pathname==="/api/v2/mempool"){
       const sql=this.ctx.storage.sql;
@@ -134,8 +149,21 @@ export class DiscoveryRelay {
           if(m.genesis!==await onlineGenesis()||!validMessage(JSON.stringify({...m,type:"block"})))return json({error:"invalid frame"},400);
           const {id,parent}=await inspectOnline(m.data);
           if(parent!==await onlineGenesis()&&!sql.exec("SELECT 1 FROM cache WHERE id=?",parent).toArray().length)return json({error:"unknown parent"},409);
-          if(sql.exec("SELECT COUNT(*) AS n FROM cache").one().n>=MAX_CACHE&&!sql.exec("SELECT 1 FROM cache WHERE id=?",id).toArray().length)return json({error:"capacity reached"},507);
-          sql.exec("INSERT OR IGNORE INTO cache(id,parent,data) VALUES (?,?,?)",id,parent,m.data);
+          // Acknowledgement remains advisory. Never delete existing ancestors to make room.
+          if(sql.exec("SELECT 1 FROM cache WHERE id=?",id).toArray().length)return json({id,cached:true,validated_ledger:false});
+          const stats=this.archiveStats();
+          if(stats.n>=ONLINE_ARCHIVE_ROWS||stats.bytes+m.data.length>ONLINE_ARCHIVE_BYTES)return json({error:"archive capacity reached"},507);
+          // A global rate limit bounds new unverified writes, not consensus validity.
+          sql.exec("CREATE TABLE IF NOT EXISTS block_admission (id INTEGER PRIMARY KEY CHECK(id=1), window INTEGER NOT NULL, count INTEGER NOT NULL)");
+          const window=Math.floor(Date.now()/60000);
+          sql.exec("INSERT OR IGNORE INTO block_admission VALUES (1,?,0)",window);
+          sql.exec("UPDATE block_admission SET window=?,count=0 WHERE id=1 AND window<>?",window,window);
+          if(sql.exec("SELECT count FROM block_admission WHERE id=1").one().count>=64)return json({error:"block admission rate exceeded"},429);
+          this.ctx.storage.transactionSync(()=>{
+            sql.exec("INSERT INTO cache(id,parent,data) VALUES (?,?,?)",id,parent,m.data);
+            sql.exec("UPDATE archive_stats SET n=n+1,bytes=bytes+? WHERE id=1",m.data.length);
+            sql.exec("UPDATE block_admission SET count=count+1 WHERE id=1");
+          });
           return json({id,cached:true,validated_ledger:false});
         }catch{return json({error:"invalid block"},400);}
       }
