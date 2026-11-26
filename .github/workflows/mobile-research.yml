@@ -81,3 +81,19 @@ jobs:
           name: maxsave-mobile-benchmark
           path: mobile-preview/
           if-no-files-found: error
+  header-parity:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install desktop reference dependencies
+        run: python -m pip install -r requirements-local.txt
+      - name: Compare browser and desktop header rules
+        run: |
+          python research/mobile-miner/header_vectors.py > /tmp/header-vectors.json
+          node research/mobile-miner/header-smoke.mjs /tmp/header-vectors.json
