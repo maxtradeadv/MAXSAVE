@@ -38,3 +38,25 @@ CI snapshot:
 - 30a9922: success (run 45851325328)
 - b924c89: success (run 45851296901)
 - d80ebea: success (run 45846966401)
+
+## Local runtime and reservation security checkpoint
+
+- a72c3e5 and 1a055bf: shared spend view and aggregate reservation, CI PASS (45852928882, 45852943293).
+- 8c12d1a: bounded admission and shape checks; original relay fixture failed; 28232a1 updated fixture and CI passed (45853239660).
+- 4b87381: conflicting revived payment regression; CI pending until verified.
+- a7bfb7f: Miniflare/Workerd SQLite Durable Object persistence/restart integration test added.
+- 6282ce1: local runtime integration added to CI; execution not yet verified. No deployment.
+- Global admission cap is partial abuse mitigation, not complete DoS resistance; relay does not verify UTXOs or signatures.
+- Production release remains blocked by local runtime CI, cross-device transfer validation and coordinated mobile integration. No consensus or mobile branch changes.
+
+Latest CI snapshot:
+- 6282ce1: in_progress (run 45854185479)
+- a7bfb7f: in_progress (run 45854129329)
+- 4b87381: in_progress (run 45854103321)
+- 28232a1: success (run 45853239660)
+- 8c12d1a: failure (run 45853206245)
+- 1a055bf: success (run 45852943293)
+- a72c3e5: success (run 45852928882)
+- 30aeae6: success (run 45852818650)
+- fd89fc6: success (run 45852796855)
+- 7f78cc0: success (run 45852767507)
