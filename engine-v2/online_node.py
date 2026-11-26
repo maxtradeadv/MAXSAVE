@@ -12,7 +12,8 @@ from mining_scheduler import MiningScheduler
 from maxsave.ledger import encode_payload
 from maxsave.local import wallet_writer, MINER_LOGO, MINER_INTRO, _format_msv
 from maxsave.wallet import balance_for
-from maxsave.online_payments import Basket,select_packages
+from maxsave.online_payments import Basket
+from maxsave.public_mempool import fetch_packages, validated_packages
 from maxsave.network import default_data_dir
 from maxsave.annual_emission import annual_progress, CAP, HORIZON_SECONDS
 from maxsave.signing import decode_hex
@@ -142,6 +143,20 @@ def main():
         last_report=now
     a.wallet_data_dir.mkdir(parents=True,exist_ok=True,mode=0o700)
     basket=Basket(a.wallet_data_dir/"online-payments-v2.sqlite3")
+    remote_packages=[]
+    next_mempool_poll=0
+    def payment_transactions(parent):
+        nonlocal remote_packages,next_mempool_poll
+        now=time.monotonic()
+        if now>=next_mempool_poll:
+            next_mempool_poll=now+10
+            try:
+                remote_packages=fetch_packages(api,GENESIS)
+            except (OSError,ValueError,TypeError,KeyError):
+                # Old relay or transient failure: local mining still works.
+                pass
+        return validated_packages(parent,basket.pending()+remote_packages,GENESIS,a.address)
+
     with wallet_writer(a.data_dir),Verifier(a.native) as verify:
         with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT) as db:
             cursor=sync(db,0,retry=True)
@@ -164,7 +179,7 @@ def main():
                     now=int(time.time())
                     if now<=parent.timestamp:time.sleep(1);continue
                     target,key=db.chain.context(parent.block_id)
-                    transactions=select_packages(parent,basket.pending(),GENESIS,a.address)
+                    transactions=payment_transactions(parent)
                     payload=encode_payload(a.address,0,transactions)
                     header=ResearchHeader(parent.block_id,sha256(payload).digest(),target,now,0)
                     miner.set_job(header,key)
@@ -192,7 +207,7 @@ def main():
                         old=db.chain.tip
                         cursor=sync(db,cursor,retry=True)
                         if int(time.time())-header.timestamp>=60:break
-                        if db.chain.tip==old and transactions!=select_packages(db.chain.entries[db.chain.tip],basket.pending(),GENESIS,a.address):
+                        if db.chain.tip==old and transactions!=payment_transactions(db.chain.entries[db.chain.tip]):
                             log("net","payment basket changed · refreshing job")
                             break
                         if db.chain.tip!=old:
