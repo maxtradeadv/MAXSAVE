@@ -67,3 +67,11 @@ Sources: GitHub Actions run IDs above, branch source and trackers ONLINE-WALLET-
 - Follow-up 08dc1c28686342273fe6bbb6a0695f642add091e: native RandomX mined reward funding, Ed25519 signed payment and independent Python journal replay, browser WASM replay and package selection, block ID and receiver balance parity; bounded laboratory target, no live transaction submission. Added mempool fetch timeout. COMMITTED, not yet verified.
 - Coin deployment remains unchanged. Mobile production still last verified 8484600; do not promote experimental changes before CI and source review. Actual public-chain mobile-mined payment plus independent Wallet Online confirmation and physical iPhone/Android tests remain PENDING.
 - No changes to genesis, reward, difficulty, existing consensus validation rules, or Wallet Online implementation; no merge or deployment in this update. Mainnet HOLD remains.
+
+## Parallel replay and browser regression follow-up — 2026-11-26
+
+- Mobile mempool 2e84fcc: general run 45856977886 and mobile feasibility 45856977903 SUCCESS; skip reimplementation.
+- Signed payment 08dc1c2: native exact parity PASS 8/8; browser CI 45857353689 failed payment selection mismatch. Browser Ed25519 capability is a suspected cause, not yet confirmed.
+- c0d163a: upgraded pinned Playwright to 1.55.0, added direct ledger diagnostic, bounded mempool polling to three seconds total and cached selected payload per parent for ten seconds. Verification pending (45858098000, 45858098029).
+- c8875f1417b921400c94c7108cabd31b11927af5: implemented opt-in bounded two-worker RandomX replay, exact key/header binding with serial validation and fallback, cache and incremental sync integration, worker postMessage cleanup. Added real WASM serial/parallel ledger state parity, timing and injected worker failure regression tests. COMMITTED, CI not yet verified. No consensus rule or constant modifications.
+- Mobile preview deployment remains gated on successful CI and security review; live Coin Worker unchanged. Actual public-chain payment and physical device tests remain pending.
