@@ -160,13 +160,16 @@ async function run(state,address){
  }
  m.replayMs=performance.now()-replayStart;const syncStart=performance.now();
  display("Sinkronisasi blok tambahan · cursor "+cursor);await sync();m.syncMs=performance.now()-syncStart;m.readyMs=performance.now()-m.started;
+ let pendingPayload=null;
  async function paymentPayload(parent){
-  const packages=[];let after=0;
+  if(pendingPayload?.parent===parent.id&&performance.now()-pendingPayload.at<10000)return pendingPayload.payload;
+  const packages=[];let after=0;const deadline=performance.now()+3000;
   try{
    for(let page=0;page<8;page++){
     check();
     const ctl=new AbortController(),abort=()=>ctl.abort();
-    state.abort.signal.addEventListener("abort",abort,{once:true});const timer=setTimeout(abort,3000);
+    if(performance.now()>=deadline)break;
+    state.abort.signal.addEventListener("abort",abort,{once:true});const timer=setTimeout(abort,Math.max(1,deadline-performance.now()));
     let res,text;try{res=await fetch("/api/v2/mempool?after="+after,{cache:"no-store",signal:ctl.signal});if(!res.ok)break;text=await res.text();}finally{clearTimeout(timer);state.abort.signal.removeEventListener("abort",abort);}
     if(text.length>750000)break;
     const value=JSON.parse(text);
@@ -179,7 +182,7 @@ async function run(state,address){
     }
    }
   }catch{check();}
-  check();return selectPackages(parent,packages,chain.id,address);
+  check();const payload=await selectPackages(parent,packages,chain.id,address);check();pendingPayload={parent:parent.id,at:performance.now(),payload};return payload;
  }
  let dual=dualAllowed(state.dual,navigator.deviceMemory,navigator.hardwareConcurrency);
  m.workerMode=dual?"2 (experimental)":"1";

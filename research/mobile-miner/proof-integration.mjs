@@ -62,6 +62,8 @@ export async function runProofTest(){
    const raw=unhex(row.raw),data=unhex(row.payload),ctx=await payChain.context(decode(raw).parent);
    if(hex(await hash(ctx.key,raw))!==row.digest)throw Error("payment native proof mismatch");
    if(i===payment.rows.length-1){
+    // Direct ledger validation reports the real signature/UTXO error before selection can hide it.
+    await nextLedger(payChain,payChain.entries.get(payChain.tip),data,payment.block);
     const selected=await selectPackages(payChain.entries.get(payChain.tip),[unhex(payment.package)],payChain.id,payment.sender);
     if(hex(selected)!==row.payload)throw Error("payment selection mismatch");
    }

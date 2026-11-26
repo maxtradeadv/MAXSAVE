@@ -85,7 +85,7 @@ jobs:
           mkdir -p /tmp/mobile-browser-test
           cp research/mobile-miner/browser-smoke.cjs /tmp/mobile-browser-test/
           cd /tmp/mobile-browser-test
-          npm install --no-save playwright@1.51.1
+          npm install --no-save playwright@1.55.0
           npx playwright install --with-deps chromium webkit
           node browser-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview"
       - name: Package public online dashboard (remove internal test fixtures)
