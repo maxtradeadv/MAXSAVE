@@ -92,6 +92,9 @@ class Basket:
                 included[txid(tx,genesis)]=(chain.entries[bid].height,bid.hex())
         tip=chain.entries[chain.tip]
         jobs=[]
+        # Revalidate pending payments in durable submission order against a shared view.
+        # A reorg can revive multiple payments spending the same input.
+        available_coins=dict(tip.state.coins) if tip.state else {}
         for job,tx in self.rows(address):
             if job["txid"] in included:
                 height,block=included[job["txid"]]
@@ -101,12 +104,13 @@ class Basket:
                 was_confirmed=job["state"] in ("succeeded","reorged")
                 job.pop("height",None)
                 job.pop("block",None)
-                coins=dict(tip.state.coins) if tip.state else {}
+                coins=dict(available_coins)
                 try:
                     for item in tx:_apply_transaction(coins,item,tip.height+1,genesis)
                 except ValueError:
                     job.update(state="reorged" if was_confirmed else "failed",error="Input tidak lagi tersedia pada rantai aktif")
                 else:
+                    available_coins=coins
                     job.update(state="queued",stage="miner")
                     job.pop("error",None)
             self.update(job)
