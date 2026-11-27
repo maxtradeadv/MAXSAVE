@@ -137,3 +137,7 @@ Incremental history CI 45999087126 failed on four Python jobs because existing l
 ## Multi-block payment migration (PR #96)
 
 Persist complete signed consolidation plan; select next bounded ordered package against independently validated active history, skipping only included transaction IDs. Wallet relay sends next package; miner derives read-only local branch projection (does not persist job transitions), final recipient transaction alone confirms payment. Existing reservation and failed-job behavior retained. Single transaction and per-plan 4096-step limits retained. Targeted fragmented full-balance/restart regression added. Reorg and cross-device lifecycle require integration review; prior signed relay bytes cannot be revoked. No consensus change or production deployment.
+
+## Inbound absolute receive deadline (PR #46 migration)
+
+Reuse historical PR #46 monotonic whole-frame deadline for current HTTP service. One five-second read budget covers request line, headers and body; each raw socket read uses remaining time, truncated POST rejected, aggregate request byte budget 106384. Validation and durable storage outside receive deadline. Deterministic partial-read and incomplete-request recovery regression added. Existing serial listener, loopback/private LAN restrictions and POST rate limits retained. Outbound HTTP total deadlines, public per-source resource quotas, validation CPU budgets, identity and independent public deployment remain open. Not public Internet readiness; no consensus change or deployment.

@@ -6,6 +6,7 @@ Single request worker serializes journal access; not public Internet hardened.
 import base64
 import json
 import time
+import io
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit,parse_qs
 from pow_header_candidate import ResearchHeader
@@ -71,10 +72,46 @@ class PeerService(HTTPServer):
         self.admissions+=1
         return True
 
+FRAME_TIMEOUT=5.0
+MAX_HEADER_BYTES=16384
+
+class DeadlineReader(io.RawIOBase):
+    """One monotonic receive deadline across every buffered socket read."""
+    def __init__(self,sock,deadline):
+        super().__init__()
+        self.sock=sock
+        self.deadline=deadline
+        self.remaining_bytes=MAX_HEADER_BYTES+90000
+
+    def readable(self):return True
+
+    def readinto(self,buffer):
+        remaining=self.deadline-time.monotonic()
+        if remaining<=0:raise TimeoutError("peer request deadline exceeded")
+        if self.remaining_bytes<=0:raise ValueError("peer request byte budget")
+        self.sock.settimeout(remaining)
+        size=self.sock.recv_into(memoryview(buffer)[:self.remaining_bytes])
+        self.remaining_bytes-=size
+        return size
+
 class Handler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
-        self.connection.settimeout(5)
+        self.rfile.close()
+        self.deadline=time.monotonic()+FRAME_TIMEOUT
+        self.rfile=io.BufferedReader(DeadlineReader(self.connection,self.deadline))
+        self.connection.settimeout(FRAME_TIMEOUT)
+
+    def handle(self):
+        # HTTP/1.0 response closes after one request; no deadline renewal.
+        try:super().handle()
+        except (OSError,ValueError):self.close_connection=True
+
+    def reception_complete(self):
+        if time.monotonic()>self.deadline:raise TimeoutError("peer request deadline exceeded")
+        # Native validation and durable storage are outside the receive budget.
+        self.connection.settimeout(FRAME_TIMEOUT)
+
     def log_message(self,*args):pass
     def reply(self,obj,status=200):
         raw=json.dumps(obj,separators=(",",":")).encode("ascii")
@@ -86,6 +123,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
     def do_GET(self):
         try:
+            self.reception_complete()
             u=urlsplit(self.path)
             if len(self.path)>1024:raise ValueError("path")
             s=self.server
@@ -150,7 +188,10 @@ class Handler(BaseHTTPRequestHandler):
             if not 1<=n<=90000:raise ValueError("length")
             s=self.server
             if not s.admit():return self.reply({"error":"rate limit"},429)
-            body=json.loads(self.rfile.read(n))
+            encoded=self.rfile.read(n)
+            if len(encoded)!=n:raise ValueError("truncated peer body")
+            self.reception_complete()
+            body=json.loads(encoded)
             if body.get("genesis")!=s.genesis.hex() or body.get("emission_version")!=4:raise ValueError("network")
             data=body["data"]
             if not isinstance(data,str) or len(data)>87600:raise ValueError("frame")
