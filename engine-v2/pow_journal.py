@@ -12,6 +12,30 @@ class IndexedConsensusChain(ConsensusChain):
             return self.entries[self.entries.ancestor_id(parent,height)]
         return super().ancestor(parent,height)
 
+    def _header_entry(self,key):
+        from disk_entries import DiskEntries
+        if isinstance(self.entries,DiskEntries):return self.entries.metadata(key)
+        return self.entries[key]
+
+    def active_path(self):
+        entry=self._header_entry(self.tip)
+        path=[]
+        while entry.height:
+            path.append(entry.block_id)
+            entry=self._header_entry(entry.parent)
+        return tuple(reversed(path))
+
+    def emission_elapsed(self,parent):
+        # Same median rule as ConsensusChain; only header metadata is needed.
+        times=[]
+        entry=parent
+        for _ in range(11):
+            times.append(entry.timestamp)
+            if entry.height==0:break
+            entry=self._header_entry(entry.parent)
+        times.sort()
+        return max(0,times[(len(times)-1)//2]-self._header_entry(self.anchor_id).timestamp)
+
 class ResearchJournal:
     def __init__(self,path,anchor_id,anchor_time,initial_target,backend,*,pow_limit,max_entries=10000,check_same_thread=True,disk_index=False):
         self.chain=IndexedConsensusChain(anchor_id,anchor_time,initial_target,backend,

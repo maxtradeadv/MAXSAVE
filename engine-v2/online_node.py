@@ -185,7 +185,7 @@ def main():
         return validated_packages(parent,basket.pending()+remote_packages,GENESIS,a.address)
 
     with wallet_writer(a.data_dir),Verifier(a.native) as verify:
-        with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT) as db:
+        with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=peers is not None) as db:
             cursor=sync_network(db,0)
             log("net",f"synchronized · height {db.chain.entries[db.chain.tip].height}")
             def show_annual(entry):

@@ -74,6 +74,16 @@ class DiskEntries(MutableMapping):
             distance-=1<<level
         return key
 
+    def metadata(self,key):
+        """Verified header metadata only; never use as a spendable ledger state."""
+        cached=self.cache.get(key)
+        if cached is not None:
+            return Entry(cached.block_id,cached.parent,cached.height,cached.timestamp,cached.target,cached.cumulative_work)
+        row=self.db.execute("SELECT parent,height,stamp,target,work FROM verified_entries WHERE id=?",(key,)).fetchone()
+        if row is None:raise KeyError(key)
+        parent,height,stamp,target,work=row
+        return Entry(key,parent,height,int(stamp),int(target),int(work))
+
     def __getitem__(self,key):
         if key in self.cache:
             self.cache.move_to_end(key)

@@ -53,3 +53,7 @@ MacBook initial run reached verified engine preparation, independent loopback se
 ## Shared verified engine cache
 
 Physical MacBook download failed at hostname resolution, then succeeded via browser ZIP. Reuse release-digest-scoped per-user cache or official named ZIP in Downloads, with existing pinned SHA-256 checked before extraction and comparison of executable bytes on every ensure_native call. Atomic cache writes; best-effort shared cache; never accept a bare existing executable or mutable checksum sidecar as trust anchor. Offline bootstrap still requires at least one authentic archive. No consensus changes. Existing trial remains on prior checkout.
+
+## Desktop replay groundwork
+
+Verified disk index exposes header-only metadata for active path enumeration and median emission timestamps, avoiding unnecessary UTXO reconstruction on those walks. Full Entry/state API and existing ancestor behavior remain unchanged. Peer-mode desktop miner uses existing scratch disk index (legacy online mode unchanged). All proofs are still replayed on restart; this is not persistent authenticated chainstate or instant resume. No consensus rule changes intended; CI parity required. MacBook Fast Mode physical log showed 325.56–329.73 H/s, versus about 3 H/s light; no independently accepted block yet reported.
