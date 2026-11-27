@@ -71,6 +71,45 @@ class PeerClient:
                         self.cursors[url]=seq
         self.resumed.add(url)
 
+    def branch_locator(self,journal):
+        """Sparse recent-to-old local active IDs, always ending at genesis."""
+        chain=journal.chain
+        tip=chain._header_entry(chain.tip)
+        out=[]
+        height=tip.height
+        step=1
+        while height>0 and len(out)<11:
+            out.append(chain.ancestor(tip.block_id,height).block_id.hex())
+            height=max(0,height-step)
+            if len(out)>=3:step*=2
+        out.append(self.genesis)
+        return out
+
+    def sync_branch(self,journal,url,now):
+        """One bounded active suffix page; never changes sequence cursor."""
+        from pow_journal import ResearchJournal
+        if not isinstance(journal,ResearchJournal):return
+        locator=self.branch_locator(journal)
+        try:
+            response=self.request(url,"branch?"+"&".join("id="+x for x in locator))
+        except HTTPError as exc:
+            if exc.code==404:return  # Legacy endpoint.
+            raise
+        if response.get("genesis")!=self.genesis or response.get("common") not in locator:
+            raise ValueError("invalid branch locator response")
+        parent=bytes.fromhex(response["common"])
+        rows=response.get("blocks")
+        if not isinstance(rows,list) or len(rows)>MAX_PAGE:raise ValueError("invalid branch page")
+        for row in rows:
+            data=row["data"]
+            if not isinstance(data,str) or len(data)>87600:raise ValueError("branch frame")
+            raw=base64.b64decode(data,validate=True)
+            if not 120<=len(raw)<=65656:raise ValueError("branch length")
+            header=ResearchHeader.decode(raw[:120])
+            if header.parent!=parent or header.block_id.hex()!=row["id"]:raise ValueError("branch linkage")
+            journal.accept(raw[:120],raw[120:],local_time=now)
+            parent=header.block_id
+
     def recover_ancestors(self,journal,parent,now,budget):
         """Bounded hash-addressed backfill from configured sources only."""
         from pow_journal import ResearchJournal
@@ -114,6 +153,8 @@ class PeerClient:
                 status=self.request(url,"status")
                 if status.get("genesis")!=self.genesis or status.get("emission_version")!=4 or status.get("database_ok") is not True:
                     raise ValueError("wrong peer network")
+                if status.get("branch_locator") is True:
+                    self.sync_branch(journal,url,now)
                 self._resume(journal,url)
                 advertised=status.get("journal_sequence")
                 if type(advertised) is int and 0<=advertised<self.cursors[url]:

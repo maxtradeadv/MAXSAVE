@@ -91,7 +91,32 @@ class Handler(BaseHTTPRequestHandler):
             s=self.server
             if u.path=="/api/v2/status":
                 tip=s.journal.chain.entries[s.journal.chain.tip]
-                return self.reply({"genesis":s.genesis.hex(),"emission_version":4,"database_ok":True,"ledger_authority":False,"archive_complete":False,"local_tip":tip.block_id.hex(),"local_height":tip.height,"journal_sequence":s.journal.db.execute("SELECT COALESCE(MAX(seq),0) FROM lab_blocks").fetchone()[0],"local_issued_atoms":str(tip.state.issued if tip.state else 0)})
+                return self.reply({"genesis":s.genesis.hex(),"emission_version":4,"database_ok":True,"ledger_authority":False,"archive_complete":False,"branch_locator":True,"local_tip":tip.block_id.hex(),"local_height":tip.height,"journal_sequence":s.journal.db.execute("SELECT COALESCE(MAX(seq),0) FROM lab_blocks").fetchone()[0],"local_issued_atoms":str(tip.state.issued if tip.state else 0)})
+            if u.path=="/api/v2/branch":
+                # Hash-addressed active suffix; independent of journal sequence.
+                # A matching locator is only a transport hint.
+                locators=parse_qs(u.query).get("id",[])
+                if not 1<=len(locators)<=12:raise ValueError("locator count")
+                ids=[]
+                for ident in locators:
+                    if len(ident)!=64:raise ValueError("locator identity")
+                    ids.append(bytes.fromhex(ident))
+                chain=s.journal.chain
+                tip=chain._header_entry(chain.tip)
+                common=None
+                for ident in ids:
+                    if ident not in chain.entries:continue
+                    entry=chain._header_entry(ident)
+                    if entry.height<=tip.height and chain.ancestor(tip.block_id,entry.height).block_id==ident:
+                        common=entry
+                        break
+                if common is None:return self.reply({"error":"no common ancestor"},404)
+                rows=[]
+                for height in range(common.height+1,min(common.height+8,tip.height)+1):
+                    ident=chain.ancestor(tip.block_id,height).block_id
+                    raw,payload=s.journal.db.execute("SELECT raw,payload FROM lab_blocks WHERE block_id=?",(ident,)).fetchone()
+                    rows.append({"id":ident.hex(),"data":base64.b64encode(raw+payload).decode("ascii")})
+                return self.reply({"genesis":s.genesis.hex(),"common":common.block_id.hex(),"tip":tip.block_id.hex(),"blocks":rows})
             if u.path=="/api/v2/block":
                 ident=parse_qs(u.query).get("id",[""])[0]
                 if len(ident)!=64:raise ValueError("block identity")
