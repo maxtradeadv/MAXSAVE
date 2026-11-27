@@ -1,5 +1,6 @@
 """Atomic local snapshot storage, not a startup replay bypass."""
 import hashlib
+import hmac
 import os
 import secrets
 import sqlite3
@@ -48,9 +49,63 @@ class ChainstateStore:
         try:
             self.db.execute("PRAGMA synchronous=FULL")
             self.db.execute("CREATE TABLE IF NOT EXISTS snapshot (id INTEGER PRIMARY KEY CHECK(id=1), genesis BLOB NOT NULL, tip BLOB NOT NULL, height INTEGER NOT NULL, rules BLOB NOT NULL, raw BLOB NOT NULL, mac BLOB NOT NULL)")
+            self.db.execute("CREATE TABLE IF NOT EXISTS snapshot_binding (id INTEGER PRIMARY KEY CHECK(id=1), count INTEGER NOT NULL, digest BLOB NOT NULL, tag BLOB NOT NULL)")
         except BaseException:
             self.db.close()
             raise
+
+    def journal_binding(self,journal):
+        """Commit to exact ordered local journal bytes and verified branch metadata.
+
+        Streaming audit, not a substitute for independently verifying the journal.
+        Include side branches and the local chain identity configuration.
+        """
+        chain=journal.chain
+        digest=hashlib.sha256(b"MSV-local-journal-binding-v1\x00")
+        def feed(raw):
+            digest.update(len(raw).to_bytes(8,"big"))
+            digest.update(raw)
+        config=journal.db.execute("SELECT config FROM lab_identity WHERE id=1").fetchone()[0]
+        feed(config.encode("utf8"))
+        count=0
+        for seq,ident,raw,payload in journal.db.execute("SELECT seq,block_id,raw,payload FROM lab_blocks ORDER BY seq"):
+            if ident not in chain.entries:raise ValueError("unverified journal entry")
+            entry=chain._header_entry(ident)
+            feed(str(seq).encode("ascii"))
+            feed(ident)
+            feed(raw)
+            feed(payload)
+            feed(entry.parent)
+            for value in (entry.height,entry.timestamp,entry.target,entry.cumulative_work):
+                feed(str(value).encode("ascii"))
+            count+=1
+        if count+1!=len(chain.entries):raise ValueError("journal entry count mismatch")
+        feed(chain.tip)
+        return count,digest.digest()
+
+    def save_bound(self,journal):
+        """Store snapshot and authenticated journal binding in one transaction."""
+        chain=journal.chain
+        entry=chain.entries[chain.tip]
+        count,digest=self.journal_binding(journal)
+        raw,mac=encode_snapshot(entry,chain.anchor_id,self.rules,self.secret)
+        tag=hmac.digest(self.secret,b"MSV-local-bound-state-v1\x00"+self.rules+chain.anchor_id+entry.block_id+count.to_bytes(8,"big")+digest+mac,"sha256")
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO snapshot VALUES (1,?,?,?,?,?,?)",(chain.anchor_id,entry.block_id,entry.height,self.rules,raw,mac))
+            self.db.execute("INSERT OR REPLACE INTO snapshot_binding VALUES (1,?,?,?)",(count,digest,tag))
+
+    def load_bound(self,journal):
+        """Audit against an already verified journal; never bypass replay."""
+        try:
+            chain=journal.chain
+            entry=chain._header_entry(chain.tip)
+            count,digest=self.journal_binding(journal)
+            row=self.db.execute("SELECT b.count,b.digest,b.tag,s.mac FROM snapshot_binding b JOIN snapshot s ON s.id=b.id WHERE b.id=1").fetchone()
+            if row is None or row[:2]!=(count,digest):return None
+            tag=hmac.digest(self.secret,b"MSV-local-bound-state-v1\x00"+self.rules+chain.anchor_id+entry.block_id+count.to_bytes(8,"big")+digest+row[3],"sha256")
+            if not hmac.compare_digest(tag,row[2]):return None
+            return self.load(genesis=chain.anchor_id,tip=entry.block_id,height=entry.height)
+        except (sqlite3.Error,ValueError,TypeError,OverflowError,KeyError,RecursionError):return None
 
     def save(self,journal):
         # Caller must own a fully independently validated live journal.
@@ -58,6 +113,7 @@ class ChainstateStore:
         entry=chain.entries[chain.tip]
         raw,mac=encode_snapshot(entry,chain.anchor_id,self.rules,self.secret)
         with self.db:
+            self.db.execute("DELETE FROM snapshot_binding")
             self.db.execute("INSERT OR REPLACE INTO snapshot VALUES (1,?,?,?,?,?,?)",(chain.anchor_id,entry.block_id,entry.height,self.rules,raw,mac))
 
     def load(self,*,genesis,tip,height):

@@ -113,3 +113,7 @@ Local-only bounded canonical snapshot codec binds UTXO state to genesis, exact b
 ## Atomic local snapshot store foundation
 
 Separate local SQLite snapshot store with synchronous FULL, atomic replacement, random local key, context-bound HMAC and conservative source/native executable fingerprint for cache invalidation. Save from independently validated journal only; load requires caller-provided expected genesis, tip and height. Failure returns no usable state for malformed rows; store initialization/key failures are explicit. Tests cover reopen, interrupted replacement, fingerprint mismatch and tampering. Not integrated into startup or block commits; no authenticated branch metadata, journal-prefix authentication, rollback defense or incremental replay bypass. Fingerprint is not signed binary authenticity. Full replay remains mandatory. No consensus or deployment changes.
+
+## Authenticated journal binding groundwork
+
+Bound snapshot mode atomically saves a HMAC commitment to exact ordered raw journal bytes, local chain identity, verified branch metadata including cumulative work, all side branches, entry count and active tip. Audit load requires an already independently replayed journal; alteration of a side-branch payload invalidates the binding. Unbound saves clear binding. Targeted regression added. Streaming digest still reads full journal; authenticated branch index restoration, incremental prefix extension, startup integration and rollback protection remain open. No replay bypass, consensus change or deployment.

@@ -32,4 +32,21 @@ class StoreTest(unittest.TestCase):
                     with store.db:store.db.execute("UPDATE snapshot SET mac=zeroblob(32)")
                     self.assertIsNone(store.load(**kw))
 
+    def test_binding_rejects_altered_side_branch(self):
+        now=int(time.time())
+        genesis=sha256(b"bound-state-lab").digest()
+        target=(1<<255)-1
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)
+            with ResearchJournal(path/"journal",genesis,now-10,target,lambda k,r:bytes(32),pow_limit=target) as journal:
+                payload=encode_payload("a"*64,0,[])
+                for nonce in (1,2):
+                    raw=ResearchHeader(genesis,sha256(payload).digest(),target,now-1,nonce).encode()
+                    journal.accept(raw,payload,local_time=now)
+                with ChainstateStore(path/"state",b"r"*32) as store:
+                    store.save_bound(journal)
+                    self.assertEqual(store.load_bound(journal),journal.chain.entries[journal.chain.tip].state)
+                    with journal.db:journal.db.execute("UPDATE lab_blocks SET payload=? WHERE block_id!=?",(b"tampered",journal.chain.tip))
+                    self.assertIsNone(store.load_bound(journal))
+
 if __name__=="__main__":unittest.main()
