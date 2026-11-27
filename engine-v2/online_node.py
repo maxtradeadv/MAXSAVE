@@ -122,18 +122,34 @@ def main():
         status=api("status",retry=True)
         if status.get("genesis")!=GENESIS.hex() or not status.get("database_ok") or status.get("token_required") is not False or status.get("emission_version")!=4:
             raise SystemExit("MAXSAVE Online cloud unavailable or wrong network")
+    synchronized_once=False
+    offline=False
+    next_peer_poll=0.0
     def sync_network(db,cursor):
+        nonlocal synchronized_once,offline,next_peer_poll
         if peers is None:return sync(db,cursor,retry=True)
-        # Refuse to begin a mining job when no source completed a bounded sync.
+        if synchronized_once and time.monotonic()<next_peer_poll:return cursor
+        # Initial bootstrap must complete. After that, keep mining the validated
+        # local tip during partitions; the normal cumulative-work rule resolves forks.
         while not peers.sync(db,int(time.time())):
-            print("[net] no synchronized peer; retrying",flush=True)
+            if synchronized_once:
+                if not offline:print("[net] peer unavailable · mining verified local branch; rewards provisional",flush=True)
+                offline=True
+                next_peer_poll=time.monotonic()+5
+                return cursor
+            print("[net] initial peer synchronization pending",flush=True)
             time.sleep(5)
+        if offline:print("[net] peer recovered · reconciled local branch",flush=True)
+        synchronized_once=True
+        offline=False
+        next_peer_poll=time.monotonic()+5
         for ident,raw,payload in db.pending_delivery():
             if not peers.publish(raw,payload):break
             db.acknowledge_delivery(ident)
         return cursor
     def publish_network(db,raw,payload):
         if peers is None:return publish(raw,payload)
+        if offline:return
         # Oldest pending ancestor first; durable journal preserves unacknowledged blocks.
         for ident,prior_raw,prior_payload in db.pending_delivery():
             if not peers.publish(prior_raw,prior_payload):
