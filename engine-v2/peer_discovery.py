@@ -1,0 +1,43 @@
+"""Operator-controlled peer seed discovery, not trust in remote advertisements."""
+import json
+from pathlib import Path
+from urllib.parse import urlsplit
+from peer_v2 import peer_url
+
+MAX_SEEDS=8
+MAX_SEED_FILE=16384
+
+def configured_peers(explicit,seed_file=None,*,exclude_port=None):
+    values=list(explicit)
+    if seed_file is not None:
+        with Path(seed_file).open("rb") as stream:
+            raw=stream.read(MAX_SEED_FILE+1)
+        if len(raw)>MAX_SEED_FILE:raise ValueError("seed file too large")
+        seeds=json.loads(raw)
+        if not isinstance(seeds,list) or len(seeds)>MAX_SEEDS:raise ValueError("invalid seed list")
+        values.extend(seeds)
+    out=[]
+    for value in values:
+        if not isinstance(value,str) or not 1<=len(value)<=512 or any(ord(c)<=32 or ord(c)>=127 for c in value):
+            raise ValueError("invalid seed endpoint")
+        url=peer_url(value)
+        u=urlsplit(url)
+        # Reject invalid port syntax, ambiguous escaped hostnames and backslashes.
+        port=u.port
+        if not u.hostname or "%" in u.netloc or "\\" in url:raise ValueError("invalid seed endpoint")
+        if exclude_port is not None and u.hostname in ("127.0.0.1","localhost","::1") and port==exclude_port:
+            continue
+        if url not in out:out.append(url)
+    if len(out)>MAX_SEEDS:raise ValueError("too many configured peers")
+    return out
+
+def refresh_peers(client,urls,genesis):
+    from peer_v2 import PeerClient
+    if not urls:return None
+    if client is not None and tuple(urls)==client.urls:return client
+    replacement=PeerClient(urls,genesis)
+    # A removed/reintroduced endpoint starts from zero; URLs are not cryptographic identities.
+    if client is not None:
+        for url in replacement.urls:
+            replacement.cursors[url]=client.cursors.get(url,0)
+    return replacement

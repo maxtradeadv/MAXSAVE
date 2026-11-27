@@ -8,6 +8,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from pow_header_candidate import ResearchHeader
 from pow_journal import ResearchJournal
 from peer_v2 import PeerClient
+from peer_discovery import configured_peers
 from randomx_native_session import NativeSession
 from mining_scheduler import MiningScheduler
 from maxsave.ledger import encode_payload
@@ -105,9 +106,11 @@ def main():
     p.add_argument("--wallet-data-dir",type=Path,default=default_data_dir("discovery"))
     p.add_argument("--peer",action="append",default=[],help="Configured independent peer API URL; repeat for failover")
     p.add_argument("--no-cloudflare",action="store_true",help="Use configured peers only (experimental)")
+    p.add_argument("--peer-seeds",type=Path,help="Operator-managed JSON endpoint list")
     a=p.parse_args()
-    if a.no_cloudflare and not a.peer:p.error("--no-cloudflare requires --peer")
-    peers=PeerClient(a.peer+([] if a.no_cloudflare else [URL]),GENESIS) if a.peer else None
+    urls=configured_peers(a.peer,a.peer_seeds)
+    if a.no_cloudflare and not urls:p.error("--no-cloudflare requires configured peers")
+    peers=PeerClient(configured_peers(urls+([] if a.no_cloudflare else [URL])),GENESIS) if urls else None
     decode_hex(a.address,32)
     if peers is None:
         status=api("status",retry=True)

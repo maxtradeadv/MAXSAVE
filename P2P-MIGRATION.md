@@ -29,3 +29,7 @@ Local daemon: engine-v2/peer_daemon.py --native PATH --data-dir SEPARATE_STAGING
 ## CI recovery and peer archive lookup
 
 Restore the last working general CI workflow verbatim; remove reliance on failed artifact workflow. For local staging source use the immutable GitHub commit ZIP only after general CI passes, verify commit identity through Git, and run CLI smoke tests and targeted security review before physical use. This is not a signed release or a hosted deployment. Daemon can periodically pull explicit peers with bounded page counts using its single journal owner; indexed block lookup by ID exposes locally accepted history. No automatic peer discovery yet; reciprocal polling may time out and recover, not a production scheduler. Public Internet listener remains disabled.
+
+## Operator seed discovery foundation
+
+Daemon reloads a bounded local JSON seed file during polling; desktop miner loads it at startup. Configured HTTPS endpoints and loopback HTTP only, no redirects or remote advertised addresses. Last valid daemon configuration retained on malformed reload. This is operator-controlled bootstrap, not autonomous public peer exchange, DNS discovery, NAT traversal or eclipse resistance. Those remain open. No consensus or deployment change.
