@@ -28,6 +28,11 @@ class PeerService(HTTPServer):
     def verify_request(self,request,client_address):
         return self.lan_client is None or client_address[0]==self.lan_client
 
+    def pending_packages(self):
+        now=time.monotonic()
+        self.packages={k:v for k,v in self.packages.items() if v[2]>now}
+        return [json.loads(base64.b64decode(data,validate=True)) for _,data,_ in self.packages.values()]
+
     def admit(self):
         window=int(time.monotonic()//60)
         if window!=self.window:self.window=window;self.admissions=0

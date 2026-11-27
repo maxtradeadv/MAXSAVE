@@ -113,9 +113,14 @@ def main():
     p.add_argument("--no-cloudflare",action="store_true",help="Use configured peers only (experimental)")
     p.add_argument("--peer-seeds",type=Path,help="Operator-managed JSON endpoint list")
     p.add_argument("--verified-proof-cache",action="store_true",help="Experimental local HMAC proof cache; full consensus replay still required")
+    p.add_argument("--serve-peer",type=int,help="Serve independent peer API from the miner journal on loopback port")
     a=p.parse_args()
+    if a.serve_peer is not None and (not 1024<=a.serve_peer<=65535 or not a.no_cloudflare):p.error("--serve-peer requires --no-cloudflare and a valid port")
     urls=configured_peers(a.peer,a.peer_seeds)
     if a.no_cloudflare and not urls:p.error("--no-cloudflare requires configured peers")
+    if a.serve_peer is not None:
+        from urllib.parse import urlsplit
+        if any(urlsplit(u).hostname in ("127.0.0.1","localhost","::1") and urlsplit(u).port==a.serve_peer for u in urls):p.error("cannot configure own listener as peer")
     peers=PeerClient(configured_peers(urls+([] if a.no_cloudflare else [URL])),GENESIS) if urls else None
     decode_hex(a.address,32)
     if peers is None:
@@ -125,9 +130,13 @@ def main():
     synchronized_once=False
     offline=False
     next_peer_poll=0.0
+    listener=None
+    def service_peer():
+        if listener is not None:listener.handle_request()
     def sync_network(db,cursor):
         nonlocal synchronized_once,offline,next_peer_poll
         if peers is None:return sync(db,cursor,retry=True)
+        service_peer()
         if synchronized_once and time.monotonic()<next_peer_poll:return cursor
         # Initial bootstrap must complete. After that, keep mining the validated
         # local tip during partitions; the normal cumulative-work rule resolves forks.
@@ -138,7 +147,9 @@ def main():
                 next_peer_poll=time.monotonic()+5
                 return cursor
             print("[net] initial peer synchronization pending",flush=True)
-            time.sleep(5)
+            for _ in range(50):
+                service_peer()
+                time.sleep(0.1)
         if offline:print("[net] peer recovered · reconciled local branch",flush=True)
         synchronized_once=True
         offline=False
@@ -204,7 +215,8 @@ def main():
             except (OSError,ValueError,TypeError,KeyError):
                 # Old relay or transient failure: local mining still works.
                 pass
-        return validated_packages(parent,basket.pending()+remote_packages,GENESIS,a.address)
+        local_packages=listener.pending_packages() if listener is not None else []
+        return validated_packages(parent,basket.pending()+local_packages+remote_packages,GENESIS,a.address)
 
     with wallet_writer(a.data_dir):
         from contextlib import ExitStack
@@ -212,7 +224,12 @@ def main():
         with ExitStack() as stack:
             cache=VerifiedProofCache(a.data_dir/"verified-proof-cache",a.native) if a.verified_proof_cache else None
             verify=stack.enter_context(Verifier(a.native,cache))
-            with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=peers is not None) as db:
+            with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=peers is not None) as db, ExitStack() as services:
+                if a.serve_peer is not None:
+                    from peer_service import PeerService
+                    listener=services.enter_context(PeerService(("127.0.0.1",a.serve_peer),db,GENESIS))
+                    listener.timeout=0
+                    print("[net] integrated peer listener on 127.0.0.1:%d"%a.serve_peer,flush=True)
                 cursor=sync_network(db,0)
                 log("net",f"synchronized · height {db.chain.entries[db.chain.tip].height}")
                 def show_annual(entry):
@@ -241,7 +258,7 @@ def main():
                         log("net",paint("new job","35")+f" · height {parent.height+1} · diff {(1<<256)//(target+1):,} · {parent.block_id.hex()[:12]}")
                         while True:
                             slice_start=time.monotonic()
-                            result=miner.run_slice(256)
+                            result=miner.run_slice(32 if listener is not None else 256)
                             speed_report(result.attempts,time.monotonic()-slice_start)
                             if result.header is not None:
                                 raw=result.header.encode()
