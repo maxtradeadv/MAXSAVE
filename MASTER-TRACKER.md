@@ -256,3 +256,7 @@ Integrated node f285715 CI 45984581629 SUCCESS; tracker 90a8c12 CI 45984632730 S
 ## Configured peer-first routing
 
 Candidate fc17a2c3348c19fcafd53ebe1542357a211395eb removes implicit Cloudflare append when operator peers are configured in desktop wallet/miner; explicit --cloud-gateway adds legacy endpoint. Unconfigured preview still uses old cloud path; autonomous bootstrap, endpoint diversity and public listener remain gaps. Offline restart candidate 7d2fb20 CI was still running at initial check. No consensus or deployment changes. Targeted routing regression needed, no repeat physical connectivity trial. CI pending.
+
+## Persistent local bootstrap configuration
+
+Configured peer-first fc17a2c CI 45985279270 SUCCESS; tracker e5c66df CI 45985313656 SUCCESS. Candidate a6f3e61857db1eac1d76d0a581315c0289116395 automatically loads operator-managed peer-seeds-v2.json from wallet data directory when no explicit override supplied, rejects present empty/malformed default seed file rather than silently falling back, preserves explicit optional gateway and legacy unconfigured preview. Targeted unit regression added; CI pending. Not autonomous discovery, no learned peer address persistence or independent public seed infrastructure. No consensus changes, deployment or merge. No manual trial needed for this configuration-only change.
