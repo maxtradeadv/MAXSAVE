@@ -44,16 +44,27 @@ def main():
     p.add_argument("--port",type=int,default=0)
     p.add_argument("--mine",metavar="ADDRESS")
     p.add_argument("--open", action="store_true", help="Buka wallet di tab browser baru (default untuk wallet).")
+    p.add_argument("--peer",action="append",default=[])
+    p.add_argument("--peer-seeds",type=Path)
+    p.add_argument("--no-cloudflare",action="store_true")
     a=p.parse_args()
     try:
         from .online_wallet import serve, native_path, ensure_native, node
-        status=node.api("status",retry=bool(a.mine))
-        if status.get("genesis")!=node.GENESIS.hex() or not status.get("database_ok") or status.get("emission_version")!=4:
-            raise RuntimeError("MAXSAVE Online belum siap untuk versi terbaru.")
+        from peer_discovery import configured_peers
+        urls=configured_peers(a.peer,a.peer_seeds)
+        if a.no_cloudflare and not urls:p.error("--no-cloudflare requires configured peers")
+        if not urls:
+            status=node.api("status",retry=bool(a.mine))
+            if status.get("genesis")!=node.GENESIS.hex() or not status.get("database_ok") or status.get("emission_version")!=4:
+                raise RuntimeError("MAXSAVE Online belum siap untuk versi terbaru.")
         ensure_native()
         if a.mine:
-            return subprocess.call([sys.executable,str(native_path().parent/"engine-v2"/"online_node.py"),"--native",str(native_path()),"--address",a.mine,"--wallet-data-dir",str(a.data_dir)])
-        serve(a.data_dir,a.port)
+            flags=[flag for url in urls for flag in ("--peer",url)]
+            if a.no_cloudflare:flags.append("--no-cloudflare")
+            return subprocess.call([sys.executable,str(native_path().parent/"engine-v2"/"online_node.py"),"--native",str(native_path()),"--address",a.mine,"--wallet-data-dir",str(a.data_dir)]+flags)
+        peers=configured_peers(urls+([] if a.no_cloudflare else [node.URL])) if urls else []
+        if peers:serve(a.data_dir,a.port,peer_urls=peers)
+        else:serve(a.data_dir,a.port)
         return 0
     except KeyboardInterrupt:
         return 130

@@ -91,6 +91,16 @@ class PeerClient:
             except (OSError,ValueError,KeyError,TypeError): continue
         return accepted
 
+    def publish_package(self,package):
+        from maxsave.public_mempool import broadcast
+        accepted=0
+        for url in self.urls:
+            try:
+                broadcast(lambda path,body:self.request(url,path,body),package,bytes.fromhex(self.genesis))
+                accepted+=1
+            except (OSError,ValueError,KeyError,TypeError,AttributeError,RecursionError):continue
+        return accepted
+
     def packages(self):
         from maxsave.public_mempool import fetch_packages
         seen=set(); out=[]

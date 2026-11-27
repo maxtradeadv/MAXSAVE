@@ -33,3 +33,7 @@ Restore the last working general CI workflow verbatim; remove reliance on failed
 ## Operator seed discovery foundation
 
 Daemon reloads a bounded local JSON seed file during polling; desktop miner loads it at startup. Configured HTTPS endpoints and loopback HTTP only, no redirects or remote advertised addresses. Last valid daemon configuration retained on malformed reload. This is operator-controlled bootstrap, not autonomous public peer exchange, DNS discovery, NAT traversal or eclipse resistance. Those remain open. No consensus or deployment change.
+
+## Wallet peer mode
+
+Opt-in launcher accepts --peer, --peer-seeds and --no-cloudflare for wallet or miner. Wallet sync uses existing independently validated journal, invalidates readiness before peer sync, retains existing password-bound signing and basket reservation/reconciliation. Signed packages published to configured peers; acknowledgement never confirms payment. Legacy default unchanged. Peer-mode cursors are in memory and replay on worker reopen; authenticated persistent state and remote withholding protection remain open. Real payment E2E not yet verified. Native engine distribution may still use GitHub, not Cloudflare. No live deployment.
