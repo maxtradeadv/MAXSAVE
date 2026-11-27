@@ -13,3 +13,9 @@ Five release gates: Security (independent review, bounded peer protocol and mali
 ## Mandatory Cloudflare shutdown gate
 
 Run isolated tests without any Cloudflare endpoint configured; do not shut down the live service. Loopback peer service now exposes bounded raw journal pages and accepts candidates through existing validator; signed package admission uses existing ledger validation. Synthetic proof fixture verifies bidirectional HTTP block exchange only. Real RandomX independent peer payment, mining integration, wallet basket confirmation, discovery with no centralized dependency, remote HTTPS peers, mobile alternative gateways, network partition/rejoin and archive recovery remain mandatory before release. Public listener is not enabled; loopback only until security review. No automatic dialing or peer advertisements yet.
+
+## Progressive delivery
+
+CI PASS alone is not production security approval. Isolated staging packages may be distributed after component CI and targeted security checks; public preview requires integration, migration, rollback and security review. Mainnet requires all five gates. Never expose the research loopback listener publicly or point an isolated fixture at live Coin storage. Existing live preview unchanged.
+
+Opt-in desktop miner integration: --peer URL (repeat), --no-cloudflare requires at least one configured peer; legacy defaults remain unchanged. No configured peer mode full-history re-upload at startup. Blocks are durably accepted locally; delivery acknowledgements are not confirmation. If all peers fail, pause new mining jobs until a bounded sync reports caught up. Remaining: durable outgoing block retry, independent serving node CLI and miner journal concurrency, peer identity / history reconciliation, automatic discovery, wallet/mobile integration. No claim of operational public P2P yet.

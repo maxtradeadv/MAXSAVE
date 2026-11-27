@@ -1,0 +1,29 @@
+name: MAXSAVE P2P staging package
+on:
+  push:
+    branches: [research/decentralized-v2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  staging:
+    if: github.ref == 'refs/heads/research/decentralized-v2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - run: python -m pip install --only-binary=:all: -r requirements-local.txt
+      - run: python -B -m unittest discover -s tests -v
+      - run: python engine-v2/online_node.py --help
+      - name: Package source for isolated local staging only
+        run: git archive --format=zip --output=maxsave-p2p-staging.zip HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maxsave-p2p-staging
+          path: maxsave-p2p-staging.zip
+          if-no-files-found: error

@@ -7,6 +7,7 @@ from hashlib import sha256
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from pow_header_candidate import ResearchHeader
 from pow_journal import ResearchJournal
+from peer_v2 import PeerClient
 from randomx_native_session import NativeSession
 from mining_scheduler import MiningScheduler
 from maxsave.ledger import encode_payload
@@ -102,11 +103,27 @@ def main():
     p.add_argument("--threads",type=int,choices=range(1,5),default=2)
     p.add_argument("--light",action="store_true")
     p.add_argument("--wallet-data-dir",type=Path,default=default_data_dir("discovery"))
+    p.add_argument("--peer",action="append",default=[],help="Configured independent peer API URL; repeat for failover")
+    p.add_argument("--no-cloudflare",action="store_true",help="Use configured peers only (experimental)")
     a=p.parse_args()
+    if a.no_cloudflare and not a.peer:p.error("--no-cloudflare requires --peer")
+    peers=PeerClient(a.peer+([] if a.no_cloudflare else [URL]),GENESIS) if a.peer else None
     decode_hex(a.address,32)
-    status=api("status",retry=True)
-    if status.get("genesis")!=GENESIS.hex() or not status.get("database_ok") or status.get("token_required") is not False or status.get("emission_version")!=4:
-        raise SystemExit("MAXSAVE Online cloud unavailable or wrong network")
+    if peers is None:
+        status=api("status",retry=True)
+        if status.get("genesis")!=GENESIS.hex() or not status.get("database_ok") or status.get("token_required") is not False or status.get("emission_version")!=4:
+            raise SystemExit("MAXSAVE Online cloud unavailable or wrong network")
+    def sync_network(db,cursor):
+        if peers is None:return sync(db,cursor,retry=True)
+        # Refuse to begin a mining job when no source completed a bounded sync.
+        while not peers.sync(db,int(time.time())):
+            print("[net] no synchronized peer; retrying",flush=True)
+            time.sleep(5)
+        return cursor
+    def publish_network(raw,payload):
+        if peers is None:return publish(raw,payload)
+        if not peers.publish(raw,payload):
+            print("[net] block durable locally; awaiting peer delivery",flush=True)
     a.data_dir.mkdir(parents=True,exist_ok=True,mode=0o700)
     color=sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM")!="dumb" and (os.name!="nt" or "WT_SESSION" in os.environ)
     def paint(value,code):
@@ -118,7 +135,7 @@ def main():
         codes={"net":"97;44","miner":"97;45","cpu":"30;42","error":"97;41"}
         timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
         print(f"[{timestamp}] {paint(kind.ljust(5),codes[kind])} {message}",flush=True)
-    log("net","connected "+paint("coin.maxsave.workers.dev","36")+" · MAXSAVE Online")
+    log("net",("configured peer mode" if peers else "connected "+paint("coin.maxsave.workers.dev","36"))+" · MAXSAVE Online")
     log("cpu",f"threads {a.threads} · "+("light" if a.light else "fast")+" · RandomX")
     samples=deque()
     peak=0.0
@@ -151,7 +168,7 @@ def main():
         if now>=next_mempool_poll:
             next_mempool_poll=now+10
             try:
-                remote_packages=fetch_packages(api,GENESIS)
+                remote_packages=peers.packages() if peers else fetch_packages(api,GENESIS)
             except (OSError,ValueError,TypeError,KeyError):
                 # Old relay or transient failure: local mining still works.
                 pass
@@ -159,7 +176,7 @@ def main():
 
     with wallet_writer(a.data_dir),Verifier(a.native) as verify:
         with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT) as db:
-            cursor=sync(db,0,retry=True)
+            cursor=sync_network(db,0)
             log("net",f"synchronized · height {db.chain.entries[db.chain.tip].height}")
             def show_annual(entry):
                 elapsed=db.chain.emission_elapsed(entry)
@@ -169,12 +186,13 @@ def main():
                 log("miner",f"tahun {progress['year']}/99 · kuota tersisa {_format_msv(progress['remaining_to_year_end_atoms'])} MSV · target blok tersisa {progress['target_blocks_to_year_end']:,} · rata-rata anggaran/blok "+(_format_msv(average)+" MSV" if average is not None else "target terlampaui"))
             show_annual(db.chain.entries[db.chain.tip])
             # Re-publish durable active history on restart; idempotent cloud inserts.
-            for block_id in db.chain.active_path():
-                raw,payload=db.db.execute("SELECT raw,payload FROM lab_blocks WHERE block_id=?",(block_id,)).fetchone()
-                publish(raw,payload)
+            if peers is None:
+                for block_id in db.chain.active_path():
+                    raw,payload=db.db.execute("SELECT raw,payload FROM lab_blocks WHERE block_id=?",(block_id,)).fetchone()
+                    publish(raw,payload)
             with MiningScheduler(a.native,fast=not a.light,secure_jit=not a.light,threads=a.threads) as miner:
                 while True:
-                    cursor=sync(db,cursor,retry=True)
+                    cursor=sync_network(db,cursor)
                     parent=db.chain.entries[db.chain.tip]
                     now=int(time.time())
                     if now<=parent.timestamp:time.sleep(1);continue
@@ -191,7 +209,7 @@ def main():
                         if result.header is not None:
                             raw=result.header.encode()
                             e=db.accept(raw,payload,local_time=int(time.time()))
-                            publish(raw,payload)
+                            publish_network(raw,payload)
                             coin=e.state.coins.get(e.block_id.hex()+":reward")
                             tier,_,paid=db.chain.settled_reward(parent,e.block_id)
                             # Reward settles the previous miner; report only this wallet's payout.
@@ -205,7 +223,7 @@ def main():
                             break
                         if result.next_nonce>=1<<64:raise RuntimeError("nonce exhausted")
                         old=db.chain.tip
-                        cursor=sync(db,cursor,retry=True)
+                        cursor=sync_network(db,cursor)
                         if int(time.time())-header.timestamp>=60:break
                         if db.chain.tip==old and transactions!=payment_transactions(db.chain.entries[db.chain.tip]):
                             log("net","payment basket changed · refreshing job")

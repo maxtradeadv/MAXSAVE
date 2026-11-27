@@ -55,10 +55,13 @@ class PeerClient:
                 status=self.request(url,"status")
                 if status.get("genesis")!=self.genesis or status.get("emission_version")!=4 or status.get("database_ok") is not True:
                     raise ValueError("wrong peer network")
+                caught_up=False
                 for _ in range(max_pages):
                     rows=self.request(url,"blocks?after="+str(self.cursors[url])).get("blocks")
                     if not isinstance(rows,list) or len(rows)>MAX_PAGE: raise ValueError("invalid peer page")
-                    if not rows: break
+                    if not rows:
+                        caught_up=True
+                        break
                     for row in rows:
                         seq=row["seq"]
                         if type(seq) is not int or seq<=self.cursors[url]: raise ValueError("invalid cursor")
@@ -70,7 +73,7 @@ class PeerClient:
                         if header.block_id.hex()!=row["id"] or header.parent.hex()!=row["parent"]: raise ValueError("peer identity mismatch")
                         journal.accept(raw[:120],raw[120:],local_time=now)
                         self.cursors[url]=seq
-                reachable+=1
+                if caught_up:reachable+=1
             except (OSError,ValueError,KeyError,TypeError,RecursionError):
                 # Do not skip failed row. Other peers can supply missing ancestors.
                 continue
