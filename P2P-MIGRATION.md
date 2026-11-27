@@ -89,3 +89,7 @@ Desktop launcher and miner use configured operator peers only by default when pr
 ## Persistent local bootstrap configuration
 
 Desktop wallet and miner automatically read operator-managed peer-seeds-v2.json in wallet data directory if no explicit --peer/--peer-seeds override. Existing bounded seed validation, configured peer-first policy and optional gateway preserved. A present empty or malformed default list fails closed, not silent Cloudflare fallback; absent file retains legacy preview compatibility. No fabricated public seeds, remote address auto-dialing or learned peer persistence. This is configuration-based bootstrap, not autonomous discovery. Independent public seed operators and secure peer exchange remain required. Targeted unit coverage for default loading, explicit override, missing/empty/malformed list and gateway opt-in. No consensus or deployment changes.
+
+## Bounded missing ancestor recovery
+
+Peer sync can request missing ancestors by exact block ID from existing configured sources, max 8 missing ancestors and 16 total lookup requests per sync, reconstruct parent-first, independently validate every accepted block using existing journal and consensus. No automatic remote URL dialing, no cursor advancement for rejected child. A valid ancestor may remain accepted if a later child fails; no atomic batch promise. Deep gaps still require normal sequence sync; full locator reconciliation, multi-peer propagation and public hardening remain open. Synthetic targeted regression only; no consensus changes or deployment.

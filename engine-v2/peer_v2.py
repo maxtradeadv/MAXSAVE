@@ -71,9 +71,44 @@ class PeerClient:
                         self.cursors[url]=seq
         self.resumed.add(url)
 
+    def recover_ancestors(self,journal,parent,now,budget):
+        """Bounded hash-addressed backfill from configured sources only."""
+        from pow_journal import ResearchJournal
+        if not isinstance(journal,ResearchJournal):return
+        pending=[]
+        seen=set()
+        while parent not in journal.chain.entries:
+            if parent in seen or len(pending)>=8:raise ValueError("ancestor depth limit")
+            seen.add(parent)
+            found=None
+            for url in self.urls:
+                if budget[0]<=0:raise ValueError("ancestor request budget")
+                budget[0]-=1
+                try:
+                    row=self.request(url,"block?id="+parent.hex())
+                    if row.get("genesis")!=self.genesis or row.get("id")!=parent.hex():raise ValueError("ancestor identity")
+                    data=row["data"]
+                    if not isinstance(data,str) or len(data)>87600:raise ValueError("ancestor frame")
+                    raw=base64.b64decode(data,validate=True)
+                    if not 120<=len(raw)<=65656:raise ValueError("ancestor length")
+                    header=ResearchHeader.decode(raw[:120])
+                    if header.block_id!=parent or sha256(raw[120:]).digest()!=header.payload_hash:raise ValueError("ancestor content")
+                    if header.timestamp>now+60:raise ValueError("ancestor future timestamp")
+                    found=(header,raw)
+                    break
+                except (OSError,ValueError,KeyError,TypeError,AttributeError,RecursionError):
+                    continue
+            if found is None:raise ValueError("missing ancestor")
+            header,raw=found
+            pending.append(raw)
+            parent=header.parent
+        for raw in reversed(pending):
+            journal.accept(raw[:120],raw[120:],local_time=now)
+
     def sync(self,journal,now,max_pages=8):
         """Independent cursors; only advance after validation. Other peers survive failure."""
         reachable=0
+        ancestor_budget=[16]
         for url in self.urls:
             try:
                 status=self.request(url,"status")
@@ -102,6 +137,7 @@ class PeerClient:
                         if not 120<=len(raw)<=65656: raise ValueError("invalid frame length")
                         header=ResearchHeader.decode(raw[:120])
                         if header.block_id.hex()!=row["id"] or header.parent.hex()!=row["parent"]: raise ValueError("peer identity mismatch")
+                        self.recover_ancestors(journal,header.parent,now,ancestor_budget)
                         journal.accept(raw[:120],raw[120:],local_time=now)
                         from pow_journal import ResearchJournal
                         if isinstance(journal,ResearchJournal):journal.save_peer_progress(url,seq,header.block_id)
