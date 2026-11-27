@@ -215,9 +215,11 @@ def main():
             next_mempool_poll=now+10
             try:
                 remote_packages=peers.packages() if peers else fetch_packages(api,GENESIS)
+                if listener is not None:listener.import_packages(remote_packages)
             except (OSError,ValueError,TypeError,KeyError):
                 # Old relay or transient failure: local mining still works.
                 pass
+        if listener is not None:listener.import_packages(basket.pending())
         local_packages=listener.pending_packages() if listener is not None else []
         return validated_packages(parent,basket.pending()+local_packages+remote_packages,GENESIS,a.address)
 

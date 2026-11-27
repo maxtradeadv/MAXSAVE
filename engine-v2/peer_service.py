@@ -28,10 +28,41 @@ class PeerService(HTTPServer):
     def verify_request(self,request,client_address):
         return self.lan_client is None or client_address[0]==self.lan_client
 
-    def pending_packages(self):
+    def prune_packages(self):
         now=time.monotonic()
-        self.packages={k:v for k,v in self.packages.items() if v[2]>now}
+        parent=self.journal.chain.entries[self.journal.chain.tip]
+        retained={}
+        for ident,(seq,data,expiry) in self.packages.items():
+            if expiry<=now:continue
+            package=json.loads(base64.b64decode(data,validate=True))
+            if validated_packages(parent,[package],self.genesis,"0"*64)==package:
+                retained[ident]=(seq,data,expiry)
+        self.packages=retained
+
+    def pending_packages(self):
+        self.prune_packages()
         return [json.loads(base64.b64decode(data,validate=True)) for _,data,_ in self.packages.values()]
+
+    def accept_package(self,package):
+        raw=package_bytes(package)
+        ident=package_id(package)
+        parent=self.journal.chain.entries[self.journal.chain.tip]
+        if validated_packages(parent,[package],self.genesis,"0"*64)!=package:
+            raise ValueError("invalid package")
+        self.prune_packages()
+        if ident not in self.packages:
+            if len(self.packages)>=64:raise OverflowError("capacity")
+            self.sequence+=1
+            self.packages[ident]=(self.sequence,base64.b64encode(raw).decode("ascii"),time.monotonic()+3600)
+        return ident
+
+    def import_packages(self,candidates):
+        # Pull gossip: same validation as direct POST, no signing or ledger authority.
+        for index,package in enumerate(candidates):
+            if index>=64:break
+            try:self.accept_package(package)
+            except (ValueError,TypeError,IndexError,OverflowError,RecursionError):continue
+
 
     def admit(self):
         window=int(time.monotonic()//60)
@@ -82,8 +113,7 @@ class Handler(BaseHTTPRequestHandler):
                     if h.block_id!=ident:raise ValueError("journal identity")
                     rows.append({"seq":seq,"id":ident.hex(),"parent":h.parent.hex(),"data":base64.b64encode(raw+payload).decode("ascii")})
                 return self.reply({"genesis":s.genesis.hex(),"validated_ledger":False,"blocks":rows})
-            now=time.monotonic()
-            s.packages={k:v for k,v in s.packages.items() if v[2]>now}
+            s.prune_packages()
             rows=[{"seq":seq,"id":k,"data":data} for k,(seq,data,expiry) in s.packages.items() if seq>n][:8]
             return self.reply({"genesis":s.genesis.hex(),"validated_ledger":False,"packages":rows})
         except (ValueError,TypeError,KeyError,OverflowError):self.reply({"error":"invalid request"},400)
@@ -107,14 +137,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({"id":e.block_id.hex(),"cached":True,"validated_ledger":False})
             package=json.loads(raw)
             if package_bytes(package)!=raw:raise ValueError("canonical package")
-            ident=package_id(package)
-            parent=s.journal.chain.entries[s.journal.chain.tip]
-            if validated_packages(parent,[package],s.genesis,"0"*64)!=package:raise ValueError("invalid package")
-            now=time.monotonic()
-            s.packages={k:v for k,v in s.packages.items() if v[2]>now}
-            if ident not in s.packages:
-                if len(s.packages)>=64:return self.reply({"error":"capacity"},507)
-                s.sequence+=1
-                s.packages[ident]=(s.sequence,data,now+3600)
+            try:ident=s.accept_package(package)
+            except OverflowError:return self.reply({"error":"capacity"},507)
             return self.reply({"id":ident,"cached":True,"validated_ledger":False})
         except (ValueError,TypeError,KeyError,AttributeError,RecursionError,OverflowError):self.reply({"error":"invalid candidate"},400)

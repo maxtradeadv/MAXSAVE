@@ -52,6 +52,7 @@ def main():
                                 if peers:
                                     before=journal.chain.tip
                                     ready=peers.sync(journal,int(time.time()),max_pages=2)
+                                    server.import_packages(peers.packages())
                                     if journal.chain.tip!=before:
                                         entry=journal.chain.entries[journal.chain.tip]
                                         print("Peer sync · height %d · tip %s · caught-up sources %d"%(entry.height,entry.block_id.hex(),ready),flush=True)
