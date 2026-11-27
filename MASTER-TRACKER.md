@@ -211,3 +211,7 @@ Sources: GitHub Actions run IDs above, branch source and trackers ONLINE-WALLET-
 
 - Shared cache a3fd504 General CI 45971551893 SUCCESS; tracker bdc15bd CI 45971581574 SUCCESS. Physical MacBook Fast Mode measured 325.56–329.73 H/s vs Light Mode 2.99–3.00 H/s (~109x). Initial target mean ~50s/block. Actual discovery, independent acceptance, payment and restart evidence pending.
 - Candidate 9d8d617d3d47b5c1bfcea7f39af086f66a64947f implements header-only verified metadata for active history and emission median walks and uses scratch disk index for peer-mode miner. Full state and proof replay retained. CI pending; no persistent authenticated checkpoint, no instant resume yet. No live deployment or intended consensus rule changes. Existing physical run unaffected.
+
+## Physical Genchi milestone: independent first block
+
+User MacBook on candidate a3fd504, two-thread fast mode, isolated loopback: native block 1 ID 52e23bb3596f11fe186ad141f1326b3e460cfef9a57b2f6b91e7f8591238da59 after 55,868 hashes. Harness printed REAL RandomX block after local acceptance, peer acknowledgment and independent tip/height/issued parity. First-block native proof and independent delivery PASS on one physical host; no production chain or Cloudflare calls. Height 2 mining ongoing; reward/payment/restart and cross-device communication still pending. Hashrate fell from 283.90 H/s at last height-1 sample to 152.97 H/s at height 2; resource contention, memory pressure and thermal effects are hypotheses only. No consensus change, no live deployment.
