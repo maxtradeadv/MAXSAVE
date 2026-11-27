@@ -206,3 +206,8 @@ Sources: GitHub Actions run IDs above, branch source and trackers ONLINE-WALLET-
 ## Shared verified native engine cache
 
 - Mining telemetry and archive reset 6cd7a20 General CI 45969671384 SUCCESS; tracker 22b38bf CI 45969703474 SUCCESS. Candidate a3fd504d190f3f587f62084091fb0b140fdf6ea4 adds release-digest-scoped per-user ZIP cache and Downloads fallback, pinned SHA-256 verification for every source, atomic cache writes and actionable download failure. Existing binary verification retained. CI pending. Physical MacBook trial remains on prior checkout; no new block/payment evidence received. No consensus changes or live deployment. Persistent authenticated chainstate, autonomous public discovery, mobile peers, independent software trust and cross-device tests remain open.
+
+## Desktop chainstate replay groundwork
+
+- Shared cache a3fd504 General CI 45971551893 SUCCESS; tracker bdc15bd CI 45971581574 SUCCESS. Physical MacBook Fast Mode measured 325.56–329.73 H/s vs Light Mode 2.99–3.00 H/s (~109x). Initial target mean ~50s/block. Actual discovery, independent acceptance, payment and restart evidence pending.
+- Candidate 9d8d617d3d47b5c1bfcea7f39af086f66a64947f implements header-only verified metadata for active history and emission median walks and uses scratch disk index for peer-mode miner. Full state and proof replay retained. CI pending; no persistent authenticated checkpoint, no instant resume yet. No live deployment or intended consensus rule changes. Existing physical run unaffected.
