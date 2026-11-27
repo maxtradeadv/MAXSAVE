@@ -43,7 +43,12 @@ def main():
                                     peers=refresh_peers(peers,urls,GENESIS)
                                 except (OSError,ValueError,TypeError):
                                     print("Invalid peer seed configuration; retaining last valid set",flush=True)
-                                if peers:peers.sync(journal,int(time.time()),max_pages=2)
+                                if peers:
+                                    before=journal.chain.tip
+                                    ready=peers.sync(journal,int(time.time()),max_pages=2)
+                                    if journal.chain.tip!=before:
+                                        entry=journal.chain.entries[journal.chain.tip]
+                                        print("Peer sync · height %d · tip %s · caught-up sources %d"%(entry.height,entry.block_id.hex(),ready),flush=True)
                                 next_poll=time.monotonic()+5
                     except KeyboardInterrupt:pass
 

@@ -25,6 +25,7 @@ def require(condition,message):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--remote-peer",help="Isolated remote receiver HTTPS URL or SSH-forwarded loopback URL; must start at genesis")
     parser.add_argument("--threads",type=int,choices=range(1,5),default=2)
     parser.add_argument("--fast",action="store_true",help="Opt-in dataset mode; needs several GiB free RAM")
     parser.add_argument("--max-blocks",type=int,default=12)
@@ -34,7 +35,7 @@ def main():
     require(time.time()>GENESIS_TIME,"system clock precedes MAXSAVE genesis")
     native=ensure_native()
     sender,recipient=Wallet.generate(),Wallet.generate()
-    report={"network":"isolated-loopback","genesis":GENESIS.hex(),"native":str(native),"threads":a.threads,"fast":a.fast,"blocks":[],"checks":{}}
+    report={"network":"isolated-remote-peer" if a.remote_peer else "isolated-loopback","genesis":GENESIS.hex(),"native":str(native),"threads":a.threads,"fast":a.fast,"blocks":[],"checks":{}}
     child=None
     deadline=time.monotonic()+a.seconds
     with tempfile.TemporaryDirectory(prefix="maxsave-genchi-") as tmp:
@@ -42,7 +43,7 @@ def main():
         with socket.socket() as sock:
             sock.bind(("127.0.0.1",0))
             port=sock.getsockname()[1]
-        url="http://127.0.0.1:%d/api/v2/"%port
+        url=a.remote_peer or "http://127.0.0.1:%d/api/v2/"%port
         peer=PeerClient([url],GENESIS,timeout=120)
         def start_peer():
             proc=subprocess.Popen([sys.executable,str(Path(__file__).with_name("peer_daemon.py")),"--native",str(native),"--data-dir",str(root/"receiver"),"--port",str(port)])
@@ -68,7 +69,11 @@ def main():
             status=peer.request(url,"status")
             require(status.get("local_tip")==entry.block_id.hex() and status.get("local_height")==entry.height and status.get("local_issued_atoms")==str(entry.state.issued),"independent receiver tip/emission mismatch")
         try:
-            child=start_peer()
+            if a.remote_peer:
+                status=peer.request(peer.urls[0],"status")
+                require(status.get("genesis")==GENESIS.hex() and status.get("emission_version")==4 and status.get("database_ok") is True and status.get("local_height")==0 and status.get("local_tip")==GENESIS.hex() and status.get("journal_sequence")==0,"remote receiver must be an empty isolated research journal")
+                url=peer.urls[0]
+            else:child=start_peer()
             with Verifier(native) as verify,ResearchJournal(root/"source.sqlite",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=True) as journal,MiningScheduler(native,fast=a.fast,secure_jit=a.fast,threads=a.threads) as miner:
                 basket=Basket(root/"basket.sqlite")
                 def mine(transactions=(),deliver=True):
@@ -120,6 +125,10 @@ def main():
                 rows=basket.reconcile(sender.address,journal.chain,journal,GENESIS)
                 require(rows[0][0]["state"]=="succeeded" and recipient.balance(tip).spendable_next_block==1,"payment not settled")
                 report["checks"]["signed_payment_basket"]="PASS"
+                if a.remote_peer:
+                    report["checks"]["receiver_restart_and_delivery"]="NOT_RUN_REMOTE"
+                    report["result"]="PASS_REMOTE_PAYMENT_ONLY"
+                    return
                 print("Receiver outage phase · mining continues locally",flush=True)
                 stop_peer(child);child=None
                 tip=mine(deliver=False)
