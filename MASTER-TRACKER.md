@@ -260,3 +260,7 @@ Candidate fc17a2c3348c19fcafd53ebe1542357a211395eb removes implicit Cloudflare a
 ## Persistent local bootstrap configuration
 
 Configured peer-first fc17a2c CI 45985279270 SUCCESS; tracker e5c66df CI 45985313656 SUCCESS. Candidate a6f3e61857db1eac1d76d0a581315c0289116395 automatically loads operator-managed peer-seeds-v2.json from wallet data directory when no explicit override supplied, rejects present empty/malformed default seed file rather than silently falling back, preserves explicit optional gateway and legacy unconfigured preview. Targeted unit regression added; CI pending. Not autonomous discovery, no learned peer address persistence or independent public seed infrastructure. No consensus changes, deployment or merge. No manual trial needed for this configuration-only change.
+
+## Missing ancestor recovery
+
+Bootstrap a6f3e61 CI 45988252428 SUCCESS; tracker b4ddb7d CI 45988289866 FAILURE (investigation required, not counted as pass). Candidate 560c0aad51bbcc372e01ed150ea7bf33571347ae implements bounded hash-addressed ancestor backfill from configured peers, max eight ancestors and sixteen lookup requests per sync, exact identity/payload checks and parent-first independent journal validation. Child cursor advances only after acceptance; accepted ancestors may remain if child fails. Deep history, locator-based reconciliation and multi-peer gossip still open. Targeted synthetic regression added; CI pending. No physical retest required for existing connectivity. No consensus changes or deployment.
