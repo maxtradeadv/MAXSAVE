@@ -252,3 +252,7 @@ Candidate f285715087777918306bc07e1bc12829554a99e6 on research/decentralized-v2 
 ## Offline restart migration
 
 Integrated node f285715 CI 45984581629 SUCCESS; tracker 90a8c12 CI 45984632730 SUCCESS. Candidate 7d2fb20b0408f5457a3aa46de9098b83a477ec4b adds opt-in --resume-offline in peer-only miner after independently replayed nonempty journal, rejects genesis-only state, preserves initial sync by default, provisional rewards and normal cumulative-work reconciliation. Launcher forwards offline resume, integrated listener port and miner journal directory. Existing verified engine required for offline operation. Full replay remains; not instant resume. Targeted actual online miner offline restart verification and peer-first default/discovery still open. CI pending. No consensus changes, no deployment or merge.
+
+## Configured peer-first routing
+
+Candidate fc17a2c3348c19fcafd53ebe1542357a211395eb removes implicit Cloudflare append when operator peers are configured in desktop wallet/miner; explicit --cloud-gateway adds legacy endpoint. Unconfigured preview still uses old cloud path; autonomous bootstrap, endpoint diversity and public listener remain gaps. Offline restart candidate 7d2fb20 CI was still running at initial check. No consensus or deployment changes. Targeted routing regression needed, no repeat physical connectivity trial. CI pending.
