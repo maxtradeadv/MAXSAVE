@@ -49,6 +49,15 @@ class Handler(BaseHTTPRequestHandler):
             s=self.server
             if u.path=="/api/v2/status":
                 return self.reply({"genesis":s.genesis.hex(),"emission_version":4,"database_ok":True,"ledger_authority":False,"archive_complete":False})
+            if u.path=="/api/v2/block":
+                ident=parse_qs(u.query).get("id",[""])[0]
+                if len(ident)!=64:raise ValueError("block identity")
+                raw_id=bytes.fromhex(ident)
+                row=s.journal.db.execute("SELECT raw,payload FROM lab_blocks WHERE block_id=?",(raw_id,)).fetchone()
+                if row is None:return self.reply({"error":"not found"},404)
+                raw,payload=row
+                if ResearchHeader.decode(raw).block_id!=raw_id:raise ValueError("journal identity")
+                return self.reply({"genesis":s.genesis.hex(),"id":ident,"data":base64.b64encode(raw+payload).decode("ascii"),"validated_ledger":False})
             if u.path not in ("/api/v2/blocks","/api/v2/mempool"):return self.reply({"error":"not found"},404)
             q=parse_qs(u.query)
             after=q.get("after",["0"])[0]
