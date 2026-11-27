@@ -114,7 +114,9 @@ def main():
     p.add_argument("--peer-seeds",type=Path,help="Operator-managed JSON endpoint list")
     p.add_argument("--verified-proof-cache",action="store_true",help="Experimental local HMAC proof cache; full consensus replay still required")
     p.add_argument("--serve-peer",type=int,help="Serve independent peer API from the miner journal on loopback port")
+    p.add_argument("--resume-offline",action="store_true",help="Resume a nonempty independently replayed journal without initial peer availability; rewards provisional")
     a=p.parse_args()
+    if a.resume_offline and not a.no_cloudflare:p.error("--resume-offline requires --no-cloudflare")
     if a.serve_peer is not None and (not 1024<=a.serve_peer<=65535 or not a.no_cloudflare):p.error("--serve-peer requires --no-cloudflare and a valid port")
     urls=configured_peers(a.peer,a.peer_seeds)
     if a.no_cloudflare and not urls:p.error("--no-cloudflare requires configured peers")
@@ -230,8 +232,16 @@ def main():
                     listener=services.enter_context(PeerService(("127.0.0.1",a.serve_peer),db,GENESIS))
                     listener.timeout=0
                     print("[net] integrated peer listener on 127.0.0.1:%d"%a.serve_peer,flush=True)
+                if a.resume_offline:
+                    # Journal construction independently replays every stored block.
+                    # No remote balance, marker file or claimed height is trusted.
+                    if db.chain.tip==GENESIS:
+                        raise SystemExit("--resume-offline requires nonempty independently validated history")
+                    synchronized_once=True
+                    offline=True
+                    log("net","validated local history restored · peer reconciliation pending")
                 cursor=sync_network(db,0)
-                log("net",f"synchronized · height {db.chain.entries[db.chain.tip].height}")
+                log("net",f"{'local provisional' if offline else 'synchronized'} · height {db.chain.entries[db.chain.tip].height}")
                 def show_annual(entry):
                     elapsed=db.chain.emission_elapsed(entry)
                     if elapsed>=HORIZON_SECONDS:return

@@ -47,7 +47,12 @@ def main():
     p.add_argument("--peer",action="append",default=[])
     p.add_argument("--peer-seeds",type=Path)
     p.add_argument("--no-cloudflare",action="store_true")
+    p.add_argument("--resume-offline",action="store_true",help="Resume independently replayed miner history in peer-only mode")
+    p.add_argument("--serve-peer",type=int,help="Integrated miner loopback peer port")
+    p.add_argument("--miner-data-dir",type=Path,help="Explicit miner journal directory")
     a=p.parse_args()
+    if (a.resume_offline or a.serve_peer is not None or a.miner_data_dir is not None) and not a.mine:p.error("miner options require --mine")
+    if (a.resume_offline or a.serve_peer is not None) and not a.no_cloudflare:p.error("offline resume and integrated peer service require --no-cloudflare")
     try:
         from .online_wallet import serve, native_path, ensure_native, node
         from peer_discovery import configured_peers
@@ -61,6 +66,9 @@ def main():
         if a.mine:
             flags=[flag for url in urls for flag in ("--peer",url)]
             if a.no_cloudflare:flags.append("--no-cloudflare")
+            if a.resume_offline:flags.append("--resume-offline")
+            if a.serve_peer is not None:flags.extend(["--serve-peer",str(a.serve_peer)])
+            if a.miner_data_dir is not None:flags.extend(["--data-dir",str(a.miner_data_dir)])
             return subprocess.call([sys.executable,str(native_path().parent/"engine-v2"/"online_node.py"),"--native",str(native_path()),"--address",a.mine,"--wallet-data-dir",str(a.data_dir)]+flags)
         peers=configured_peers(urls+([] if a.no_cloudflare else [node.URL])) if urls else []
         if peers:serve(a.data_dir,a.port,peer_urls=peers)
