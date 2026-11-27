@@ -49,3 +49,7 @@ Run `python engine-v2/genchi_real.py --threads 2` from an isolated checkout with
 ## Physical trial countermeasures
 
 MacBook initial run reached verified engine preparation, independent loopback service and active native process (154.6% CPU, 1.6% memory, elapsed 5m40s reported by user). No mined block or payment evidence yet. Added native job preparation/ready indicators, bounded 32-hash progress slices, actual average H/s and total attempts, probabilistic mean block time (not ETA), proof verification, publication and outage recovery stage logs. Peer status now advertises local journal sequence; a smaller advertised sequence resets in-memory transport cursor, and empty pages below advertised count are not treated as caught up. Metadata is untrusted and cannot authorize a block; malicious withholding or same-length replacement remains unresolved. Existing trial can continue on its immutable checkout. No consensus or live deployment changes.
+
+## Shared verified engine cache
+
+Physical MacBook download failed at hostname resolution, then succeeded via browser ZIP. Reuse release-digest-scoped per-user cache or official named ZIP in Downloads, with existing pinned SHA-256 checked before extraction and comparison of executable bytes on every ensure_native call. Atomic cache writes; best-effort shared cache; never accept a bare existing executable or mutable checksum sidecar as trust anchor. Offline bootstrap still requires at least one authentic archive. No consensus changes. Existing trial remains on prior checkout.

@@ -47,21 +47,45 @@ def ensure_native():
     archive_path=target.with_name("maxsave-engine-"+variant+".verified.zip")
     def valid(data):
         return len(data)<=2_000_000 and hashlib.sha256(data).hexdigest()==digest
-    data=b""
-    if archive_path.is_file():
-        with archive_path.open("rb") as handle:data=handle.read(2_000_001)
+    # Cache is convenience only. Every source is checked against the code-pinned digest.
+    shared=Path.home()/".cache"/"maxsave"/"native"/digest/archive_path.name
+    def read_archive(path):
+        try:
+            if path.is_symlink() or not path.is_file():return b""
+            with path.open("rb") as handle:return handle.read(2_000_001)
+        except OSError:return b""
+    def save_archive(path,data):
+        path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+        with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as handle:
+            temporary=Path(handle.name)
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:os.replace(str(temporary),str(path))
+        finally:
+            if temporary.exists():temporary.unlink()
+    data=read_archive(archive_path)
+    if not valid(data):
+        for candidate in (shared,Path.home()/"Downloads"/("maxsave-engine-"+variant+".zip")):
+            data=read_archive(candidate)
+            if valid(data):
+                print("Menggunakan paket engine MAXSAVE lokal terverifikasi.",flush=True)
+                break
     if not valid(data):
         print("Mengunduh engine MAXSAVE...",flush=True)
-        with urllib.request.urlopen(url,timeout=60) as response:
-            data=response.read(2_000_001)
+        try:
+            with urllib.request.urlopen(url,timeout=60) as response:
+                data=response.read(2_000_001)
+        except OSError as exc:
+            raise RuntimeError("Engine tidak dapat diunduh. Simpan ZIP resmi di Downloads atau cache checkout; SHA-256 tetap wajib. "+str(exc)) from exc
         if not valid(data):
             raise RuntimeError("Paket engine MAXSAVE gagal verifikasi checksum.")
-        with tempfile.NamedTemporaryFile(dir=ROOT,delete=False) as handle:
-            archive_tmp=Path(handle.name)
-            handle.write(data)
-        try:os.replace(str(archive_tmp),str(archive_path))
-        finally:
-            if archive_tmp.exists():archive_tmp.unlink()
+    if not valid(read_archive(archive_path)):save_archive(archive_path,data)
+    # Shared cache failure must not prevent using a verified checkout.
+    try:
+        if not valid(read_archive(shared)):save_archive(shared,data)
+    except OSError:
+        print("Cache engine bersama tidak tersedia; menggunakan cache checkout.",flush=True)
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         item=archive.getinfo(target.name)
         if item.file_size>5_000_000:raise RuntimeError("Ukuran engine tidak valid.")
