@@ -1,0 +1,98 @@
+"""Loopback-only experimental peer service. No wallet endpoints or private keys.
+
+Use an independently administered HTTPS reverse proxy for remote experiments.
+Single request worker serializes journal access; not public Internet hardened.
+"""
+import base64
+import json
+import time
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlsplit,parse_qs
+from pow_header_candidate import ResearchHeader
+from maxsave.public_mempool import package_bytes,package_id,validated_packages
+
+class PeerService(HTTPServer):
+    def __init__(self,address,journal,genesis):
+        if address[0]!="127.0.0.1":raise ValueError("research service requires loopback")
+        self.journal=journal
+        self.genesis=genesis
+        self.packages={}
+        self.sequence=0
+        self.window=0
+        self.admissions=0
+        super().__init__(address,Handler)
+
+    def admit(self):
+        window=int(time.monotonic()//60)
+        if window!=self.window:self.window=window;self.admissions=0
+        if self.admissions>=32:return False
+        self.admissions+=1
+        return True
+
+class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(5)
+    def log_message(self,*args):pass
+    def reply(self,obj,status=200):
+        raw=json.dumps(obj,separators=(",",":")).encode("ascii")
+        self.send_response(status)
+        self.send_header("Content-Type","application/json")
+        self.send_header("Content-Length",str(len(raw)))
+        self.send_header("Cache-Control","no-store")
+        self.end_headers()
+        self.wfile.write(raw)
+    def do_GET(self):
+        try:
+            u=urlsplit(self.path)
+            if len(self.path)>1024:raise ValueError("path")
+            s=self.server
+            if u.path=="/api/v2/status":
+                return self.reply({"genesis":s.genesis.hex(),"emission_version":4,"database_ok":True,"ledger_authority":False,"archive_complete":False})
+            if u.path not in ("/api/v2/blocks","/api/v2/mempool"):return self.reply({"error":"not found"},404)
+            q=parse_qs(u.query)
+            after=q.get("after",["0"])[0]
+            if not after.isascii() or not after.isdecimal() or len(after)>15:raise ValueError("cursor")
+            n=int(after)
+            if u.path.endswith("/blocks"):
+                rows=[]
+                for seq,ident,raw,payload in s.journal.db.execute("SELECT seq,block_id,raw,payload FROM lab_blocks WHERE seq>? ORDER BY seq LIMIT 8",(n,)):
+                    h=ResearchHeader.decode(raw)
+                    if h.block_id!=ident:raise ValueError("journal identity")
+                    rows.append({"seq":seq,"id":ident.hex(),"parent":h.parent.hex(),"data":base64.b64encode(raw+payload).decode("ascii")})
+                return self.reply({"genesis":s.genesis.hex(),"validated_ledger":False,"blocks":rows})
+            now=time.monotonic()
+            s.packages={k:v for k,v in s.packages.items() if v[2]>now}
+            rows=[{"seq":seq,"id":k,"data":data} for k,(seq,data,expiry) in s.packages.items() if seq>n][:8]
+            return self.reply({"genesis":s.genesis.hex(),"validated_ledger":False,"packages":rows})
+        except (ValueError,TypeError,KeyError,OverflowError):self.reply({"error":"invalid request"},400)
+    def do_POST(self):
+        try:
+            if self.path not in ("/api/v2/blocks","/api/v2/mempool"):return self.reply({"error":"not found"},404)
+            if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length",[]))!=1:raise ValueError("length")
+            n=int(self.headers["Content-Length"])
+            if not 1<=n<=90000:raise ValueError("length")
+            s=self.server
+            if not s.admit():return self.reply({"error":"rate limit"},429)
+            body=json.loads(self.rfile.read(n))
+            if body.get("genesis")!=s.genesis.hex() or body.get("emission_version")!=4:raise ValueError("network")
+            data=body["data"]
+            if not isinstance(data,str) or len(data)>87600:raise ValueError("frame")
+            raw=base64.b64decode(data,validate=True)
+            if self.path.endswith("/blocks"):
+                if not 120<=len(raw)<=65656:raise ValueError("frame")
+                e=s.journal.accept(raw[:120],raw[120:],local_time=int(time.time()))
+                return self.reply({"id":e.block_id.hex(),"cached":True,"validated_ledger":False})
+            package=json.loads(raw)
+            if package_bytes(package)!=raw:raise ValueError("canonical package")
+            ident=package_id(package)
+            parent=s.journal.chain.entries[s.journal.chain.tip]
+            if validated_packages(parent,[package],s.genesis,"0"*64)!=package:raise ValueError("invalid package")
+            now=time.monotonic()
+            s.packages={k:v for k,v in s.packages.items() if v[2]>now}
+            if ident not in s.packages:
+                if len(s.packages)>=64:return self.reply({"error":"capacity"},507)
+                s.sequence+=1
+                s.packages[ident]=(s.sequence,data,now+3600)
+            return self.reply({"id":ident,"cached":True,"validated_ledger":False})
+        except (ValueError,TypeError,KeyError,AttributeError,RecursionError,OverflowError):self.reply({"error":"invalid candidate"},400)
