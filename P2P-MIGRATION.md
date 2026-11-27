@@ -57,3 +57,7 @@ Physical MacBook download failed at hostname resolution, then succeeded via brow
 ## Desktop replay groundwork
 
 Verified disk index exposes header-only metadata for active path enumeration and median emission timestamps, avoiding unnecessary UTXO reconstruction on those walks. Full Entry/state API and existing ancestor behavior remain unchanged. Peer-mode desktop miner uses existing scratch disk index (legacy online mode unchanged). All proofs are still replayed on restart; this is not persistent authenticated chainstate or instant resume. No consensus rule changes intended; CI parity required. MacBook Fast Mode physical log showed 325.56–329.73 H/s, versus about 3 H/s light; no independently accepted block yet reported.
+
+## Experimental authenticated proof replay cache
+
+Opt-in --verified-proof-cache on desktop miner and peer daemon. Uses local randomly generated secret, HMAC over executable digest, exact RandomX key and header bound result. Invalid entries fall back to native hashing; changing native executable changes cache namespace. Full journal replay still validates header, target, branch, reward and transactions. No network checkpoint or developer key. Threat model limited to cache database tampering without access to key; same-user compromise, executable replacement, whole-directory rollback and cache storage growth remain open. Default off; not yet an authenticated persistent UTXO chainstate or instant startup. No live deployment.

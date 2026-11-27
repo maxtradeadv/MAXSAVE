@@ -47,8 +47,11 @@ def api(path,body=None,*,retry=False):
         delay=min(delay*2,60)
 
 class Verifier:
-    def __init__(self,exe):self.exe=exe;self.session=None
+    def __init__(self,exe,proof_cache=None):self.exe=exe;self.session=None;self.proof_cache=proof_cache
     def __call__(self,key,raw):
+        if self.proof_cache is not None:return self.proof_cache.resolve(key,raw,self._native_digest)
+        return self._native_digest(key,raw)
+    def _native_digest(self,key,raw):
         # A timed-out pipe cannot safely be reused: a late digest could be
         # mistaken for the next request. Retry the identical proof in a new
         # native process, before the journal or sync cursor advances.
@@ -77,7 +80,9 @@ class Verifier:
     def close(self):
         if self.session is not None:self.session.close();self.session=None
     def __enter__(self):return self
-    def __exit__(self,*args):self.close()
+    def __exit__(self,*args):
+        self.close()
+        if self.proof_cache is not None:self.proof_cache.close()
 
 def sync(db,cursor,*,retry=False):
     while True:
@@ -107,6 +112,7 @@ def main():
     p.add_argument("--peer",action="append",default=[],help="Configured independent peer API URL; repeat for failover")
     p.add_argument("--no-cloudflare",action="store_true",help="Use configured peers only (experimental)")
     p.add_argument("--peer-seeds",type=Path,help="Operator-managed JSON endpoint list")
+    p.add_argument("--verified-proof-cache",action="store_true",help="Experimental local HMAC proof cache; full consensus replay still required")
     a=p.parse_args()
     urls=configured_peers(a.peer,a.peer_seeds)
     if a.no_cloudflare and not urls:p.error("--no-cloudflare requires configured peers")
@@ -184,63 +190,68 @@ def main():
                 pass
         return validated_packages(parent,basket.pending()+remote_packages,GENESIS,a.address)
 
-    with wallet_writer(a.data_dir),Verifier(a.native) as verify:
-        with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=peers is not None) as db:
-            cursor=sync_network(db,0)
-            log("net",f"synchronized · height {db.chain.entries[db.chain.tip].height}")
-            def show_annual(entry):
-                elapsed=db.chain.emission_elapsed(entry)
-                if elapsed>=HORIZON_SECONDS:return
-                progress=annual_progress(CAP,elapsed,entry.state.issued if entry.state else 0,entry.height)
-                average=progress["average_atoms_per_remaining_target_block"]
-                log("miner",f"tahun {progress['year']}/99 · kuota tersisa {_format_msv(progress['remaining_to_year_end_atoms'])} MSV · target blok tersisa {progress['target_blocks_to_year_end']:,} · rata-rata anggaran/blok "+(_format_msv(average)+" MSV" if average is not None else "target terlampaui"))
-            show_annual(db.chain.entries[db.chain.tip])
-            # Re-publish durable active history on restart; idempotent cloud inserts.
-            if peers is None:
-                for block_id in db.chain.active_path():
-                    raw,payload=db.db.execute("SELECT raw,payload FROM lab_blocks WHERE block_id=?",(block_id,)).fetchone()
-                    publish(raw,payload)
-            with MiningScheduler(a.native,fast=not a.light,secure_jit=not a.light,threads=a.threads) as miner:
-                while True:
-                    cursor=sync_network(db,cursor)
-                    parent=db.chain.entries[db.chain.tip]
-                    now=int(time.time())
-                    if now<=parent.timestamp:time.sleep(1);continue
-                    target,key=db.chain.context(parent.block_id)
-                    transactions=payment_transactions(parent)
-                    payload=encode_payload(a.address,0,transactions)
-                    header=ResearchHeader(parent.block_id,sha256(payload).digest(),target,now,0)
-                    miner.set_job(header,key)
-                    log("net",paint("new job","35")+f" · height {parent.height+1} · diff {(1<<256)//(target+1):,} · {parent.block_id.hex()[:12]}")
+    with wallet_writer(a.data_dir):
+        from contextlib import ExitStack
+        from verified_proof_cache import VerifiedProofCache
+        with ExitStack() as stack:
+            cache=VerifiedProofCache(a.data_dir/"verified-proof-cache",a.native) if a.verified_proof_cache else None
+            verify=stack.enter_context(Verifier(a.native,cache))
+            with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=peers is not None) as db:
+                cursor=sync_network(db,0)
+                log("net",f"synchronized · height {db.chain.entries[db.chain.tip].height}")
+                def show_annual(entry):
+                    elapsed=db.chain.emission_elapsed(entry)
+                    if elapsed>=HORIZON_SECONDS:return
+                    progress=annual_progress(CAP,elapsed,entry.state.issued if entry.state else 0,entry.height)
+                    average=progress["average_atoms_per_remaining_target_block"]
+                    log("miner",f"tahun {progress['year']}/99 · kuota tersisa {_format_msv(progress['remaining_to_year_end_atoms'])} MSV · target blok tersisa {progress['target_blocks_to_year_end']:,} · rata-rata anggaran/blok "+(_format_msv(average)+" MSV" if average is not None else "target terlampaui"))
+                show_annual(db.chain.entries[db.chain.tip])
+                # Re-publish durable active history on restart; idempotent cloud inserts.
+                if peers is None:
+                    for block_id in db.chain.active_path():
+                        raw,payload=db.db.execute("SELECT raw,payload FROM lab_blocks WHERE block_id=?",(block_id,)).fetchone()
+                        publish(raw,payload)
+                with MiningScheduler(a.native,fast=not a.light,secure_jit=not a.light,threads=a.threads) as miner:
                     while True:
-                        slice_start=time.monotonic()
-                        result=miner.run_slice(256)
-                        speed_report(result.attempts,time.monotonic()-slice_start)
-                        if result.header is not None:
-                            raw=result.header.encode()
-                            e=db.accept(raw,payload,local_time=int(time.time()),enqueue=peers is not None)
-                            publish_network(db,raw,payload)
-                            coin=e.state.coins.get(e.block_id.hex()+":reward")
-                            tier,_,paid=db.chain.settled_reward(parent,e.block_id)
-                            # Reward settles the previous miner; report only this wallet's payout.
-                            own=coin.atoms if coin is not None and coin.owner==a.address else 0
-                            colors={"Empty":"90","Dust":"90","Small":"34","Large":"33","Unique Nugget":"1;35","-":"90"}
-                            label=paint(f"{tier:<13} {_format_msv(paid):>12}",colors[tier])
-                            balance=balance_for(a.address,e).spendable_next_block
-                            other=" (reward miner lain)" if paid and not own else ""
-                            log("cpu",paint("accepted","1;32")+f" block {e.height} · {e.block_id.hex()[:12]} · {label} MSV · saldo {paint(_format_msv(balance),'1;36')} MSV{other}")
-                            if e.height%60==0:show_annual(e)
-                            break
-                        if result.next_nonce>=1<<64:raise RuntimeError("nonce exhausted")
-                        old=db.chain.tip
                         cursor=sync_network(db,cursor)
-                        if int(time.time())-header.timestamp>=60:break
-                        if db.chain.tip==old and transactions!=payment_transactions(db.chain.entries[db.chain.tip]):
-                            log("net","payment basket changed · refreshing job")
-                            break
-                        if db.chain.tip!=old:
-                            log("net",f"new block · height {db.chain.entries[db.chain.tip].height}")
-                            break
+                        parent=db.chain.entries[db.chain.tip]
+                        now=int(time.time())
+                        if now<=parent.timestamp:time.sleep(1);continue
+                        target,key=db.chain.context(parent.block_id)
+                        transactions=payment_transactions(parent)
+                        payload=encode_payload(a.address,0,transactions)
+                        header=ResearchHeader(parent.block_id,sha256(payload).digest(),target,now,0)
+                        miner.set_job(header,key)
+                        log("net",paint("new job","35")+f" · height {parent.height+1} · diff {(1<<256)//(target+1):,} · {parent.block_id.hex()[:12]}")
+                        while True:
+                            slice_start=time.monotonic()
+                            result=miner.run_slice(256)
+                            speed_report(result.attempts,time.monotonic()-slice_start)
+                            if result.header is not None:
+                                raw=result.header.encode()
+                                e=db.accept(raw,payload,local_time=int(time.time()),enqueue=peers is not None)
+                                publish_network(db,raw,payload)
+                                coin=e.state.coins.get(e.block_id.hex()+":reward")
+                                tier,_,paid=db.chain.settled_reward(parent,e.block_id)
+                                # Reward settles the previous miner; report only this wallet's payout.
+                                own=coin.atoms if coin is not None and coin.owner==a.address else 0
+                                colors={"Empty":"90","Dust":"90","Small":"34","Large":"33","Unique Nugget":"1;35","-":"90"}
+                                label=paint(f"{tier:<13} {_format_msv(paid):>12}",colors[tier])
+                                balance=balance_for(a.address,e).spendable_next_block
+                                other=" (reward miner lain)" if paid and not own else ""
+                                log("cpu",paint("accepted","1;32")+f" block {e.height} · {e.block_id.hex()[:12]} · {label} MSV · saldo {paint(_format_msv(balance),'1;36')} MSV{other}")
+                                if e.height%60==0:show_annual(e)
+                                break
+                            if result.next_nonce>=1<<64:raise RuntimeError("nonce exhausted")
+                            old=db.chain.tip
+                            cursor=sync_network(db,cursor)
+                            if int(time.time())-header.timestamp>=60:break
+                            if db.chain.tip==old and transactions!=payment_transactions(db.chain.entries[db.chain.tip]):
+                                log("net","payment basket changed · refreshing job")
+                                break
+                            if db.chain.tip!=old:
+                                log("net",f"new block · height {db.chain.entries[db.chain.tip].height}")
+                                break
 if __name__=="__main__":
     try:main()
     except KeyboardInterrupt:print("\nMAXSAVE dihentikan.",flush=True)

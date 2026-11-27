@@ -18,29 +18,33 @@ def main():
     p.add_argument("--port",type=int,default=18444)
     p.add_argument("--peer",action="append",default=[],help="Explicit independent peer endpoint; repeat for failover")
     p.add_argument("--peer-seeds",type=Path,help="Operator-managed JSON endpoint list; reload during polling")
+    p.add_argument("--verified-proof-cache",action="store_true",help="Experimental local HMAC proof cache")
     a=p.parse_args()
     urls=configured_peers(a.peer,a.peer_seeds,exclude_port=a.port)
     peers=refresh_peers(None,urls,GENESIS)
     if not 1024<=a.port<=65535:p.error("invalid port")
     a.data_dir.mkdir(parents=True,exist_ok=True,mode=0o700)
-    with wallet_writer(a.data_dir),Verifier(a.native) as verify:
-        with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=True) as journal:
-            with PeerService(("127.0.0.1",a.port),journal,GENESIS) as server:
-                print("Research peer listening on 127.0.0.1:%d; no public listener or cloud calls"%a.port,flush=True)
-                server.timeout=0.5
-                next_poll=0.0
-                try:
-                    while True:
-                        server.handle_request()
-                        if time.monotonic()>=next_poll:
-                            # Only local operator-managed configuration; never dial advertised addresses.
-                            try:
-                                urls=configured_peers(a.peer,a.peer_seeds,exclude_port=a.port)
-                                peers=refresh_peers(peers,urls,GENESIS)
-                            except (OSError,ValueError,TypeError):
-                                print("Invalid peer seed configuration; retaining last valid set",flush=True)
-                            if peers:peers.sync(journal,int(time.time()),max_pages=2)
-                            next_poll=time.monotonic()+5
-                except KeyboardInterrupt:pass
+    from verified_proof_cache import VerifiedProofCache
+    with wallet_writer(a.data_dir):
+        cache=VerifiedProofCache(a.data_dir/"verified-proof-cache",a.native) if a.verified_proof_cache else None
+        with Verifier(a.native,cache) as verify:
+            with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=True) as journal:
+                with PeerService(("127.0.0.1",a.port),journal,GENESIS) as server:
+                    print("Research peer listening on 127.0.0.1:%d; no public listener or cloud calls"%a.port,flush=True)
+                    server.timeout=0.5
+                    next_poll=0.0
+                    try:
+                        while True:
+                            server.handle_request()
+                            if time.monotonic()>=next_poll:
+                                # Only local operator-managed configuration; never dial advertised addresses.
+                                try:
+                                    urls=configured_peers(a.peer,a.peer_seeds,exclude_port=a.port)
+                                    peers=refresh_peers(peers,urls,GENESIS)
+                                except (OSError,ValueError,TypeError):
+                                    print("Invalid peer seed configuration; retaining last valid set",flush=True)
+                                if peers:peers.sync(journal,int(time.time()),max_pages=2)
+                                next_poll=time.monotonic()+5
+                    except KeyboardInterrupt:pass
 
 if __name__=="__main__":main()
