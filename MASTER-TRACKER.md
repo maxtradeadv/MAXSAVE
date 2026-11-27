@@ -215,3 +215,8 @@ Sources: GitHub Actions run IDs above, branch source and trackers ONLINE-WALLET-
 ## Physical Genchi milestone: independent first block
 
 User MacBook on candidate a3fd504, two-thread fast mode, isolated loopback: native block 1 ID 52e23bb3596f11fe186ad141f1326b3e460cfef9a57b2f6b91e7f8591238da59 after 55,868 hashes. Harness printed REAL RandomX block after local acceptance, peer acknowledgment and independent tip/height/issued parity. First-block native proof and independent delivery PASS on one physical host; no production chain or Cloudflare calls. Height 2 mining ongoing; reward/payment/restart and cross-device communication still pending. Hashrate fell from 283.90 H/s at last height-1 sample to 152.97 H/s at height 2; resource contention, memory pressure and thermal effects are hypotheses only. No consensus change, no live deployment.
+
+## Authenticated local proof replay cache
+
+- Desktop metadata optimization 9d8d617 General CI 45972932532 SUCCESS; tracker 68cad41 CI 45972955777 SUCCESS. First physical block evidence recorded c2e4a73; payment/restart/cross-device evidence still pending.
+- Candidate 7d532145ccf6be1a83517de069c693487f1f447c adds opt-in --verified-proof-cache for peer daemon and desktop miner. Local HMAC authenticates exact header/epoch/native executable-bound digest; tamper fallback to native hashing. All consensus checks and ledger reconstruction still run. Default off; test included for reopen, tamper, key and binary binding. CI pending. Same-user compromise, full rollback, key custody, cache size and persistent authenticated UTXO state remain open. No live deployment or changes to consensus rules. Existing physical run unaffected.
