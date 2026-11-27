@@ -10,7 +10,7 @@ from http.server import ThreadingHTTPServer
 from .wallet_ui import Handler, WalletSession, InsufficientSpendableBalance, InvalidWalletPassword
 from .online_payments import Basket
 from .public_mempool import broadcast
-from .online_history import incoming_history
+from .online_history import incoming_history, IncrementalHistory
 from .local import _default_address, wallet_writer
 from .wallet import balance_for
 
@@ -121,6 +121,7 @@ class OnlineSession(WalletSession):
         self.worker=None
         self.payment_lock=Lock()
         self.tip=None
+        self.history=IncrementalHistory()
         self.verified_address=None
         self.authenticated_address=None
         self.verified_at=None
@@ -237,7 +238,7 @@ class OnlineSession(WalletSession):
                                 if _default_address(self.wallet_path)!=address:raise ValueError("Identitas wallet berubah; buka ulang wallet.")
                                 jobs=self.basket.reconcile(address,journal.chain,journal,node.GENESIS)
                                 self._save_balance(address,journal.chain.entries[journal.chain.tip],jobs)
-                                self._update(recent_outputs=incoming_history(address,journal.chain,journal,node.GENESIS))
+                                self._update(recent_outputs=self.history.refresh(address,journal.chain,journal,node.GENESIS))
                             # Retry durable signed packages even with no local miner.
                             # Relay failures are not payment failures and never release funds.
                             relay_error = None

@@ -55,6 +55,10 @@ def connection(path):
 class Basket:
     def __init__(self,path):
         self.path=path
+        self._receipt_chain=None
+        self._receipt_tip=None
+        self._receipt_genesis=None
+        self._included={}
         with connection(path) as db:
             db.execute("CREATE TABLE IF NOT EXISTS payments (id TEXT PRIMARY KEY, address TEXT NOT NULL, job TEXT NOT NULL, tx TEXT NOT NULL)")
     def rows(self,address):
@@ -84,12 +88,24 @@ class Basket:
             db.execute("UPDATE payments SET job=? WHERE id=?",(json.dumps(job),job["request_id"]))
     def reconcile(self,address,chain,journal,genesis):
         from maxsave.ledger import _payload
-        included={}
-        active=set(chain.active_path())
-        for bid,raw in journal.db.execute("SELECT block_id,payload FROM lab_blocks"):
-            if bid not in active:continue
+        previous=self._receipt_tip if self._receipt_chain is chain and self._receipt_genesis==genesis else None
+        suffix=[]
+        current=chain.tip
+        # On an unchanged tip no payload reads. On append walk only new blocks.
+        # Reorg or a reopened journal always rebuilds from independently verified history.
+        while previous is not None and current!=previous and current!=chain.anchor_id:
+            suffix.append(current)
+            current=chain._header_entry(current).parent
+        extend=previous is not None and current==previous
+        included=self._included if extend else {}
+        blocks=reversed(suffix) if extend else chain.active_path()
+        additions={}
+        for bid in blocks:
+            raw=journal.db.execute("SELECT payload FROM lab_blocks WHERE block_id=?",(bid,)).fetchone()[0]
             for tx in _payload(raw)[2]:
-                included[txid(tx,genesis)]=(chain.entries[bid].height,bid.hex())
+                additions[txid(tx,genesis)]=(chain._header_entry(bid).height,bid.hex())
+        included.update(additions)
+        self._receipt_chain,self._receipt_tip,self._receipt_genesis,self._included=chain,chain.tip,genesis,included
         tip=chain.entries[chain.tip]
         jobs=[]
         # Revalidate pending payments in durable submission order against a shared view.

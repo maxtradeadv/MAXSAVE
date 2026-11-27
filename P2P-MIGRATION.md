@@ -125,3 +125,7 @@ Opt-in ResearchJournal(checkpoint=(local_secret, rules_digest), disk_index=True)
 ## Opt-in runtime secure resume
 
 --secure-resume in online launcher, miner, daemon and wallet connects local random key/fingerprint to authenticated branch checkpoint under writer lock. Save after 32 newly journaled entries and clean context exit (including KeyboardInterrupt), fallback full replay on invalid checkpoint. Cache write errors do not undo a durable block; failed attempts rate-limited by sequence. Existing defaults unchanged. Wallet shutdown worker join remains one second and may not finish saving; periodic checkpoint bounds normal crash loss, not full crash guarantees. Snapshot still reads entire prefix and copies index; no constant-time startup or unbounded scaling claim. No deployment/consensus changes. Targeted automatic checkpoint regression added.
+
+## Incremental wallet history (historical PR #68/#92/#93)
+
+Session-local incoming history and receipt index caches bound to live chain identity, genesis and tip (incoming also address/limit). Unchanged tip avoids payload reads, append processes suffix only; reorg/reopen rebuild from verified active history. Incoming skips empty payloads before materializing parent UTXO. No persisted history trust or consensus changes. Receipt index still grows with transaction count, first load/reorg can read full history, and per-job reconciliation still runs. Targeted synthetic query-count regression added; no runtime benchmark or deployment.
