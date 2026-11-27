@@ -161,19 +161,15 @@ def main():
         synchronized_once=True
         offline=False
         next_peer_poll=time.monotonic()+5
-        for ident,raw,payload in db.pending_delivery():
-            if not peers.publish(raw,payload):break
-            db.acknowledge_delivery(ident)
+        peers.flush_deliveries(db)
         return cursor
     def publish_network(db,raw,payload):
         if peers is None:return publish(raw,payload)
         if offline:return
         # Oldest pending ancestor first; durable journal preserves unacknowledged blocks.
-        for ident,prior_raw,prior_payload in db.pending_delivery():
-            if not peers.publish(prior_raw,prior_payload):
-                print("[net] block durable locally; awaiting peer delivery",flush=True)
-                break
-            db.acknowledge_delivery(ident)
+        peers.flush_deliveries(db)
+        if db.pending_delivery(limit=1):
+            print("[net] block durable locally; awaiting remaining peer delivery",flush=True)
     a.data_dir.mkdir(parents=True,exist_ok=True,mode=0o700)
     color=sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM")!="dumb" and (os.name!="nt" or "WT_SESSION" in os.environ)
     def paint(value,code):

@@ -148,16 +148,26 @@ class PeerClient:
                 continue
         return reachable
 
-    def publish(self,raw,payload):
+    def publish(self,raw,payload,*,only=None):
         ident=ResearchHeader.decode(raw).block_id.hex()
         body={"genesis":self.genesis,"emission_version":4,"type":"block","data":base64.b64encode(raw+payload).decode("ascii")}
         accepted=0
-        for url in self.urls:
+        urls=self.urls if only is None else (only,)
+        if only is not None and only not in self.urls:raise ValueError("unconfigured delivery peer")
+        for url in urls:
             try:
                 result=self.request(url,"blocks",body)
                 if result.get("cached") is True and result.get("id")==ident: accepted+=1
             except (OSError,ValueError,KeyError,TypeError): continue
         return accepted
+
+    def flush_deliveries(self,journal):
+        """Bounded per-peer retry; one failed endpoint cannot block another."""
+        for url in self.urls:
+            for ident,raw,payload in journal.pending_peer_delivery(url):
+                if not self.publish(raw,payload,only=url):break
+                journal.acknowledge_peer_delivery(url,ident)
+        journal.finish_peer_deliveries(self.urls)
 
     def publish_package(self,package):
         from maxsave.public_mempool import broadcast

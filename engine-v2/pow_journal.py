@@ -58,6 +58,7 @@ class ResearchJournal:
                 self.chain.entries=store
             self.db.execute("CREATE TABLE IF NOT EXISTS peer_outbox (block_id BLOB PRIMARY KEY, FOREIGN KEY(block_id) REFERENCES lab_blocks(block_id))")
             self.db.execute("CREATE TABLE IF NOT EXISTS peer_progress (url TEXT PRIMARY KEY, seq INTEGER NOT NULL, block_id BLOB NOT NULL)")
+            self.db.execute("CREATE TABLE IF NOT EXISTS peer_delivery_ack (url TEXT NOT NULL, block_id BLOB NOT NULL, PRIMARY KEY(url,block_id))")
             self._replay()
         except BaseException:
             self.db.close()
@@ -108,6 +109,25 @@ class ResearchJournal:
 
     def pending_delivery(self,limit=8):
         return self.db.execute("SELECT b.block_id,b.raw,b.payload FROM peer_outbox o JOIN lab_blocks b ON b.block_id=o.block_id ORDER BY b.seq LIMIT ?",(limit,)).fetchall()
+
+    def pending_peer_delivery(self,url,limit=8):
+        return self.db.execute("SELECT b.block_id,b.raw,b.payload FROM peer_outbox o JOIN lab_blocks b ON b.block_id=o.block_id WHERE NOT EXISTS (SELECT 1 FROM peer_delivery_ack a WHERE a.url=? AND a.block_id=b.block_id) ORDER BY b.seq LIMIT ?",(url,limit)).fetchall()
+
+    def acknowledge_peer_delivery(self,url,block_id):
+        with self.db:
+            if self.db.execute("SELECT 1 FROM peer_outbox WHERE block_id=?",(block_id,)).fetchone() is not None:
+                self.db.execute("INSERT OR IGNORE INTO peer_delivery_ack VALUES (?,?)",(url,block_id))
+
+    def finish_peer_deliveries(self,urls):
+        # Only the current operator-configured set is required. Old URL records
+        # are discarded; endpoint acknowledgements are transport hints only.
+        urls=tuple(dict.fromkeys(urls))
+        if not 1<=len(urls)<=8:raise ValueError("invalid delivery peer set")
+        marks=",".join("?" for _ in urls)
+        with self.db:
+            self.db.execute("DELETE FROM peer_delivery_ack WHERE url NOT IN ("+marks+")",urls)
+            self.db.execute("DELETE FROM peer_outbox WHERE block_id IN (SELECT block_id FROM peer_delivery_ack GROUP BY block_id HAVING COUNT(*)=?)",(len(urls),))
+            self.db.execute("DELETE FROM peer_delivery_ack WHERE block_id NOT IN (SELECT block_id FROM peer_outbox)")
 
     def acknowledge_delivery(self,block_id):
         # Delivery acknowledgement is not active-chain confirmation.

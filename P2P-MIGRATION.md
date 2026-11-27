@@ -93,3 +93,7 @@ Desktop wallet and miner automatically read operator-managed peer-seeds-v2.json 
 ## Bounded missing ancestor recovery
 
 Peer sync can request missing ancestors by exact block ID from existing configured sources, max 8 missing ancestors and 16 total lookup requests per sync, reconstruct parent-first, independently validate every accepted block using existing journal and consensus. No automatic remote URL dialing, no cursor advancement for rejected child. A valid ancestor may remain accepted if a later child fails; no atomic batch promise. Deep gaps still require normal sequence sync; full locator reconciliation, multi-peer propagation and public hardening remain open. Synthetic targeted regression only; no consensus changes or deployment.
+
+## Per-peer durable block delivery
+
+Configured miner peer mode records acknowledgements separately by endpoint in SQLite. Bounded oldest-first retries per endpoint, independent failure handling, retained across restart; remove pending outbox row only after all currently configured endpoints acknowledge. Configuration changes discard obsolete pending ack records; previously completed deliveries are not automatically re-enqueued for newly added peers, which require history pull. Ack is not finality or proof of persistent remote storage. Offline endpoints can retain outbox entries; bounded storage/expiry policy, transaction gossip, branch locator and public discovery remain open. Targeted synthetic two-peer restart test, no repeat physical connectivity trial. No consensus changes or deployment.
