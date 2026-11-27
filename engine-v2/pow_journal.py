@@ -37,7 +37,7 @@ class IndexedConsensusChain(ConsensusChain):
         return max(0,times[(len(times)-1)//2]-self._header_entry(self.anchor_id).timestamp)
 
 class ResearchJournal:
-    def __init__(self,path,anchor_id,anchor_time,initial_target,backend,*,pow_limit,max_entries=10000,check_same_thread=True,disk_index=False,checkpoint=None):
+    def __init__(self,path,anchor_id,anchor_time,initial_target,backend,*,pow_limit,max_entries=10000,check_same_thread=True,disk_index=False,checkpoint=None,checkpoint_interval=0):
         self.chain=IndexedConsensusChain(anchor_id,anchor_time,initial_target,backend,
                                  pow_limit=pow_limit,max_entries=max_entries)
         self.db=sqlite3.connect(str(Path(path)),timeout=5,check_same_thread=check_same_thread)
@@ -68,6 +68,9 @@ class ResearchJournal:
                 after=self.checkpoint.restore(self.chain)
             self.restored_sequence=after
             self._replay(after)
+            self.checkpoint_interval=checkpoint_interval
+            self.last_checkpoint_sequence=after
+            self.maybe_checkpoint()
         except BaseException:
             self.db.close()
             raise
@@ -100,6 +103,7 @@ class ResearchJournal:
             self.chain.entries.pop(entry.block_id,None)
             self.chain.tip=previous
             raise
+        self.maybe_checkpoint()
         return entry
 
     def load_peer_progress(self,url):
@@ -144,9 +148,26 @@ class ResearchJournal:
     def save_checkpoint(self):
         if self.checkpoint is not None:self.checkpoint.save(self.chain)
 
+    def maybe_checkpoint(self,*,force=False):
+        if self.checkpoint is None or not self.checkpoint_interval:return
+        import logging
+        try:
+            seq=self.db.execute("SELECT COALESCE(MAX(seq),0) FROM lab_blocks").fetchone()[0]
+            if seq<=self.last_checkpoint_sequence:return
+            if not force and seq-self.last_checkpoint_sequence<self.checkpoint_interval:return
+            # Save only after successful journal commit; failure is cache-only.
+            self.save_checkpoint()
+            self.last_checkpoint_sequence=seq
+        except (sqlite3.Error,ValueError,TypeError,OverflowError,OSError):
+            logging.getLogger(__name__).warning("Local checkpoint write failed; journal retained",exc_info=True)
+            # Avoid retrying a failed expensive save for every subsequent block.
+            self.last_checkpoint_sequence=seq if 'seq' in locals() else self.last_checkpoint_sequence
+
     def close(self):
         self.db.close()
     def __enter__(self):
         return self
     def __exit__(self,*exc):
-        self.close()
+        try:
+            if exc[0] is None or exc[0] is KeyboardInterrupt:self.maybe_checkpoint(force=True)
+        finally:self.close()

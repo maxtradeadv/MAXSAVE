@@ -127,3 +127,11 @@ class ChainstateStore:
     def close(self):self.db.close()
     def __enter__(self):return self
     def __exit__(self,*args):self.close()
+
+
+def runtime_checkpoint(directory,executable,enabled):
+    """Opt-in local context, created under the owning journal writer lock."""
+    if not enabled:return None
+    directory=Path(directory)
+    directory.mkdir(parents=True,exist_ok=True,mode=0o700)
+    return local_secret(directory),rules_fingerprint(executable)

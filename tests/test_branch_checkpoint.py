@@ -39,3 +39,20 @@ class CheckpointTest(unittest.TestCase):
                 self.assertEqual(db.restored_sequence,0)
                 self.assertEqual(len(calls),3)
                 self.assertEqual(db.chain.entries[db.chain.tip],tip)
+
+    def test_periodic_and_clean_exit_checkpoint(self):
+        genesis=sha256(b"periodic-checkpoint-lab").digest()
+        target=(1<<255)-1
+        now=int(time.time())
+        with tempfile.TemporaryDirectory() as tmp:
+            def journal():
+                return ResearchJournal(Path(tmp)/"j",genesis,now-100,target,lambda k,r:bytes(32),pow_limit=target,disk_index=True,checkpoint=(b"s"*32,b"r"*32),checkpoint_interval=2)
+            with journal() as db:
+                for nonce in (1,2,3):
+                    parent=db.chain.entries[db.chain.tip]
+                    payload=encode_payload("a"*64,0,[])
+                    raw=ResearchHeader(parent.block_id,sha256(payload).digest(),db.chain.context(parent.block_id)[0],parent.timestamp+1,nonce).encode()
+                    db.accept(raw,payload,local_time=now)
+                self.assertEqual(db.last_checkpoint_sequence,2)
+            with journal() as db:
+                self.assertEqual(db.restored_sequence,3)

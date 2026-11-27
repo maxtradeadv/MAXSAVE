@@ -107,9 +107,10 @@ def ensure_native():
     return target
 
 class OnlineSession(WalletSession):
-    def __init__(self,key_directory,peer_urls=()):
+    def __init__(self,key_directory,peer_urls=(),secure_resume=False):
         from threading import Event
         self.peer_urls=tuple(peer_urls)
+        self.secure_resume=secure_resume
         self.directory=Path(key_directory)
         self.wallet_path=self.directory/"wallet.pem"
         self.receive_only=False
@@ -186,12 +187,14 @@ class OnlineSession(WalletSession):
     def _sync_worker(self,address):
         import base64
         from pow_header_candidate import ResearchHeader
+        from chainstate_store import runtime_checkpoint
         delay=2
         while not self.stop_event.is_set():
             try:
-                with node.Verifier(ensure_native()) as verifier:
+                native=ensure_native()
+                with node.Verifier(native) as verifier:
                     self._invalidate(sync_state="replaying")
-                    with wallet_writer(self.directory,timeout=5,lock_name="online-wallet-chain.sqlite3"), ResearchJournal(self.journal_path,node.GENESIS,node.GENESIS_TIME,node.INITIAL_TARGET,verifier,pow_limit=node.POW_LIMIT,disk_index=True) as journal:
+                    with wallet_writer(self.directory,timeout=5,lock_name="online-wallet-chain.sqlite3"), ResearchJournal(self.journal_path,node.GENESIS,node.GENESIS_TIME,node.INITIAL_TARGET,verifier,pow_limit=node.POW_LIMIT,disk_index=True,checkpoint=runtime_checkpoint(self.directory/"wallet-chainstate",native,self.secure_resume),checkpoint_interval=32 if self.secure_resume else 0) as journal:
                         # Cursor is stored only after durable, fully verified acceptance.
                         with journal.db:
                             journal.db.execute("CREATE TABLE IF NOT EXISTS wallet_relay_cursor (id INTEGER PRIMARY KEY CHECK(id=1), seq INTEGER NOT NULL)")
@@ -365,13 +368,13 @@ class OnlineHandler(Handler):
         except Exception as exc:
             self._json(400,{"error":str(exc)})
 
-def serve(directory,port,peer_urls=()):
+def serve(directory,port,peer_urls=(),secure_resume=False):
     import webbrowser
     from threading import Thread
     with ThreadingHTTPServer(("127.0.0.1",port),OnlineHandler) as server:
         server.authority="127.0.0.1:"+str(server.server_port)
         server.token=token_urlsafe()
-        server.session=OnlineSession(directory,peer_urls=peer_urls)
+        server.session=OnlineSession(directory,peer_urls=peer_urls,secure_resume=secure_resume)
         url="http://"+server.authority+"/"
         print("MAXSAVE Online Wallet: "+url,flush=True)
         Thread(target=webbrowser.open_new_tab,args=(url,),daemon=True).start()
