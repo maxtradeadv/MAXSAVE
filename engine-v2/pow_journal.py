@@ -37,7 +37,7 @@ class IndexedConsensusChain(ConsensusChain):
         return max(0,times[(len(times)-1)//2]-self._header_entry(self.anchor_id).timestamp)
 
 class ResearchJournal:
-    def __init__(self,path,anchor_id,anchor_time,initial_target,backend,*,pow_limit,max_entries=10000,check_same_thread=True,disk_index=False):
+    def __init__(self,path,anchor_id,anchor_time,initial_target,backend,*,pow_limit,max_entries=10000,check_same_thread=True,disk_index=False,checkpoint=None):
         self.chain=IndexedConsensusChain(anchor_id,anchor_time,initial_target,backend,
                                  pow_limit=pow_limit,max_entries=max_entries)
         self.db=sqlite3.connect(str(Path(path)),timeout=5,check_same_thread=check_same_thread)
@@ -59,15 +59,23 @@ class ResearchJournal:
             self.db.execute("CREATE TABLE IF NOT EXISTS peer_outbox (block_id BLOB PRIMARY KEY, FOREIGN KEY(block_id) REFERENCES lab_blocks(block_id))")
             self.db.execute("CREATE TABLE IF NOT EXISTS peer_progress (url TEXT PRIMARY KEY, seq INTEGER NOT NULL, block_id BLOB NOT NULL)")
             self.db.execute("CREATE TABLE IF NOT EXISTS peer_delivery_ack (url TEXT NOT NULL, block_id BLOB NOT NULL, PRIMARY KEY(url,block_id))")
-            self._replay()
+            self.checkpoint=None
+            after=0
+            if checkpoint is not None:
+                if not disk_index:raise ValueError("checkpoint requires disk index")
+                from branch_checkpoint import BranchCheckpoint
+                self.checkpoint=BranchCheckpoint(self.db,*checkpoint)
+                after=self.checkpoint.restore(self.chain)
+            self.restored_sequence=after
+            self._replay(after)
         except BaseException:
             self.db.close()
             raise
 
-    def _replay(self):
+    def _replay(self,after=0):
         # Historical reception time is not trusted storage metadata.
         # Replay checks proof and branch rules; caller supplies no wall-clock gate.
-        for block_id,raw,payload in self.db.execute("SELECT block_id,raw,payload FROM lab_blocks ORDER BY seq"):
+        for block_id,raw,payload in self.db.execute("SELECT block_id,raw,payload FROM lab_blocks WHERE seq>? ORDER BY seq",(after,)):
             header=ResearchHeader.decode(raw)
             if header.block_id!=block_id:
                 raise ValueError("journal block identity mismatch")
@@ -132,6 +140,9 @@ class ResearchJournal:
     def acknowledge_delivery(self,block_id):
         # Delivery acknowledgement is not active-chain confirmation.
         with self.db:self.db.execute("DELETE FROM peer_outbox WHERE block_id=?",(block_id,))
+
+    def save_checkpoint(self):
+        if self.checkpoint is not None:self.checkpoint.save(self.chain)
 
     def close(self):
         self.db.close()
