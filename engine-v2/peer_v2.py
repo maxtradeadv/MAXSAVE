@@ -1,0 +1,101 @@
+"""Experimental v2 peer exchange. No remote ledger authority or consensus changes.
+
+Explicitly configured peers only. Transport uses existing v2 page format; peers
+must be independently validated. No automatic dialing of untrusted advertised URLs.
+"""
+import base64
+import binascii
+import json
+from hashlib import sha256
+from urllib.parse import urlsplit
+from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
+from urllib.error import HTTPError
+from pow_header_candidate import ResearchHeader
+from maxsave.public_mempool import package_bytes, package_id
+
+MAX_PAGE=8
+MAX_BODY=800000
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):
+        raise ValueError("peer redirect rejected")
+
+def peer_url(value):
+    u=urlsplit(value)
+    if u.scheme not in ("http","https") or not u.hostname or u.username or u.password or u.query or u.fragment or u.path.rstrip("/")!="/api/v2":
+        raise ValueError("invalid configured peer")
+    if u.scheme=="http" and u.hostname not in ("127.0.0.1","::1","localhost"):
+        raise ValueError("non-loopback peer requires HTTPS")
+    return value.rstrip("/")+"/"
+
+class PeerClient:
+    def __init__(self,urls,genesis,timeout=5):
+        self.urls=tuple(dict.fromkeys(peer_url(u) for u in urls))
+        if not self.urls or len(self.urls)>8: raise ValueError("configure 1 to 8 peers")
+        self.genesis=genesis.hex()
+        self.timeout=timeout
+        self.opener=build_opener(ProxyHandler({}),NoRedirect())
+        self.cursors={u:0 for u in self.urls}
+
+    def request(self,url,path,body=None):
+        data=None if body is None else json.dumps(body,separators=(",",":")).encode("ascii")
+        req=Request(url+path,data=data,headers={"Content-Type":"application/json","Accept":"application/json"})
+        with self.opener.open(req,timeout=self.timeout) as response:
+            raw=response.read(MAX_BODY+1)
+        if len(raw)>MAX_BODY: raise ValueError("peer response too large")
+        obj=json.loads(raw)
+        if not isinstance(obj,dict): raise ValueError("invalid peer response")
+        return obj
+
+    def sync(self,journal,now,max_pages=8):
+        """Independent cursors; only advance after validation. Other peers survive failure."""
+        reachable=0
+        for url in self.urls:
+            try:
+                status=self.request(url,"status")
+                if status.get("genesis")!=self.genesis or status.get("emission_version")!=4 or status.get("database_ok") is not True:
+                    raise ValueError("wrong peer network")
+                for _ in range(max_pages):
+                    rows=self.request(url,"blocks?after="+str(self.cursors[url])).get("blocks")
+                    if not isinstance(rows,list) or len(rows)>MAX_PAGE: raise ValueError("invalid peer page")
+                    if not rows: break
+                    for row in rows:
+                        seq=row["seq"]
+                        if type(seq) is not int or seq<=self.cursors[url]: raise ValueError("invalid cursor")
+                        data=row["data"]
+                        if not isinstance(data,str) or len(data)>87600: raise ValueError("invalid frame")
+                        raw=base64.b64decode(data,validate=True)
+                        if not 120<=len(raw)<=65656: raise ValueError("invalid frame length")
+                        header=ResearchHeader.decode(raw[:120])
+                        if header.block_id.hex()!=row["id"] or header.parent.hex()!=row["parent"]: raise ValueError("peer identity mismatch")
+                        journal.accept(raw[:120],raw[120:],local_time=now)
+                        self.cursors[url]=seq
+                reachable+=1
+            except (OSError,ValueError,KeyError,TypeError,RecursionError):
+                # Do not skip failed row. Other peers can supply missing ancestors.
+                continue
+        return reachable
+
+    def publish(self,raw,payload):
+        ident=ResearchHeader.decode(raw).block_id.hex()
+        body={"genesis":self.genesis,"emission_version":4,"type":"block","data":base64.b64encode(raw+payload).decode("ascii")}
+        accepted=0
+        for url in self.urls:
+            try:
+                result=self.request(url,"blocks",body)
+                if result.get("cached") is True and result.get("id")==ident: accepted+=1
+            except (OSError,ValueError,KeyError,TypeError): continue
+        return accepted
+
+    def packages(self):
+        from maxsave.public_mempool import fetch_packages
+        seen=set(); out=[]
+        for url in self.urls:
+            try:
+                packages=fetch_packages(lambda path:self.request(url,path),bytes.fromhex(self.genesis))
+                for package in packages:
+                    ident=package_id(package)
+                    if ident not in seen and len(out)<64:
+                        seen.add(ident);out.append(package)
+            except (OSError,ValueError,KeyError,TypeError,RecursionError): continue
+        return out
