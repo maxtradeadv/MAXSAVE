@@ -44,7 +44,8 @@ class IncrementalHistory:
         key=(address,genesis,limit)
         if self.chain is chain and self.key==key and self.tip==chain.tip:
             return [dict(row) for row in self.rows]
-        old=self.tip if self.chain is chain and self.key==key else None
+        indexed=hasattr(chain,"_header_entry") and hasattr(chain,"anchor_id")
+        old=self.tip if indexed and self.chain is chain and self.key==key else None
         suffix=[]
         current=chain.tip
         # Walk metadata only; avoid building the complete active path on append.

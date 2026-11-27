@@ -129,3 +129,7 @@ Opt-in ResearchJournal(checkpoint=(local_secret, rules_digest), disk_index=True)
 ## Incremental wallet history (historical PR #68/#92/#93)
 
 Session-local incoming history and receipt index caches bound to live chain identity, genesis and tip (incoming also address/limit). Unchanged tip avoids payload reads, append processes suffix only; reorg/reopen rebuild from verified active history. Incoming skips empty payloads before materializing parent UTXO. No persisted history trust or consensus changes. Receipt index still grows with transaction count, first load/reorg can read full history, and per-job reconciliation still runs. Targeted synthetic query-count regression added; no runtime benchmark or deployment.
+
+## Failed payment lifecycle and history compatibility
+
+Incremental history CI 45999087126 failed on four Python jobs because existing lightweight chain adapters lack _header_entry; retain full rebuild for those adapters rather than weakening existing regression. Failed local jobs no longer revive automatically when inputs reappear. Previously confirmed payments retain explicit confirmation provenance through reorg retries; actual on-chain inclusion overrides failed display state. Signed transactions already propagated cannot be revoked by a local failed flag; late inclusion remains possible, and failure is not network-wide cancellation. No consensus changes or deployment. Targeted regression covers restart and late inclusion. Legacy wallet race remains separate.

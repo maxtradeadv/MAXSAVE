@@ -38,3 +38,37 @@ class OnlinePaymentsTest(unittest.TestCase):
             self.assertEqual(sum(c.atoms for c in result.values() if c.owner==sender.address),0)
             self.assertEqual(sum(c.atoms for c in result.values() if c.owner==recipient.address),257)
             self.assertEqual(select_packages(Tip(11,LedgerState(257,result,sender.address)),basket.pending(),genesis,sender.address),[])
+
+    def test_failed_payment_never_requeues_but_late_confirmation_is_visible(self):
+        import sqlite3
+        from maxsave.ledger import encode_payload
+        sender,recipient=Wallet.generate(),Wallet.generate()
+        genesis=b"g"*32
+        block=b"b"*32
+        coins={"a"*64+":reward":Coin(sender.address,10,1)}
+        funded=Tip(10,LedgerState(10,coins,sender.address))
+        empty=Tip(10,LedgerState(0,{},sender.address))
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"basket"
+            basket=Basket(path)
+            basket.submit(sender,funded,recipient.address,3,"original",genesis)
+            package=basket.pending()[0]
+            chain=SimpleNamespace(entries={genesis:empty},tip=genesis,active_path=lambda:())
+            db=sqlite3.connect(":memory:")
+            try:
+                db.execute("CREATE TABLE lab_blocks (block_id BLOB, payload BLOB)")
+                journal=SimpleNamespace(db=db)
+                self.assertEqual(basket.reconcile(sender.address,chain,journal,genesis)[0][0]["state"],"failed")
+                chain.entries[genesis]=funded
+                basket=Basket(path)
+                self.assertEqual(basket.reconcile(sender.address,chain,journal,genesis)[0][0]["state"],"failed")
+                self.assertEqual(basket.pending(),[])
+                self.assertEqual(basket.submit(sender,funded,recipient.address,3,"original",genesis)["state"],"failed")
+                result=dict(coins)
+                for tx in package:_apply_transaction(result,tx,11,genesis)
+                chain.entries[block]=Tip(11,LedgerState(10,result,recipient.address))
+                chain.tip=block
+                chain.active_path=lambda:(block,)
+                db.execute("INSERT INTO lab_blocks VALUES (?,?)",(block,encode_payload(recipient.address,0,package)))
+                self.assertEqual(basket.reconcile(sender.address,chain,journal,genesis)[0][0]["state"],"succeeded")
+            finally:db.close()

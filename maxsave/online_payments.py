@@ -88,7 +88,10 @@ class Basket:
             db.execute("UPDATE payments SET job=? WHERE id=?",(json.dumps(job),job["request_id"]))
     def reconcile(self,address,chain,journal,genesis):
         from maxsave.ledger import _payload
-        previous=self._receipt_tip if self._receipt_chain is chain and self._receipt_genesis==genesis else None
+        # Older chain adapters expose only active_path and entries. Keep full rebuild there.
+        indexed=hasattr(chain,"_header_entry") and hasattr(chain,"anchor_id")
+        metadata=chain._header_entry if indexed else chain.entries.__getitem__
+        previous=self._receipt_tip if indexed and self._receipt_chain is chain and self._receipt_genesis==genesis else None
         suffix=[]
         current=chain.tip
         # On an unchanged tip no payload reads. On append walk only new blocks.
@@ -103,7 +106,7 @@ class Basket:
         for bid in blocks:
             raw=journal.db.execute("SELECT payload FROM lab_blocks WHERE block_id=?",(bid,)).fetchone()[0]
             for tx in _payload(raw)[2]:
-                additions[txid(tx,genesis)]=(chain._header_entry(bid).height,bid.hex())
+                additions[txid(tx,genesis)]=(metadata(bid).height,bid.hex())
         included.update(additions)
         self._receipt_chain,self._receipt_tip,self._receipt_genesis,self._included=chain,chain.tip,genesis,included
         tip=chain.entries[chain.tip]
@@ -114,10 +117,10 @@ class Basket:
         for job,tx in self.rows(address):
             if job["txid"] in included:
                 height,block=included[job["txid"]]
-                job.update(state="succeeded",height=height,block=block)
+                job.update(state="succeeded",height=height,block=block,previously_confirmed=True)
                 job.pop("error",None)
-            elif job["state"] in ("succeeded","reorged","queued","failed"):
-                was_confirmed=job["state"] in ("succeeded","reorged")
+            elif job["state"] in ("succeeded","reorged","queued"):
+                was_confirmed=job["state"] in ("succeeded","reorged") or job.get("previously_confirmed") is True
                 job.pop("height",None)
                 job.pop("block",None)
                 coins=dict(available_coins)
