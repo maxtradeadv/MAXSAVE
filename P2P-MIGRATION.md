@@ -85,3 +85,7 @@ Opt-in --resume-offline with --no-cloudflare and explicit peers allows desktop m
 ## Peer-first configured routing
 
 Desktop launcher and miner use configured operator peers only by default when present. Cloudflare is no longer automatically appended; --cloud-gateway explicitly adds the legacy gateway. --no-cloudflare conflicts with that flag. Unconfigured legacy preview retains its existing cloud-only path until independent bootstrap infrastructure exists. Explicit user-supplied endpoints remain operator responsibility; this is not automatic discovery or failover prioritization. Offline resume and integrated listener reject the known legacy gateway. No consensus, deployment or merge changes. CI pending.
+
+## Persistent local bootstrap configuration
+
+Desktop wallet and miner automatically read operator-managed peer-seeds-v2.json in wallet data directory if no explicit --peer/--peer-seeds override. Existing bounded seed validation, configured peer-first policy and optional gateway preserved. A present empty or malformed default list fails closed, not silent Cloudflare fallback; absent file retains legacy preview compatibility. No fabricated public seeds, remote address auto-dialing or learned peer persistence. This is configuration-based bootstrap, not autonomous discovery. Independent public seed operators and secure peer exchange remain required. Targeted unit coverage for default loading, explicit override, missing/empty/malformed list and gateway opt-in. No consensus or deployment changes.

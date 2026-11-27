@@ -50,3 +50,18 @@ def network_peers(explicit,seed_file=None,*,cloud_gateway=None,include_gateway=F
         if not cloud_gateway:raise ValueError("missing optional gateway")
         urls=configured_peers(urls+[cloud_gateway])
     return urls
+
+
+def bootstrap_peers(explicit,seed_file=None,*,data_dir,cloud_gateway=None,include_gateway=False):
+    """Load operator-managed default seeds only when no explicit override exists.
+
+    A present empty/malformed file is an error, never a silent cloud fallback.
+    No remote advertisements are persisted or automatically trusted.
+    """
+    explicit=list(explicit)
+    if not explicit and seed_file is None:
+        candidate=Path(data_dir)/"peer-seeds-v2.json"
+        if candidate.exists() or candidate.is_symlink():
+            seed_file=candidate
+            if not configured_peers([],seed_file):raise ValueError("empty default peer seed list")
+    return network_peers(explicit,seed_file,cloud_gateway=cloud_gateway,include_gateway=include_gateway)

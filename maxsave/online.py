@@ -57,8 +57,8 @@ def main():
     if (a.resume_offline or a.serve_peer is not None) and not a.no_cloudflare:p.error("offline resume and integrated peer service require --no-cloudflare")
     try:
         from .online_wallet import serve, native_path, ensure_native, node
-        from peer_discovery import network_peers
-        urls=network_peers(a.peer,a.peer_seeds,cloud_gateway=node.URL,include_gateway=a.cloud_gateway)
+        from peer_discovery import bootstrap_peers
+        urls=bootstrap_peers(a.peer,a.peer_seeds,data_dir=a.data_dir,cloud_gateway=node.URL,include_gateway=a.cloud_gateway)
         if a.no_cloudflare and not urls:p.error("--no-cloudflare requires configured peers")
         if not urls:
             status=node.api("status",retry=bool(a.mine))

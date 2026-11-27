@@ -8,7 +8,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from pow_header_candidate import ResearchHeader
 from pow_journal import ResearchJournal
 from peer_v2 import PeerClient
-from peer_discovery import configured_peers,network_peers
+from peer_discovery import configured_peers,bootstrap_peers
 from randomx_native_session import NativeSession
 from mining_scheduler import MiningScheduler
 from maxsave.ledger import encode_payload
@@ -120,7 +120,7 @@ def main():
     if a.cloud_gateway and a.no_cloudflare:p.error("conflicting gateway options")
     if a.resume_offline and not a.no_cloudflare:p.error("--resume-offline requires --no-cloudflare")
     if a.serve_peer is not None and (not 1024<=a.serve_peer<=65535 or not a.no_cloudflare):p.error("--serve-peer requires --no-cloudflare and a valid port")
-    urls=network_peers(a.peer,a.peer_seeds,cloud_gateway=URL,include_gateway=a.cloud_gateway)
+    urls=bootstrap_peers(a.peer,a.peer_seeds,data_dir=a.wallet_data_dir,cloud_gateway=URL,include_gateway=a.cloud_gateway)
     independent=bool(urls) and URL not in urls
     if a.resume_offline or a.serve_peer is not None:
         if not independent:p.error("independent peer configuration required")
