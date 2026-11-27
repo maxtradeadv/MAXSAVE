@@ -48,7 +48,8 @@ class Handler(BaseHTTPRequestHandler):
             if len(self.path)>1024:raise ValueError("path")
             s=self.server
             if u.path=="/api/v2/status":
-                return self.reply({"genesis":s.genesis.hex(),"emission_version":4,"database_ok":True,"ledger_authority":False,"archive_complete":False})
+                tip=s.journal.chain.entries[s.journal.chain.tip]
+                return self.reply({"genesis":s.genesis.hex(),"emission_version":4,"database_ok":True,"ledger_authority":False,"archive_complete":False,"local_tip":tip.block_id.hex(),"local_height":tip.height,"local_issued_atoms":str(tip.state.issued if tip.state else 0)})
             if u.path=="/api/v2/block":
                 ident=parse_qs(u.query).get("id",[""])[0]
                 if len(ident)!=64:raise ValueError("block identity")

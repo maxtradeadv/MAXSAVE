@@ -1,0 +1,131 @@
+"""Physical RandomX smoke run: two independent local processes, no live network."""
+import argparse
+import json
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from hashlib import sha256
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from online_node import GENESIS,GENESIS_TIME,INITIAL_TARGET,POW_LIMIT,Verifier
+from pow_header_candidate import ResearchHeader
+from pow_journal import ResearchJournal
+from mining_scheduler import MiningScheduler
+from peer_v2 import PeerClient
+from maxsave.ledger import encode_payload
+from maxsave.wallet import Wallet
+from maxsave.online_payments import Basket
+from maxsave.public_mempool import validated_packages
+from maxsave.online_wallet import ensure_native
+
+def require(condition,message):
+    if not condition:raise RuntimeError(message)
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--threads",type=int,choices=range(1,5),default=2)
+    parser.add_argument("--fast",action="store_true",help="Opt-in dataset mode; needs several GiB free RAM")
+    parser.add_argument("--max-blocks",type=int,default=12)
+    parser.add_argument("--seconds",type=int,default=1800,help="Cooperative mining deadline; native calls may overrun")
+    a=parser.parse_args()
+    require(4<=a.max_blocks<=100 and a.seconds>=60,"invalid run budget")
+    require(time.time()>GENESIS_TIME,"system clock precedes MAXSAVE genesis")
+    native=ensure_native()
+    sender,recipient=Wallet.generate(),Wallet.generate()
+    report={"network":"isolated-loopback","genesis":GENESIS.hex(),"native":str(native),"threads":a.threads,"fast":a.fast,"blocks":[],"checks":{}}
+    child=None
+    deadline=time.monotonic()+a.seconds
+    with tempfile.TemporaryDirectory(prefix="maxsave-genchi-") as tmp:
+        root=Path(tmp)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1",0))
+            port=sock.getsockname()[1]
+        url="http://127.0.0.1:%d/api/v2/"%port
+        peer=PeerClient([url],GENESIS,timeout=120)
+        def start_peer():
+            proc=subprocess.Popen([sys.executable,str(Path(__file__).with_name("peer_daemon.py")),"--native",str(native),"--data-dir",str(root/"receiver"),"--port",str(port)])
+            try:
+                until=time.monotonic()+180
+                while time.monotonic()<until:
+                    require(proc.poll() is None,"receiver exited")
+                    try:
+                        status=peer.request(url,"status")
+                        if status.get("genesis")==GENESIS.hex():return proc
+                    except (OSError,ValueError):pass
+                    time.sleep(1)
+                raise RuntimeError("receiver startup timeout")
+            except BaseException:
+                stop_peer(proc)
+                raise
+        def stop_peer(proc):
+            if proc is None:return
+            if proc.poll() is None:proc.terminate()
+            try:proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:proc.kill();proc.wait()
+        def parity(entry):
+            status=peer.request(url,"status")
+            require(status.get("local_tip")==entry.block_id.hex() and status.get("local_height")==entry.height and status.get("local_issued_atoms")==str(entry.state.issued),"independent receiver tip/emission mismatch")
+        try:
+            child=start_peer()
+            with Verifier(native) as verify,ResearchJournal(root/"source.sqlite",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=True) as journal,MiningScheduler(native,fast=a.fast,secure_jit=a.fast,threads=a.threads) as miner:
+                basket=Basket(root/"basket.sqlite")
+                def mine(transactions=(),deliver=True):
+                    require(len(report["blocks"])<a.max_blocks,"block budget exhausted")
+                    parent=journal.chain.entries[journal.chain.tip]
+                    while int(time.time())<=parent.timestamp:time.sleep(1)
+                    now=int(time.time())
+                    target,key=journal.chain.context(parent.block_id)
+                    payload=encode_payload(sender.address,0,list(transactions))
+                    header=ResearchHeader(parent.block_id,sha256(payload).digest(),target,now,0)
+                    miner.set_job(header,key)
+                    attempts=0
+                    while True:
+                        require(time.monotonic()<deadline,"mining deadline reached")
+                        result=miner.run_slice(256);attempts+=result.attempts
+                        if result.header is not None:break
+                        require(not result.cancelled and result.next_nonce<1<<64,"mining stopped")
+                    raw=result.header.encode()
+                    entry=journal.accept(raw,payload,local_time=int(time.time()),enqueue=True)
+                    if deliver:
+                        require(peer.publish(raw,payload)==1,"receiver did not accept native proof")
+                        journal.acknowledge_delivery(entry.block_id)
+                        parity(entry)
+                    report["blocks"].append({"height":entry.height,"id":entry.block_id.hex(),"attempts":attempts,"issued_atoms":str(entry.state.issued),"delivered":deliver})
+                    print("REAL RandomX block",entry.height,entry.block_id.hex(),attempts,"hashes",flush=True)
+                    return entry
+                print("Isolated physical run; no Cloudflare, no production wallet or balance.",flush=True)
+                tip=mine()
+                while sender.balance(tip).spendable_next_block<1:tip=mine()
+                report["checks"]["native_reward_and_peer_validation"]="PASS"
+                job=basket.submit(sender,tip,recipient.address,1,"genchi-payment",GENESIS)
+                require(job["state"]=="queued","basket not queued")
+                require(peer.publish_package(basket.pending()[0])==1,"peer mempool rejected signed payment")
+                packages=peer.packages()
+                transactions=validated_packages(tip,packages,GENESIS,sender.address)
+                require(bool(transactions),"remote signed package unavailable")
+                tip=mine(transactions)
+                rows=basket.reconcile(sender.address,journal.chain,journal,GENESIS)
+                require(rows[0][0]["state"]=="succeeded" and recipient.balance(tip).spendable_next_block==1,"payment not settled")
+                report["checks"]["signed_payment_basket"]="PASS"
+                stop_peer(child);child=None
+                tip=mine(deliver=False)
+                require(journal.pending_delivery(),"missing durable outbox during outage")
+                child=start_peer()
+                for ident,raw,payload in journal.pending_delivery():
+                    require(peer.publish(raw,payload)==1,"outbox recovery failed")
+                    journal.acknowledge_delivery(ident)
+                parity(tip)
+                require(not journal.pending_delivery(),"outbox not cleared")
+                report["checks"]["receiver_restart_and_delivery"]="PASS"
+                report["result"]="PASS"
+        except BaseException as exc:
+            report["result"]="INCOMPLETE_OR_FAILED"
+            report["error"]=str(exc)
+            raise
+        finally:
+            stop_peer(child)
+            print("GENCHI REPORT "+json.dumps(report,separators=(",",":")),flush=True)
+
+if __name__=="__main__":main()
