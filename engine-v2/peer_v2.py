@@ -74,13 +74,18 @@ class PeerClient:
                 if status.get("genesis")!=self.genesis or status.get("emission_version")!=4 or status.get("database_ok") is not True:
                     raise ValueError("wrong peer network")
                 self._resume(journal,url)
+                advertised=status.get("journal_sequence")
+                if type(advertised) is int and 0<=advertised<self.cursors[url]:
+                    # A peer whose local archive shrank must not appear caught up.
+                    # Sequence is untrusted transport metadata; replay validates every block.
+                    self.cursors[url]=0
                 caught_up=False
                 for _ in range(max_pages):
                     rows=self.request(url,"blocks?after="+str(self.cursors[url])).get("blocks")
                     if not isinstance(rows,list) or len(rows)>MAX_PAGE: raise ValueError("invalid peer page")
                     # Cursor is transport metadata, never a statement of chain validity.
                     if not rows:
-                        caught_up=True
+                        caught_up=not (type(advertised) is int and advertised>self.cursors[url])
                         break
                     for row in rows:
                         seq=row["seq"]

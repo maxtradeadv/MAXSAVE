@@ -79,16 +79,27 @@ def main():
                     target,key=journal.chain.context(parent.block_id)
                     payload=encode_payload(sender.address,0,list(transactions))
                     header=ResearchHeader(parent.block_id,sha256(payload).digest(),target,now,0)
+                    print("Preparing RandomX job · height %d · difficulty %s"%(parent.height+1,format((1<<256)//(target+1),",")),flush=True)
                     miner.set_job(header,key)
+                    print("RandomX ready · mining started",flush=True)
+                    started=last_report=time.monotonic()
                     attempts=0
                     while True:
                         require(time.monotonic()<deadline,"mining deadline reached")
-                        result=miner.run_slice(256);attempts+=result.attempts
+                        result=miner.run_slice(32);attempts+=result.attempts
+                        tick=time.monotonic()
+                        if tick-last_report>=10:
+                            rate=attempts/max(tick-started,1e-9)
+                            mean=((1<<256)/(target+1))/max(rate,1e-9)
+                            print("Mining height %d · %.2f H/s · %s hashes · %.0fs elapsed · expected mean %.0fs/block (not ETA)"%(parent.height+1,rate,format(attempts,","),tick-started,mean),flush=True)
+                            last_report=tick
                         if result.header is not None:break
                         require(not result.cancelled and result.next_nonce<1<<64,"mining stopped")
                     raw=result.header.encode()
+                    print("Proof found · verifying locally",flush=True)
                     entry=journal.accept(raw,payload,local_time=int(time.time()),enqueue=True)
                     if deliver:
+                        print("Sending block to independent receiver · awaiting native validation",flush=True)
                         require(peer.publish(raw,payload)==1,"receiver did not accept native proof")
                         journal.acknowledge_delivery(entry.block_id)
                         parity(entry)
@@ -109,9 +120,11 @@ def main():
                 rows=basket.reconcile(sender.address,journal.chain,journal,GENESIS)
                 require(rows[0][0]["state"]=="succeeded" and recipient.balance(tip).spendable_next_block==1,"payment not settled")
                 report["checks"]["signed_payment_basket"]="PASS"
+                print("Receiver outage phase · mining continues locally",flush=True)
                 stop_peer(child);child=None
                 tip=mine(deliver=False)
                 require(journal.pending_delivery(),"missing durable outbox during outage")
+                print("Restarting independent receiver · recovering pending delivery",flush=True)
                 child=start_peer()
                 for ident,raw,payload in journal.pending_delivery():
                     require(peer.publish(raw,payload)==1,"outbox recovery failed")
