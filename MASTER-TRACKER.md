@@ -264,3 +264,30 @@ Configured peer-first fc17a2c CI 45985279270 SUCCESS; tracker e5c66df CI 4598531
 ## Missing ancestor recovery
 
 Bootstrap a6f3e61 CI 45988252428 SUCCESS; tracker b4ddb7d CI 45988289866 FAILURE (investigation required, not counted as pass). Candidate 560c0aad51bbcc372e01ed150ea7bf33571347ae implements bounded hash-addressed ancestor backfill from configured peers, max eight ancestors and sixteen lookup requests per sync, exact identity/payload checks and parent-first independent journal validation. Child cursor advances only after acceptance; accepted ancestors may remain if child fails. Deep history, locator-based reconciliation and multi-peer gossip still open. Targeted synthetic regression added; CI pending. No physical retest required for existing connectivity. No consensus changes or deployment.
+
+## Historical migration acceptance matrix (second audit)
+
+# MAXSAVE historical migration acceptance matrix
+
+2026-11-27. Reviewed all 98 PR titles and bodies, plus exact historical code/docs for #17, #41, #46, #48, #50, #63, #68, #96 and current decentralized-v2 at 560c0aa. PR reports are scoped historical evidence, not proof of merged or current production functionality. Do not repeat unchanged physical tests. No consensus modifications.
+
+| Historical PR | Existing baseline | Current candidate disposition |
+| --- | --- | --- |
+| #1–7, #20–28, #69–73, #97–98 | reward, PoW, issuance, recovery research | Preserve current consensus; historical variants superseded, not migration requirements |
+| #8–13, #19, #61 | branch work, signatures, maturity, no founder privilege | Retain current validators; historical SHA fixtures not RandomX evidence |
+| #14–18, #35–36, #41–43, #48–50, #60–62 | peer, persistence, known-block probes, reconnect, physical WiFi, seedless survival | Genchi isolated native PASS; current offline restart/integrated service CI PASS; cross-host native and new bootstrap still open |
+| #17 | binary known-block prefix probes then parent-first suffix | Adapt to current hash-addressed history/locator protocol; avoid full resend; no new baseline trial |
+| #46 | monotonic absolute receive deadline, source filter | Current HTTP per-socket idle timeout not total deadline; migrate bounded resource protection before public listener |
+| #25, #29–33, #52–53 | fresh installation, encrypted wallet, Catalina, miner CLI | Preserve installation/identity; verify changed platform interfaces only |
+| #34, #38–40, #66–67, #80–91, #95–96 | mature spend, full balance, multi-input, concurrent mining, durable queue, reservation, receipt, retry, timestamp | Online Basket already persists signed packages, request IDs, one queued payment, exact amount/overdraw checks and consolidation; gap: one-block package limit vs historical multi-block payment, failed jobs may revive automatically; preserve authorized intent and clarify reorg policy |
+| #44–45, #47, #92–93 | proof receipt, incoming/outgoing/failed history | Current incoming_history excludes change via net ownership; outgoing/failed fields exist; independent receipt proof and incremental history remain |
+| #54–59, #74–79, #94 | cache, locale, UI, banner, current URL | Preserve UX, check compatibility not redesign |
+| #63 | wire fixture, deterministic packaging, signing/operator guide, release recovery | Reuse historical approach for actual current native artifacts; no claim signed current release |
+| #64–65, #68 | authorization, SQLite lock, append-only validated snapshot | Current journal uses temporary disk index, full restart replay; persistent authenticated state remains new work; historical cache was in-process only |
+
+## Evidence and blockers
+
+- Historical physical WiFi 0.60 MSV height 16; Tailscale 0.01 MSV height 5; recovery height 7 operator reported, 0.03 MSV output proof missing. No repeat generic connectivity trials.
+- Native isolated Genchi six blocks, signed payment, receiver outage/restart PASS. Current ancestor recovery 560c0aa CI 45988661022 SUCCESS; tracker 76bb49b CI 45988704674 SUCCESS. Prior macOS wallet_ui failed-payments assertion 2 != 1 on 45988289866 not reproduced in later tracker run; root cause unresolved. Do not conflate legacy wallet test with Online Basket lifecycle.
+- Current gaps requiring new code: full-node multi-peer dissemination/known-block recovery, public resource deadline/transport, independent bootstrap/discovery, authenticated persistent chainstate/instant resume, bounded history and pruning, mobile independent gateways, external software trust. Actual independent operators/public network and current cross-device RandomX payment not established.
+- Before each change inspect relevant historical PR and current implementation; reuse compatible logic; mark retained, migrated, partial, superseded, or genuinely new. Target regression only for changed behavior, preserve all historical tests. No physical trial unless new capability cannot be evidenced automatically. No production deployment or branch merge authorized by this audit.
