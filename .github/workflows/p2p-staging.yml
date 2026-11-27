@@ -2,12 +2,12 @@ name: MAXSAVE P2P staging package
 on:
   push:
     branches: [research/decentralized-v2]
-  workflow_dispatch:
+  workflow_dispatch: {}
 permissions:
   contents: read
 jobs:
   staging:
-    if: github.ref == 'refs/heads/research/decentralized-v2'
+    if: ${{ github.ref == 'refs/heads/research/decentralized-v2' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -19,7 +19,8 @@ jobs:
           python-version: '3.13'
       - run: python -m pip install --only-binary=:all: -r requirements-local.txt
       - run: python -B -m unittest discover -s tests -v
-      - run: python engine-v2/online_node.py --help
+      - name: Validate miner command line
+        run: python engine-v2/online_node.py --help
       - name: Package source for isolated local staging only
         run: git archive --format=zip --output=maxsave-p2p-staging.zip HEAD
       - uses: actions/upload-artifact@v4

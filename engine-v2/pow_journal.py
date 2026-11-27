@@ -32,6 +32,7 @@ class ResearchJournal:
                 store=DiskEntries(self.db)
                 store[anchor_id]=self.chain.entries[anchor_id]
                 self.chain.entries=store
+            self.db.execute("CREATE TABLE IF NOT EXISTS peer_outbox (block_id BLOB PRIMARY KEY, FOREIGN KEY(block_id) REFERENCES lab_blocks(block_id))")
             self._replay()
         except BaseException:
             self.db.close()
@@ -46,23 +47,33 @@ class ResearchJournal:
                 raise ValueError("journal block identity mismatch")
             self.chain.accept(raw,payload,local_time=header.timestamp)
 
-    def accept(self,raw,payload,*,local_time):
+    def accept(self,raw,payload,*,local_time,enqueue=False):
         header=ResearchHeader.decode(raw)
         previous=self.chain.tip
         already=header.block_id in self.chain.entries
         # Model mutation is rolled back if durable commit fails.
         entry=self.chain.accept(raw,payload,local_time=local_time)
         if already:
+            if enqueue:
+                with self.db:self.db.execute("INSERT OR IGNORE INTO peer_outbox VALUES (?)",(entry.block_id,))
             return entry
         try:
             with self.db:
                 self.db.execute("INSERT INTO lab_blocks(block_id,raw,payload) VALUES (?,?,?)",
                                 (entry.block_id,raw,payload))
+                if enqueue:self.db.execute("INSERT INTO peer_outbox VALUES (?)",(entry.block_id,))
         except BaseException:
             self.chain.entries.pop(entry.block_id,None)
             self.chain.tip=previous
             raise
         return entry
+
+    def pending_delivery(self,limit=8):
+        return self.db.execute("SELECT b.block_id,b.raw,b.payload FROM peer_outbox o JOIN lab_blocks b ON b.block_id=o.block_id ORDER BY b.seq LIMIT ?",(limit,)).fetchall()
+
+    def acknowledge_delivery(self,block_id):
+        # Delivery acknowledgement is not active-chain confirmation.
+        with self.db:self.db.execute("DELETE FROM peer_outbox WHERE block_id=?",(block_id,))
 
     def close(self):
         self.db.close()

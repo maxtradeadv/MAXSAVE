@@ -119,11 +119,18 @@ def main():
         while not peers.sync(db,int(time.time())):
             print("[net] no synchronized peer; retrying",flush=True)
             time.sleep(5)
+        for ident,raw,payload in db.pending_delivery():
+            if not peers.publish(raw,payload):break
+            db.acknowledge_delivery(ident)
         return cursor
-    def publish_network(raw,payload):
+    def publish_network(db,raw,payload):
         if peers is None:return publish(raw,payload)
-        if not peers.publish(raw,payload):
-            print("[net] block durable locally; awaiting peer delivery",flush=True)
+        # Oldest pending ancestor first; durable journal preserves unacknowledged blocks.
+        for ident,prior_raw,prior_payload in db.pending_delivery():
+            if not peers.publish(prior_raw,prior_payload):
+                print("[net] block durable locally; awaiting peer delivery",flush=True)
+                break
+            db.acknowledge_delivery(ident)
     a.data_dir.mkdir(parents=True,exist_ok=True,mode=0o700)
     color=sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM")!="dumb" and (os.name!="nt" or "WT_SESSION" in os.environ)
     def paint(value,code):
@@ -208,8 +215,8 @@ def main():
                         speed_report(result.attempts,time.monotonic()-slice_start)
                         if result.header is not None:
                             raw=result.header.encode()
-                            e=db.accept(raw,payload,local_time=int(time.time()))
-                            publish_network(raw,payload)
+                            e=db.accept(raw,payload,local_time=int(time.time()),enqueue=peers is not None)
+                            publish_network(db,raw,payload)
                             coin=e.state.coins.get(e.block_id.hex()+":reward")
                             tier,_,paid=db.chain.settled_reward(parent,e.block_id)
                             # Reward settles the previous miner; report only this wallet's payout.
