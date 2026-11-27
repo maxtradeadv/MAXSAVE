@@ -8,7 +8,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from pow_header_candidate import ResearchHeader
 from pow_journal import ResearchJournal
 from peer_v2 import PeerClient
-from peer_discovery import configured_peers
+from peer_discovery import configured_peers,network_peers
 from randomx_native_session import NativeSession
 from mining_scheduler import MiningScheduler
 from maxsave.ledger import encode_payload
@@ -115,15 +115,20 @@ def main():
     p.add_argument("--verified-proof-cache",action="store_true",help="Experimental local HMAC proof cache; full consensus replay still required")
     p.add_argument("--serve-peer",type=int,help="Serve independent peer API from the miner journal on loopback port")
     p.add_argument("--resume-offline",action="store_true",help="Resume a nonempty independently replayed journal without initial peer availability; rewards provisional")
+    p.add_argument("--cloud-gateway",action="store_true",help="Explicitly include legacy Cloudflare gateway alongside configured peers")
     a=p.parse_args()
+    if a.cloud_gateway and a.no_cloudflare:p.error("conflicting gateway options")
     if a.resume_offline and not a.no_cloudflare:p.error("--resume-offline requires --no-cloudflare")
     if a.serve_peer is not None and (not 1024<=a.serve_peer<=65535 or not a.no_cloudflare):p.error("--serve-peer requires --no-cloudflare and a valid port")
-    urls=configured_peers(a.peer,a.peer_seeds)
+    urls=network_peers(a.peer,a.peer_seeds,cloud_gateway=URL,include_gateway=a.cloud_gateway)
+    independent=bool(urls) and URL not in urls
+    if a.resume_offline or a.serve_peer is not None:
+        if not independent:p.error("independent peer configuration required")
     if a.no_cloudflare and not urls:p.error("--no-cloudflare requires configured peers")
     if a.serve_peer is not None:
         from urllib.parse import urlsplit
         if any(urlsplit(u).hostname in ("127.0.0.1","localhost","::1") and urlsplit(u).port==a.serve_peer for u in urls):p.error("cannot configure own listener as peer")
-    peers=PeerClient(configured_peers(urls+([] if a.no_cloudflare else [URL])),GENESIS) if urls else None
+    peers=PeerClient(urls,GENESIS) if urls else None
     decode_hex(a.address,32)
     if peers is None:
         status=api("status",retry=True)

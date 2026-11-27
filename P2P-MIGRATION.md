@@ -81,3 +81,7 @@ Opt-in desktop miner --serve-peer PORT with --no-cloudflare and explicit upstrea
 ## Offline restart migration (#62)
 
 Opt-in --resume-offline with --no-cloudflare and explicit peers allows desktop miner restart from nonempty independently replayed local journal even if all peers unreachable. Empty genesis-only journal fails closed; corrupt block replay fails before mining. No remote ledger state or marker used. Default initial sync retained. Reconciliation uses existing cumulative-work rule, rewards provisional. Launcher forwards --resume-offline, --serve-peer and --miner-data-dir for miner mode. Native engine must already be installed or verified archive available; no claim of instant startup (full replay remains), default peer-first discovery or physical offline restart verification. No consensus change or deployment. CI pending.
+
+## Peer-first configured routing
+
+Desktop launcher and miner use configured operator peers only by default when present. Cloudflare is no longer automatically appended; --cloud-gateway explicitly adds the legacy gateway. --no-cloudflare conflicts with that flag. Unconfigured legacy preview retains its existing cloud-only path until independent bootstrap infrastructure exists. Explicit user-supplied endpoints remain operator responsibility; this is not automatic discovery or failover prioritization. Offline resume and integrated listener reject the known legacy gateway. No consensus, deployment or merge changes. CI pending.

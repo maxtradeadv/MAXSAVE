@@ -41,3 +41,12 @@ def refresh_peers(client,urls,genesis):
         for url in replacement.urls:
             replacement.cursors[url]=client.cursors.get(url,0)
     return replacement
+
+
+def network_peers(explicit,seed_file=None,*,cloud_gateway=None,include_gateway=False):
+    """Explicit operator peers are independent by default; gateway requires opt-in."""
+    urls=configured_peers(explicit,seed_file)
+    if include_gateway:
+        if not cloud_gateway:raise ValueError("missing optional gateway")
+        urls=configured_peers(urls+[cloud_gateway])
+    return urls
