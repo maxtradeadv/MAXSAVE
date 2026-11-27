@@ -25,11 +25,28 @@ def prepare_package(wallet,parent,recipient,atoms,genesis):
             package.append(tx)
         else:
             package.append(final)
-            if len(encode_payload(wallet.address,0,package))>65536:
-                raise ValueError("Paket transfer melebihi kapasitas blok; belum masuk basket.")
+            if len(encode_payload(wallet.address,0,[final]))>65536:
+                raise ValueError("Transaksi tunggal melebihi kapasitas blok.")
             return package
-        if len(encode_payload(wallet.address,0,package))>65536:
-            raise ValueError("Paket transfer melebihi kapasitas blok; belum masuk basket.")
+        if len(encode_payload(wallet.address,0,[tx]))>65536 or len(package)>=4096:
+            raise ValueError("Konsolidasi melebihi batas basket.")
+
+def next_package(parent, transactions, genesis, miner, included=()):
+    """Return next valid ordered prefix, never skip an unconfirmed dependency."""
+    from maxsave.public_mempool import package_bytes
+    remaining=[tx for tx in transactions if txid(tx,genesis) not in included]
+    coins=dict(parent.state.coins) if parent.state else {}
+    selected=[]
+    for tx in remaining:
+        trial=dict(coins)
+        try:
+            _apply_transaction(trial,tx,parent.height+1,genesis)
+            package_bytes(selected+[tx])
+            if len(encode_payload(miner,0,selected+[tx]))>65536:break
+        except (ValueError,TypeError,IndexError,OverflowError):break
+        coins=trial
+        selected.append(tx)
+    return selected
 
 def select_transactions(parent, candidates, genesis, miner):
     coins=dict(parent.state.coins) if parent.state else {}
@@ -86,7 +103,7 @@ class Basket:
     def update(self,job):
         with connection(self.path) as db:
             db.execute("UPDATE payments SET job=? WHERE id=?",(json.dumps(job),job["request_id"]))
-    def reconcile(self,address,chain,journal,genesis):
+    def reconcile(self,address,chain,journal,genesis,*,persist=True):
         from maxsave.ledger import _payload
         # Older chain adapters expose only active_path and entries. Keep full rebuild there.
         indexed=hasattr(chain,"_header_entry") and hasattr(chain,"anchor_id")
@@ -125,16 +142,27 @@ class Basket:
                 job.pop("block",None)
                 coins=dict(available_coins)
                 try:
-                    for item in tx:_apply_transaction(coins,item,tip.height+1,genesis)
+                    for item in tx:
+                        if txid(item,genesis) not in included:_apply_transaction(coins,item,tip.height+1,genesis)
                 except ValueError:
                     job.update(state="reorged" if was_confirmed else "failed",error="Input tidak lagi tersedia pada rantai aktif")
                 else:
                     available_coins=coins
-                    job.update(state="queued",stage="miner")
+                    job.update(state="queued",stage="miner",confirmed_steps=sum(txid(item,genesis) in included for item in tx),total_steps=len(tx))
                     job.pop("error",None)
-            self.update(job)
-            jobs.append((job,tx))
+            if persist:self.update(job)
+            jobs.append((job,next_package(tip,tx,genesis,address,included) if job["state"]=="queued" else tx))
         return jobs
+
+    def mining_packages(self,parent,chain,journal,genesis,miner):
+        # Read-only projection from the miner's independently verified branch.
+        with connection(self.path) as db:
+            addresses=list(dict.fromkeys(a for a,j in db.execute("SELECT address,job FROM payments ORDER BY rowid") if json.loads(j)["state"]=="queued"))
+        out=[]
+        for address in addresses:
+            for job,package in self.reconcile(address,chain,journal,genesis,persist=False):
+                if job["state"]=="queued" and package:out.append(package)
+        return out
 
     def pending(self):
         with connection(self.path) as db:

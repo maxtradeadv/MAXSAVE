@@ -133,3 +133,7 @@ Session-local incoming history and receipt index caches bound to live chain iden
 ## Failed payment lifecycle and history compatibility
 
 Incremental history CI 45999087126 failed on four Python jobs because existing lightweight chain adapters lack _header_entry; retain full rebuild for those adapters rather than weakening existing regression. Failed local jobs no longer revive automatically when inputs reappear. Previously confirmed payments retain explicit confirmation provenance through reorg retries; actual on-chain inclusion overrides failed display state. Signed transactions already propagated cannot be revoked by a local failed flag; late inclusion remains possible, and failure is not network-wide cancellation. No consensus changes or deployment. Targeted regression covers restart and late inclusion. Legacy wallet race remains separate.
+
+## Multi-block payment migration (PR #96)
+
+Persist complete signed consolidation plan; select next bounded ordered package against independently validated active history, skipping only included transaction IDs. Wallet relay sends next package; miner derives read-only local branch projection (does not persist job transitions), final recipient transaction alone confirms payment. Existing reservation and failed-job behavior retained. Single transaction and per-plan 4096-step limits retained. Targeted fragmented full-balance/restart regression added. Reorg and cross-device lifecycle require integration review; prior signed relay bytes cannot be revoked. No consensus change or production deployment.

@@ -243,7 +243,7 @@ class OnlineSession(WalletSession):
                             # Relay failures are not payment failures and never release funds.
                             relay_error = None
                             for job, package in jobs:
-                                if job["state"] != "queued":
+                                if job["state"] != "queued" or not package:
                                     continue
                                 try:
                                     if peers is None:broadcast(node.api, package, node.GENESIS)

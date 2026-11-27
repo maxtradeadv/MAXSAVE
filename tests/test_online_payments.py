@@ -72,3 +72,44 @@ class OnlinePaymentsTest(unittest.TestCase):
                 db.execute("INSERT INTO lab_blocks VALUES (?,?)",(block,encode_payload(recipient.address,0,package)))
                 self.assertEqual(basket.reconcile(sender.address,chain,journal,genesis)[0][0]["state"],"succeeded")
             finally:db.close()
+
+    def test_multiblock_consolidation_restarts_and_confirms_only_final(self):
+        import sqlite3
+        from maxsave.ledger import encode_payload
+        sender,recipient=Wallet.generate(),Wallet.generate()
+        genesis=b"m"*32
+        coins={f"{i:064x}:reward":Coin(sender.address,1,1) for i in range(1000)}
+        tip=Tip(10,LedgerState(1000,coins,sender.address))
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"basket"
+            basket=Basket(path)
+            basket.submit(sender,tip,recipient.address,1000,"multi",genesis)
+            chain=SimpleNamespace(entries={genesis:tip},tip=genesis)
+            blocks=[]
+            chain.active_path=lambda:tuple(blocks)
+            db=sqlite3.connect(":memory:")
+            try:
+                db.execute("CREATE TABLE lab_blocks (block_id BLOB, payload BLOB)")
+                journal=SimpleNamespace(db=db)
+                for i in range(1,20):
+                    basket=Basket(path)
+                    job,package=basket.reconcile(sender.address,chain,journal,genesis)[0]
+                    if job["state"]=="succeeded":break
+                    self.assertEqual(job["state"],"queued")
+                    self.assertTrue(package)
+                    payload=encode_payload(sender.address,0,package)
+                    self.assertLessEqual(len(payload),65536)
+                    tip=chain.entries[chain.tip]
+                    result=dict(tip.state.coins)
+                    for tx in package:_apply_transaction(result,tx,tip.height+1,genesis)
+                    bid=i.to_bytes(32,"big")
+                    chain.entries[bid]=Tip(tip.height+1,LedgerState(1000,result,sender.address))
+                    chain.tip=bid
+                    blocks.append(bid)
+                    db.execute("INSERT INTO lab_blocks VALUES (?,?)",(bid,payload))
+                self.assertEqual(job["state"],"succeeded")
+                self.assertGreater(len(blocks),1)
+                result=chain.entries[chain.tip].state.coins
+                self.assertEqual(sum(c.atoms for c in result.values() if c.owner==recipient.address),1000)
+                self.assertEqual(sum(c.atoms for c in result.values() if c.owner==sender.address),0)
+            finally:db.close()

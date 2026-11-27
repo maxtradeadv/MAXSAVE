@@ -220,9 +220,10 @@ def main():
             except (OSError,ValueError,TypeError,KeyError):
                 # Old relay or transient failure: local mining still works.
                 pass
-        if listener is not None:listener.import_packages(basket.pending())
+        pending=basket.mining_packages(parent,db.chain,db,GENESIS,a.address)
+        if listener is not None:listener.import_packages(pending)
         local_packages=listener.pending_packages() if listener is not None else []
-        return validated_packages(parent,basket.pending()+local_packages+remote_packages,GENESIS,a.address)
+        return validated_packages(parent,pending+local_packages+remote_packages,GENESIS,a.address)
 
     with wallet_writer(a.data_dir):
         from contextlib import ExitStack
