@@ -59,12 +59,13 @@ class PeerClient:
                 for _ in range(max_pages):
                     rows=self.request(url,"blocks?after="+str(self.cursors[url])).get("blocks")
                     if not isinstance(rows,list) or len(rows)>MAX_PAGE: raise ValueError("invalid peer page")
+                    # Cursor is transport metadata, never a statement of chain validity.
                     if not rows:
                         caught_up=True
                         break
                     for row in rows:
                         seq=row["seq"]
-                        if type(seq) is not int or seq<=self.cursors[url]: raise ValueError("invalid cursor")
+                        if type(seq) is not int or seq!=self.cursors[url]+1: raise ValueError("invalid cursor")
                         data=row["data"]
                         if not isinstance(data,str) or len(data)>87600: raise ValueError("invalid frame")
                         raw=base64.b64decode(data,validate=True)
@@ -74,7 +75,7 @@ class PeerClient:
                         journal.accept(raw[:120],raw[120:],local_time=now)
                         self.cursors[url]=seq
                 if caught_up:reachable+=1
-            except (OSError,ValueError,KeyError,TypeError,RecursionError):
+            except (OSError,ValueError,KeyError,TypeError,AttributeError,RecursionError):
                 # Do not skip failed row. Other peers can supply missing ancestors.
                 continue
         return reachable
