@@ -19,7 +19,13 @@ def main():
     p.add_argument("--peer",action="append",default=[],help="Explicit independent peer endpoint; repeat for failover")
     p.add_argument("--peer-seeds",type=Path,help="Operator-managed JSON endpoint list; reload during polling")
     p.add_argument("--verified-proof-cache",action="store_true",help="Experimental local HMAC proof cache")
+    p.add_argument("--lan-bind",help="Experimental trusted WiFi: explicit private IPv4 interface")
+    p.add_argument("--lan-client",help="Only accept this private IPv4 client in LAN mode")
     a=p.parse_args()
+    from peer_v2 import lan_address
+    if a.lan_bind or a.lan_client:
+        if not (lan_address(a.lan_bind) and lan_address(a.lan_client)) or a.peer or a.peer_seeds:
+            p.error("LAN trial requires private bind and client addresses and no upstream peers")
     urls=configured_peers(a.peer,a.peer_seeds,exclude_port=a.port)
     peers=refresh_peers(None,urls,GENESIS)
     if not 1024<=a.port<=65535:p.error("invalid port")
@@ -29,8 +35,8 @@ def main():
         cache=VerifiedProofCache(a.data_dir/"verified-proof-cache",a.native) if a.verified_proof_cache else None
         with Verifier(a.native,cache) as verify:
             with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=True) as journal:
-                with PeerService(("127.0.0.1",a.port),journal,GENESIS) as server:
-                    print("Research peer listening on 127.0.0.1:%d; no public listener or cloud calls"%a.port,flush=True)
+                with PeerService((a.lan_bind or "127.0.0.1",a.port),journal,GENESIS,lan_client=a.lan_client) as server:
+                    print("Research peer listening on %s:%d; no cloud calls; allowed client %s"%(a.lan_bind or "127.0.0.1",a.port,a.lan_client or "loopback"),flush=True)
                     server.timeout=0.5
                     next_poll=0.0
                     try:

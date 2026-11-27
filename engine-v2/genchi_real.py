@@ -26,11 +26,13 @@ def require(condition,message):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--remote-peer",help="Isolated remote receiver HTTPS URL or SSH-forwarded loopback URL; must start at genesis")
+    parser.add_argument("--lan",action="store_true",help="Explicit trusted private IPv4 WiFi trial; no encryption or peer identity authentication")
     parser.add_argument("--threads",type=int,choices=range(1,5),default=2)
     parser.add_argument("--fast",action="store_true",help="Opt-in dataset mode; needs several GiB free RAM")
     parser.add_argument("--max-blocks",type=int,default=12)
     parser.add_argument("--seconds",type=int,default=1800,help="Cooperative mining deadline; native calls may overrun")
     a=parser.parse_args()
+    require(not a.lan or bool(a.remote_peer),"LAN requires an explicit remote peer")
     require(4<=a.max_blocks<=100 and a.seconds>=60,"invalid run budget")
     require(time.time()>GENESIS_TIME,"system clock precedes MAXSAVE genesis")
     native=ensure_native()
@@ -44,7 +46,7 @@ def main():
             sock.bind(("127.0.0.1",0))
             port=sock.getsockname()[1]
         url=a.remote_peer or "http://127.0.0.1:%d/api/v2/"%port
-        peer=PeerClient([url],GENESIS,timeout=120)
+        peer=PeerClient([url],GENESIS,timeout=120,allow_lan=a.lan)
         def start_peer():
             proc=subprocess.Popen([sys.executable,str(Path(__file__).with_name("peer_daemon.py")),"--native",str(native),"--data-dir",str(root/"receiver"),"--port",str(port)])
             try:

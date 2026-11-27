@@ -20,17 +20,23 @@ class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
         raise ValueError("peer redirect rejected")
 
-def peer_url(value):
+def lan_address(value):
+    from ipaddress import IPv4Address, IPv4Network
+    try:addr=IPv4Address(value)
+    except (ValueError,TypeError):return False
+    return any(addr in IPv4Network(net) for net in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
+
+def peer_url(value,*,allow_lan=False):
     u=urlsplit(value)
     if u.scheme not in ("http","https") or not u.hostname or u.username or u.password or u.query or u.fragment or u.path.rstrip("/")!="/api/v2":
         raise ValueError("invalid configured peer")
     if u.scheme=="http" and u.hostname not in ("127.0.0.1","::1","localhost"):
-        raise ValueError("non-loopback peer requires HTTPS")
+        if not (allow_lan and lan_address(u.hostname)):raise ValueError("non-loopback peer requires HTTPS or explicit research LAN mode")
     return value.rstrip("/")+"/"
 
 class PeerClient:
-    def __init__(self,urls,genesis,timeout=5):
-        self.urls=tuple(dict.fromkeys(peer_url(u) for u in urls))
+    def __init__(self,urls,genesis,timeout=5,*,allow_lan=False):
+        self.urls=tuple(dict.fromkeys(peer_url(u,allow_lan=allow_lan) for u in urls))
         if not self.urls or len(self.urls)>8: raise ValueError("configure 1 to 8 peers")
         self.genesis=genesis.hex()
         self.timeout=timeout

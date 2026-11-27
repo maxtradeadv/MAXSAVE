@@ -12,8 +12,11 @@ from pow_header_candidate import ResearchHeader
 from maxsave.public_mempool import package_bytes,package_id,validated_packages
 
 class PeerService(HTTPServer):
-    def __init__(self,address,journal,genesis):
-        if address[0]!="127.0.0.1":raise ValueError("research service requires loopback")
+    def __init__(self,address,journal,genesis,*,lan_client=None):
+        from peer_v2 import lan_address
+        if address[0]!="127.0.0.1" and not (lan_address(address[0]) and lan_address(lan_client)):
+            raise ValueError("research service requires loopback or explicit private LAN bind and client")
+        self.lan_client=lan_client
         self.journal=journal
         self.genesis=genesis
         self.packages={}
@@ -21,6 +24,9 @@ class PeerService(HTTPServer):
         self.window=0
         self.admissions=0
         super().__init__(address,Handler)
+
+    def verify_request(self,request,client_address):
+        return self.lan_client is None or client_address[0]==self.lan_client
 
     def admit(self):
         window=int(time.monotonic()//60)
@@ -92,6 +98,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path.endswith("/blocks"):
                 if not 120<=len(raw)<=65656:raise ValueError("frame")
                 e=s.journal.accept(raw[:120],raw[120:],local_time=int(time.time()))
+                print("Peer block accepted · height %d · %s"%(e.height,e.block_id.hex()),flush=True)
                 return self.reply({"id":e.block_id.hex(),"cached":True,"validated_ledger":False})
             package=json.loads(raw)
             if package_bytes(package)!=raw:raise ValueError("canonical package")
