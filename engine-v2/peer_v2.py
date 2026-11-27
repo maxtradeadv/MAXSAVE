@@ -36,6 +36,7 @@ class PeerClient:
         self.timeout=timeout
         self.opener=build_opener(ProxyHandler({}),NoRedirect())
         self.cursors={u:0 for u in self.urls}
+        self.resumed=set()
 
     def request(self,url,path,body=None):
         data=None if body is None else json.dumps(body,separators=(",",":")).encode("ascii")
@@ -47,6 +48,23 @@ class PeerClient:
         if not isinstance(obj,dict): raise ValueError("invalid peer response")
         return obj
 
+    def _resume(self,journal,url):
+        # Only real journals opt into persistence; checkpoints are transport hints.
+        from pow_journal import ResearchJournal
+        if not isinstance(journal,ResearchJournal) or url in self.resumed:return
+        if self.cursors[url]==0:
+            saved=journal.load_peer_progress(url)
+            if saved is not None:
+                seq,ident,raw=saved
+                # A restarted/replaced peer can reuse its sequence numbers.
+                # Match the saved boundary against independently replayed local bytes.
+                rows=self.request(url,"blocks?after="+str(seq-1)).get("blocks")
+                if isinstance(rows,list) and 0<len(rows)<=MAX_PAGE:
+                    row=rows[0]
+                    if (isinstance(row,dict) and type(row.get("seq")) is int and row["seq"]==seq and row.get("id")==ident.hex() and row.get("parent")==ResearchHeader.decode(raw[:120]).parent.hex() and row.get("data")==base64.b64encode(raw).decode("ascii")):
+                        self.cursors[url]=seq
+        self.resumed.add(url)
+
     def sync(self,journal,now,max_pages=8):
         """Independent cursors; only advance after validation. Other peers survive failure."""
         reachable=0
@@ -55,6 +73,7 @@ class PeerClient:
                 status=self.request(url,"status")
                 if status.get("genesis")!=self.genesis or status.get("emission_version")!=4 or status.get("database_ok") is not True:
                     raise ValueError("wrong peer network")
+                self._resume(journal,url)
                 caught_up=False
                 for _ in range(max_pages):
                     rows=self.request(url,"blocks?after="+str(self.cursors[url])).get("blocks")
@@ -73,6 +92,8 @@ class PeerClient:
                         header=ResearchHeader.decode(raw[:120])
                         if header.block_id.hex()!=row["id"] or header.parent.hex()!=row["parent"]: raise ValueError("peer identity mismatch")
                         journal.accept(raw[:120],raw[120:],local_time=now)
+                        from pow_journal import ResearchJournal
+                        if isinstance(journal,ResearchJournal):journal.save_peer_progress(url,seq,header.block_id)
                         self.cursors[url]=seq
                 if caught_up:reachable+=1
             except (OSError,ValueError,KeyError,TypeError,AttributeError,RecursionError):

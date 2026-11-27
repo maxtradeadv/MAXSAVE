@@ -37,3 +37,7 @@ Daemon reloads a bounded local JSON seed file during polling; desktop miner load
 ## Wallet peer mode
 
 Opt-in launcher accepts --peer, --peer-seeds and --no-cloudflare for wallet or miner. Wallet sync uses existing independently validated journal, invalidates readiness before peer sync, retains existing password-bound signing and basket reservation/reconciliation. Signed packages published to configured peers; acknowledgement never confirms payment. Legacy default unchanged. Peer-mode cursors are in memory and replay on worker reopen; authenticated persistent state and remote withholding protection remain open. Real payment E2E not yet verified. Native engine distribution may still use GitHub, not Cloudflare. No live deployment.
+
+## Persistent peer transport resume
+
+Store accepted per-URL sequence and block ID only after durable journal acceptance. On client restart, reload only a boundary present in locally replayed verified state; request the exact remote boundary and compare full bytes, ID and parent. If missing or mismatched, restart that source at sequence zero. Network failure leaves retry possible. This saves redundant network history downloads but does NOT skip local proof replay; a malicious peer may withhold history or misrepresent completeness, and replacing/reordering earlier rows with unchanged boundary cannot be detected by this check. Persistent authenticated chainstate and robust peer generation/locator reconciliation remain open. No consensus edits.

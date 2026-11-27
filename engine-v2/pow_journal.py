@@ -33,6 +33,7 @@ class ResearchJournal:
                 store[anchor_id]=self.chain.entries[anchor_id]
                 self.chain.entries=store
             self.db.execute("CREATE TABLE IF NOT EXISTS peer_outbox (block_id BLOB PRIMARY KEY, FOREIGN KEY(block_id) REFERENCES lab_blocks(block_id))")
+            self.db.execute("CREATE TABLE IF NOT EXISTS peer_progress (url TEXT PRIMARY KEY, seq INTEGER NOT NULL, block_id BLOB NOT NULL)")
             self._replay()
         except BaseException:
             self.db.close()
@@ -67,6 +68,19 @@ class ResearchJournal:
             self.chain.tip=previous
             raise
         return entry
+
+    def load_peer_progress(self,url):
+        row=self.db.execute("SELECT seq,block_id FROM peer_progress WHERE url=?",(url,)).fetchone()
+        if row is None:return None
+        seq,ident=row
+        if type(seq) is not int or not 1<=seq<1<<63 or type(ident) is not bytes or len(ident)!=32 or ident not in self.chain.entries:return None
+        raw=self.db.execute("SELECT raw,payload FROM lab_blocks WHERE block_id=?",(ident,)).fetchone()
+        return (seq,ident,raw[0]+raw[1]) if raw is not None else None
+
+    def save_peer_progress(self,url,seq,ident):
+        if type(seq) is not int or not 1<=seq<1<<63 or ident not in self.chain.entries:raise ValueError("unverified peer progress")
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO peer_progress VALUES (?,?,?)",(url,seq,ident))
 
     def pending_delivery(self,limit=8):
         return self.db.execute("SELECT b.block_id,b.raw,b.payload FROM peer_outbox o JOIN lab_blocks b ON b.block_id=o.block_id ORDER BY b.seq LIMIT ?",(limit,)).fetchall()
