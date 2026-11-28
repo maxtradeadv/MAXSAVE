@@ -70,6 +70,26 @@ def main():
         def parity(entry):
             status=peer.request(url,"status")
             require(status.get("local_tip")==entry.block_id.hex() and status.get("local_height")==entry.height and status.get("local_issued_atoms")==str(entry.state.issued),"independent receiver tip/emission mismatch")
+        def verify_fresh_bootstrap(expected):
+            print("Fresh receiver · pulling and verifying the peer archive", flush=True)
+            fresh_peer = PeerClient([url], GENESIS, timeout=120, allow_lan=a.lan)
+            with Verifier(native) as verify, ResearchJournal(
+                root / "fresh.sqlite", GENESIS, GENESIS_TIME, INITIAL_TARGET,
+                verify, pow_limit=POW_LIMIT, disk_index=True,
+            ) as fresh:
+                require(fresh.chain.tip == GENESIS, "fresh receiver did not start at genesis")
+                ready = fresh_peer.sync(fresh, int(time.time()), max_pages=16)
+                require(ready == 1, "fresh receiver could not finish archive sync")
+                actual = fresh.chain.entries[fresh.chain.tip]
+                require(
+                    (actual.block_id, actual.height, actual.cumulative_work, actual.state.issued)
+                    == (expected.block_id, expected.height, expected.cumulative_work, expected.state.issued),
+                    "fresh receiver chain or issuance mismatch",
+                )
+                require(recipient.balance(actual).spendable_next_block == 1,
+                        "fresh receiver did not verify the signed payment balance")
+                report["checks"]["fresh_archive_bootstrap"] = "PASS"
+
         try:
             if a.remote_peer:
                 status=peer.request(peer.urls[0],"status")
@@ -128,6 +148,9 @@ def main():
                 require(rows[0][0]["state"]=="succeeded" and recipient.balance(tip).spendable_next_block==1,"payment not settled")
                 report["checks"]["signed_payment_basket"]="PASS"
                 if a.remote_peer:
+                    miner.close()
+                    verify.close()
+                    verify_fresh_bootstrap(tip)
                     report["checks"]["receiver_restart_and_delivery"]="NOT_RUN_REMOTE"
                     report["result"]="PASS_REMOTE_PAYMENT_ONLY"
                     return
@@ -143,6 +166,9 @@ def main():
                 parity(tip)
                 require(not journal.pending_delivery(),"outbox not cleared")
                 report["checks"]["receiver_restart_and_delivery"]="PASS"
+                miner.close()
+                verify.close()
+                verify_fresh_bootstrap(tip)
                 report["result"]="PASS"
         except BaseException as exc:
             report["result"]="INCOMPLETE_OR_FAILED"
