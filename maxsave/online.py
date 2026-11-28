@@ -51,7 +51,9 @@ def main():
     p.add_argument("--serve-peer",type=int,help="Integrated miner loopback peer port")
     p.add_argument("--miner-data-dir",type=Path,help="Explicit miner journal directory")
     p.add_argument("--cloud-gateway",action="store_true",help="Explicitly include legacy Cloudflare gateway with configured peers")
-    p.add_argument("--secure-resume",action="store_true",help="Experimental authenticated local checkpoint")
+    resume = p.add_mutually_exclusive_group()
+    resume.add_argument("--secure-resume",dest="secure_resume",action="store_true",default=None,help="Require the authenticated local checkpoint cache")
+    resume.add_argument("--no-secure-resume",dest="secure_resume",action="store_false",help="Replay local history without the authenticated checkpoint cache")
     a=p.parse_args()
     if a.cloud_gateway and a.no_cloudflare:p.error("conflicting gateway options")
     if (a.resume_offline or a.serve_peer is not None or a.miner_data_dir is not None) and not a.mine:p.error("miner options require --mine")
@@ -69,7 +71,8 @@ def main():
         if a.mine:
             flags=[flag for url in urls for flag in ("--peer",url)]
             if a.no_cloudflare:flags.append("--no-cloudflare")
-            if a.secure_resume:flags.append("--secure-resume")
+            if a.secure_resume is True:flags.append("--secure-resume")
+            if a.secure_resume is False:flags.append("--no-secure-resume")
             if a.resume_offline:flags.append("--resume-offline")
             if a.serve_peer is not None:flags.extend(["--serve-peer",str(a.serve_peer)])
             if a.miner_data_dir is not None:flags.extend(["--data-dir",str(a.miner_data_dir)])

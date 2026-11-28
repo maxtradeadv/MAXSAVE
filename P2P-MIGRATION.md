@@ -126,6 +126,20 @@ Opt-in ResearchJournal(checkpoint=(local_secret, rules_digest), disk_index=True)
 
 --secure-resume in online launcher, miner, daemon and wallet connects local random key/fingerprint to authenticated branch checkpoint under writer lock. Save after 32 newly journaled entries and clean context exit (including KeyboardInterrupt), fallback full replay on invalid checkpoint. Cache write errors do not undo a durable block; failed attempts rate-limited by sequence. Existing defaults unchanged. Wallet shutdown worker join remains one second and may not finish saving; periodic checkpoint bounds normal crash loss, not full crash guarantees. Snapshot still reads entire prefix and copies index; no constant-time startup or unbounded scaling claim. No deployment/consensus changes. Targeted automatic checkpoint regression added.
 
+### Default authenticated resume for independent desktop miners
+
+Desktop miners with configured independent peers now enable the authenticated
+local checkpoint by default. There is no additional resume flag to remember.
+The checkpoint is built from locally validated state. An empty journal still
+verifies history from genesis. Missing or invalid checkpoint data falls back
+to local replay, and normal peer synchronization still checks for newer work
+before mining begins unless the operator explicitly enables offline resume.
+
+Use `--no-secure-resume` to compare full replay. The existing explicit
+`--secure-resume` still requires a usable local cache context. The default
+changes only the independent desktop miner. This does not supply public seed
+addresses or measure cold-start and restart latency on physical devices.
+
 ## Incremental wallet history (historical PR #68/#92/#93)
 
 Session-local incoming history and receipt index caches bound to live chain identity, genesis and tip (incoming also address/limit). Unchanged tip avoids payload reads, append processes suffix only; reorg/reopen rebuild from verified active history. Incoming skips empty payloads before materializing parent UTXO. No persisted history trust or consensus changes. Receipt index still grows with transaction count, first load/reorg can read full history, and per-job reconciliation still runs. Targeted synthetic query-count regression added; no runtime benchmark or deployment.
