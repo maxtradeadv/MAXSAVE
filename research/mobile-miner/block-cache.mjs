@@ -4,10 +4,12 @@ export const OUTBOX_LIMIT = 32;
 export async function openCache(genesis){
  if(!globalThis.indexedDB)return null;
  const db=await new Promise((resolve,reject)=>{
-  const req=indexedDB.open("maxsave-mobile-v4-"+genesis,2);
+  const req=indexedDB.open("maxsave-mobile-v4-"+genesis,3);
   req.onupgradeneeded=()=>{
    if(!req.result.objectStoreNames.contains("frames"))req.result.createObjectStore("frames",{keyPath:"seq"});
-   req.result.createObjectStore("outbox",{keyPath:"id"});
+   if(!req.result.objectStoreNames.contains("outbox"))req.result.createObjectStore("outbox",{keyPath:"id"});
+   req.result.createObjectStore("proofs",{keyPath:"id"});
+   req.result.createObjectStore("proof-meta");
   };
   req.onsuccess=()=>resolve(req?.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error("cache blocked"));
  });
@@ -35,6 +37,24 @@ export async function openCache(genesis){
    tx.onabort=()=>reject(tx.error||Error("cache aborted"));
   });
  }
- return {queue,remember,pending:()=>transaction("readonly",s=>s.getAll(),"outbox"),
+ async function proofSecret(){
+  const current=()=>transaction("readonly",s=>s.get("hmac"),"proof-meta");
+  const existing=await current();
+  if(existing)return existing;
+  const key=await crypto.subtle.generateKey({name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
+  try{await transaction("readwrite",s=>s.add(key,"hmac"),"proof-meta");return key;}
+  catch(error){const winner=await current();if(winner)return winner;throw error;}
+ }
+ function rememberProof(row){
+  return transaction("readwrite",store=>{
+   const count=store.count();
+   count.onsuccess=()=>{
+    if(count.result<10000){store.put(row);return;}
+    const first=store.openCursor();
+    first.onsuccess=()=>{first.result.delete();store.put(row);};
+   };
+  },"proofs");
+ }
+ return {proofSecret,rememberProof,proof:id=>transaction("readonly",s=>s.get(id),"proofs"),queue,remember,pending:()=>transaction("readonly",s=>s.getAll(),"outbox"),
   read:()=>transaction("readonly",s=>s.getAll()),put:row=>transaction("readwrite",s=>s.put(row)),clear:()=>transaction("readwrite",s=>s.clear()),close:()=>db.close()};
 }

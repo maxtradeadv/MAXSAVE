@@ -6,6 +6,14 @@ from pathlib import Path
 import sys
 
 directory = Path(sys.argv[1])
+proof_inputs = ("proof-worker.js", "mobile-probe.js", "mobile-probe.wasm",
+                "header-chain.mjs", "ledger.mjs", "emission.mjs", "proof-cache.mjs")
+proof_revision = sha256(b"maxsave-mobile-proof-revision-v1\0")
+for name in proof_inputs:
+    proof_revision.update(sha256((directory / name).read_bytes()).digest())
+(directory / "proof-revision.mjs").write_text(
+    f'export const PROOF_REVISION = "{proof_revision.hexdigest()}";\n', encoding="utf-8",
+)
 revision = sha256()
 integrity = {}
 for asset in sorted(directory.iterdir()):

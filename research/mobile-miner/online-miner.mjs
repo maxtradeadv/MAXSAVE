@@ -5,6 +5,7 @@ import {openCache,OUTBOX_LIMIT} from "./block-cache.mjs";
 import {dualAllowed,keepDual,proofPair} from "./worker-policy.mjs";
 import {replayPair} from "./parallel-replay.mjs";
 import {GATEWAY_BASES,createGatewayClient,readGatewayJSON} from "./gateways.mjs";
+import {cachedProofVerifier} from "./proof-cache.mjs";
 const enc=new TextEncoder(),now=()=>BigInt(Math.floor(Date.now()/1000));
 const b64=b=>btoa(Array.from(b,x=>String.fromCharCode(x)).join(""));
 const from64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
@@ -91,10 +92,13 @@ async function run(state,address){
    try{extra.postMessage({id,key,raw});}catch(e){fail(e);}
   });
  }
+ let lookupProof=null;
+ const verifyProof=(key,raw)=>lookupProof?lookupProof(key,raw,hash):hash(key,raw);
+ const verifyExtra=(key,raw)=>lookupProof?lookupProof(key,raw,extraHash):extraHash(key,raw);
  let dual=dualAllowed(state.dual,navigator.deviceMemory,navigator.hardwareConcurrency);
- const fresh=await HeaderChain.create(hash,nextLedger);
+ const fresh=await HeaderChain.create(verifyProof,nextLedger);
  chain=fresh;
- if(warm&&warm.chain.id===fresh.id&&warm.gateway===gateway.base()){chain=warm.chain;cursor=warm.cursor;chain.hash=hash;}
+ if(warm&&warm.chain.id===fresh.id&&warm.gateway===gateway.base()){chain=warm.chain;cursor=warm.cursor;chain.hash=verifyProof;}
  warm=null;
  // Open persistent cache concurrently with the network handshake; never trust cached state.
  const cacheOpening=openCache(chain.id).then(async db=>{
@@ -130,7 +134,7 @@ async function run(state,address){
    if(dual&&i+1<frames.length){
     const pair=frames.slice(i,i+2);
     if(pair[0].seq<=cursor||pair[1].seq<=pair[0].seq)throw Error("Invalid relay sequence");
-    await replayPair(chain,pair,hash,extraHash,now,check,()=>{dual=false;closeExtra();m.workerMode="1 (replay worker fallback)";});
+    await replayPair(chain,pair,verifyProof,verifyExtra,now,check,()=>{dual=false;closeExtra();m.workerMode="1 (replay worker fallback)";});
     for(const frame of pair){cursor=frame.seq;await onAccepted(frame);}
     i+=2;
    }else{const frame=frames[i++];await acceptPrepared(frame);await onAccepted(frame);}
@@ -160,11 +164,19 @@ async function run(state,address){
    });
   }
   check();online=true;report();lastSync=performance.now();
-  const retained=new HeaderChain(chain.id,hash,nextLedger);retained.entries=new Map(chain.entries);retained.tip=chain.tip;warm={chain:retained,cursor,gateway:gateway.base()};
+  const retained=new HeaderChain(chain.id,verifyProof,nextLedger);retained.entries=new Map(chain.entries);retained.tip=chain.tip;warm={chain:retained,cursor,gateway:gateway.base()};
   return true;
  }
  const opened=await cacheOpening;
- storage=opened.db;if(!cacheDisabled)cache=storage;m.cacheReadyMs=performance.now()-m.started;const replayStart=performance.now();
+ storage=opened.db;if(!cacheDisabled)cache=storage;
+ if(storage&&navigator.serviceWorker?.controller){
+  try{
+   const {PROOF_REVISION}=await import("./proof-revision.mjs");
+   const key=await storage.proofSecret();
+   lookupProof=cachedProofVerifier(storage,key,chain.id,PROOF_REVISION);
+  }catch{}
+ }
+ m.cacheReadyMs=performance.now()-m.started;const replayStart=performance.now();
  check();
  if(cache&&cursor===0){
   try{
@@ -177,7 +189,7 @@ async function run(state,address){
    }
   }catch(e){
    check();try{await cache.clear();}catch{cache=null;}
-   chain=await HeaderChain.create(hash,nextLedger);cursor=0;
+   chain=await HeaderChain.create(verifyProof,nextLedger);cursor=0;
   }
  }
  if(storage){
@@ -279,7 +291,7 @@ async function run(state,address){
     m.discovered++;if(online)await sync();check();
     if(chain.tip!==parent.id){m.stale++;break;}
     if(!online&&!storage)break;
-    const trial=new HeaderChain(chain.id,hash,nextLedger);trial.entries=new Map(chain.entries);trial.tip=chain.tip;
+    const trial=new HeaderChain(chain.id,verifyProof,nextLedger);trial.entries=new Map(chain.entries);trial.tip=chain.tip;
     const entry=await trial.accept(raw,payload,now());check();
     const row={id:entry.id,height:entry.height,data:b64(concat(raw,payload))};
     if(storage)await storage.queue(row);

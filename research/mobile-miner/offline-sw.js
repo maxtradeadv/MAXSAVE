@@ -9,7 +9,7 @@ const ASSETS = [
  "icon-180.png", "icon-192.png", "icon-512.png", "online-miner.mjs",
  "header-chain.mjs", "ledger.mjs", "emission.mjs", "block-cache.mjs",
  "worker-policy.mjs", "parallel-replay.mjs", "gateways.mjs",
- "proof-worker.js", "mobile-probe.js", "mobile-probe.wasm",
+ "proof-cache.mjs", "proof-revision.mjs", "proof-worker.js", "mobile-probe.js", "mobile-probe.wasm",
 ].map(path => new URL(path, root).href);
 
 self.addEventListener("install", event => {
@@ -38,6 +38,10 @@ self.addEventListener("fetch", event => {
  const home=request.mode==="navigate"&&(url.pathname===root.pathname||url.pathname===new URL(index).pathname);
  if(url.origin!==root.origin||(!home&&!ASSETS.includes(url.href)))return;
  event.respondWith(caches.open(CACHE).then(cache=>
-  cache.match(home?index:request).then(response=>response||fetch(request))
+  cache.match(home?index:request).then(response=>{
+   if(response)return response;
+   const asset=home?index:url.href;
+   return fetch(new Request(asset,{integrity:INTEGRITY[asset.slice(root.href.length)],redirect:"error"}));
+  })
  ));
 });
