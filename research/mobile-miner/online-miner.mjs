@@ -4,7 +4,7 @@ import {nextLedger,balance,selectPackages} from "./ledger.mjs";
 import {openCache} from "./block-cache.mjs";
 import {dualAllowed,keepDual,proofPair} from "./worker-policy.mjs";
 import {replayPair} from "./parallel-replay.mjs";
-import {GATEWAY_BASES,gatewayBases,requestGateway} from "./gateways.mjs";
+import {GATEWAY_BASES,gatewayBases,readGatewayJSON,requestGateway} from "./gateways.mjs";
 const enc=new TextEncoder(),now=()=>BigInt(Math.floor(Date.now()/1000));
 const b64=b=>btoa(Array.from(b,x=>String.fromCharCode(x)).join(""));
 const from64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
@@ -206,9 +206,12 @@ async function run(state,address){
     const ctl=new AbortController(),abort=()=>ctl.abort();
     if(performance.now()>=deadline)break;
     state.abort.signal.addEventListener("abort",abort,{once:true});const timer=setTimeout(abort,Math.max(1,deadline-performance.now()));
-    let res,text;try{res=await fetch(gateways[gatewayIndex]+"mempool?after="+after,{cache:"no-store",signal:ctl.signal,credentials:"omit",redirect:"error"});if(!res.ok)break;text=await res.text();}finally{clearTimeout(timer);state.abort.signal.removeEventListener("abort",abort);}
-    if(text.length>750000)break;
-    const value=JSON.parse(text);
+    let value;
+    try{
+     const res=await fetch(gateways[gatewayIndex]+"mempool?after="+after,{cache:"no-store",signal:ctl.signal,credentials:"omit",redirect:"error"});
+     if(!res.ok)break;
+     value=await readGatewayJSON(res,750000);
+    }finally{clearTimeout(timer);state.abort.signal.removeEventListener("abort",abort);}
     if(value.genesis!==chain.id||!Array.isArray(value.packages)||value.packages.length>8)break;
     if(!value.packages.length)break;
     for(const row of value.packages){

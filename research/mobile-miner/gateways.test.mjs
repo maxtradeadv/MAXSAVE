@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {gatewayBases,requestGateway} from "./gateways.mjs";
+import {gatewayBases,readGatewayJSON,requestGateway} from "./gateways.mjs";
 
 test("gateway configuration accepts the local API and explicit HTTPS peers",()=>{
  assert.deepEqual(gatewayBases(["/api/v2/","https://peer.example/api/v2/","/api/v2/"]),
@@ -35,4 +35,10 @@ test("handshake validates the network before sending a block",async()=>{
  } finally {
   globalThis.fetch=original;
  }
+});
+
+test("JSON reads enforce a byte limit for streamed gateway responses",async()=>{
+ const bytes=new TextEncoder().encode('{"value":"é"}');
+ assert.deepEqual(await readGatewayJSON(new Response(bytes),bytes.length),{value:"é"});
+ await assert.rejects(readGatewayJSON(new Response(bytes),bytes.length-1),/too large/);
 });

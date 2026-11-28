@@ -22,6 +22,26 @@ export function validGateway(status, genesis) {
   status.database_ok === true && status.token_required !== true;
 }
 
+export async function readGatewayJSON(response, limit = 800000) {
+ if (!response.body) throw new TypeError("Empty gateway response");
+ const reader = response.body.getReader(), decoder = new TextDecoder();
+ let total = 0, text = "";
+ try {
+  for (;;) {
+   const {done, value} = await reader.read();
+   if (done) return JSON.parse(text + decoder.decode());
+   total += value.byteLength;
+   if (total > limit) {
+    void reader.cancel().catch(()=>{});
+    throw new TypeError("Gateway response too large");
+   }
+   text += decoder.decode(value, {stream:true});
+  }
+ } finally {
+  reader.releaseLock();
+ }
+}
+
 export async function requestGateway(base, path, {body, signal, genesis, verified, markVerified}) {
  const request=(route,data)=>fetch(base+route,{
   method:data?"POST":"GET",headers:data?{"Content-Type":"application/json"}:{},
@@ -36,7 +56,7 @@ export async function requestGateway(base, path, {body, signal, genesis, verifie
    }
    throw new Error("Relay HTTP " + response.status);
   }
-  return response.json();
+  return readGatewayJSON(response);
  }
  if (!verified || path === "status") {
   const status = await read("status");
