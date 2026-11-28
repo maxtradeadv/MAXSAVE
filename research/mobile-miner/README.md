@@ -24,3 +24,24 @@ Initial scope: isolated research only. No changes to genesis, rewards, existing 
 SoftFloat-backed WASM matched all eight native RandomX V2 diagnostic hashes in run 45760127465. This is initial parity, not exhaustive consensus verification. Browser smoke tests and a bounded opt-in benchmark package are now submitted to CI. No deployment to the live network; real iPhone testing remains pending.
 
 Browser CI passed Chromium (2.44 H/s) and WebKit (2.31 H/s) on GitHub runners in run 45767013080; these are not iPhone measurements. Header parity passed 2,100 Python reference vectors in run 45779380165 using mock proof to isolate header rules. Reward, transactions, full ledger verification and integrated live RandomX replay remain pending. No production deployment.
+
+## Independent gateway failover
+
+Configure the preview package's `GATEWAY_BASES` in `gateways.mjs` with one
+to four endpoint bases. Keep `/api/v2/` to use the existing same-origin
+route, or specify independent HTTPS bases ending in `/api/v2/`. An
+independent gateway must allow the PWA origin through CORS on status, block,
+and mempool reads and on JSON block submission.
+The miner validates the network identity before using a gateway, omits
+credentials, and rejects redirects. On a retryable failure it tries the
+next configured gateway. Block pagination restarts at zero, and the
+session stops writing to the original gateway's frame cache after failover.
+Every accepted frame still passes existing local proof and ledger checks.
+After an uncertain block submission the miner resynchronizes before
+attempting another candidate.
+
+The shipped configuration uses the existing same-origin route. Failover
+requires the operator to configure reachable independent endpoints with
+compatible block history. This change covers miner transport while the PWA
+is open. Installation or recovery during an origin outage and cross-host
+gateway acceptance require separate verification.

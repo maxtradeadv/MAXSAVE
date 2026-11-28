@@ -70,7 +70,7 @@ jobs:
           cp research/mobile-miner/browser.html mobile-preview/index.html
           cp research/mobile-miner/browser.css research/mobile-miner/browser-ui.js research/mobile-miner/browser-worker.js mobile-preview/
           em++ -O3 -flto -I upstream-randomx/src research/mobile-miner/browser_probe.cpp build-wasm/librandomx.a softfloat/build/Linux-x86_64-GCC/softfloat.a --no-entry -sMODULARIZE=1 -sEXPORT_NAME=createMobileProbe -sENVIRONMENT=worker -sINITIAL_MEMORY=335544320 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=402653184 -sEXPORTED_FUNCTIONS='["_malloc","_free","_probe_init","_probe_hash","_probe_close"]' -o mobile-preview/mobile-probe.js
-          cp research/mobile-miner/{header-chain,ledger,emission,proof-integration,online-miner,block-cache,worker-policy,parallel-replay}.mjs research/mobile-miner/proof-worker.js mobile-preview/
+          cp research/mobile-miner/{header-chain,ledger,emission,proof-integration,online-miner,block-cache,worker-policy,parallel-replay,gateways}.mjs research/mobile-miner/proof-worker.js mobile-preview/
           python3 research/mobile-miner/proof-vectors.py /tmp/native-proof > mobile-preview/proof-vectors.json
           python3 -m pip install -r requirements-local.txt
           python3 research/mobile-miner/payment-vectors.py /tmp/native-proof > mobile-preview/payment-vectors.json
@@ -116,6 +116,8 @@ jobs:
           node-version: '22'
       - name: Install desktop reference dependencies
         run: python -m pip install -r requirements-local.txt
+      - name: Test mobile gateway transport
+        run: node --test research/mobile-miner/gateways.test.mjs
       - name: Compare browser and desktop header rules
         run: |
           python research/mobile-miner/header_vectors.py > /tmp/header-vectors.json
