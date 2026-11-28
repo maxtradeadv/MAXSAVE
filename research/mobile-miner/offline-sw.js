@@ -1,0 +1,43 @@
+// The package build replaces this token with a digest of the dashboard assets.
+const CACHE_PREFIX = "maxsave-mobile-shell-";
+const CACHE = CACHE_PREFIX + "__MAXSAVE_ASSET_REVISION__";
+const INTEGRITY = __MAXSAVE_ASSET_INTEGRITY__;
+const root = new URL(self.registration.scope);
+const index = new URL("index.html", root).href;
+const ASSETS = [
+ "index.html", "browser.css", "manifest.webmanifest", "coin.png",
+ "icon-180.png", "icon-192.png", "icon-512.png", "online-miner.mjs",
+ "header-chain.mjs", "ledger.mjs", "emission.mjs", "block-cache.mjs",
+ "worker-policy.mjs", "parallel-replay.mjs", "gateways.mjs",
+ "proof-worker.js", "mobile-probe.js", "mobile-probe.wasm",
+].map(path => new URL(path, root).href);
+
+self.addEventListener("install", event => {
+ event.waitUntil(caches.open(CACHE).then(cache =>
+  cache.addAll(ASSETS.map(url => {
+   const integrity = INTEGRITY[url.slice(root.href.length)];
+   if (!integrity) throw new Error("Missing offline asset digest");
+   return new Request(url, {cache:"reload",redirect:"error",integrity});
+  }))
+ ));
+});
+
+self.addEventListener("activate", event => {
+ event.waitUntil((async()=>{
+  const names=await caches.keys();
+  await Promise.all(names.filter(name=>name.startsWith(CACHE_PREFIX)&&name!==CACHE)
+   .map(name=>caches.delete(name)));
+  await self.clients.claim();
+ })());
+});
+
+self.addEventListener("fetch", event => {
+ const request=event.request;
+ if(request.method!=="GET")return;
+ const url=new URL(request.url);
+ const home=request.mode==="navigate"&&(url.pathname===root.pathname||url.pathname===new URL(index).pathname);
+ if(url.origin!==root.origin||(!home&&!ASSETS.includes(url.href)))return;
+ event.respondWith(caches.open(CACHE).then(cache=>
+  cache.match(home?index:request).then(response=>response||fetch(request))
+ ));
+});

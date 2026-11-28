@@ -4,6 +4,7 @@ import {nextLedger,balance,selectPackages} from "./ledger.mjs";
 import {openCache} from "./block-cache.mjs";
 import {dualAllowed,keepDual,proofPair} from "./worker-policy.mjs";
 import {replayPair} from "./parallel-replay.mjs";
+import {GATEWAY_BASES,createGatewayClient,readGatewayJSON} from "./gateways.mjs";
 const enc=new TextEncoder(),now=()=>BigInt(Math.floor(Date.now()/1000));
 const b64=b=>btoa(Array.from(b,x=>String.fromCharCode(x)).join(""));
 const from64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
@@ -40,22 +41,20 @@ if(el("copy-summary"))el("copy-summary").onclick=async()=>{try{await navigator.c
 async function run(state,address){
  const check=()=>{if(state.cancelled||document.hidden)throw Error("Stopped");};
  let seq=0,worker=null,chain,cursor=0,cache=null,lastSync=0;const m=state.metrics;const ownBlocks=new Set();
- async function api(path,body){
-  let delay=1000;
-  for(;;){
-   check();
-   const ctl=new AbortController(),abort=()=>ctl.abort();
-   state.abort.signal.addEventListener("abort",abort,{once:true});
-   const timer=setTimeout(abort,15000);
-   try{
-    const res=await fetch("/api/v2/"+path,{method:body?"POST":"GET",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined,signal:ctl.signal,cache:"no-store"});
-    if(!res.ok){const detail=(await res.text()).slice(0,180);if([408,429,500,502,503,504].includes(res.status))throw new TypeError("HTTP "+res.status+" "+detail);throw Error("Relay HTTP "+res.status+" "+detail);}
-    return await res.json();
-   }catch(e){check();m.lastError=e.message;if(!(e instanceof TypeError)&&e.name!=="AbortError")throw e;m.reconnects++;display("API "+path.split("?")[0]+" · "+e.message+" · retry "+delay/1000+"s");}
-   finally{clearTimeout(timer);state.abort.signal.removeEventListener("abort",abort);}
-   await sleep(delay);delay=Math.min(delay*2,30000);
-  }
- }
+ let cacheDisabled=false,pendingPayload=null;
+ const gateway=createGatewayClient(GATEWAY_BASES,{
+  genesis:()=>chain.id, cursor:()=>cursor, signal:state.abort.signal, check, sleep,
+  onSwitch(){
+   // Sequence numbers and cached frames belong to one gateway's journal.
+   cursor=0;warm=null;cacheDisabled=true;pendingPayload=null;
+   cache?.close();cache=null;state.cache=null;
+  },
+  onRetry(path,error,delay){
+   m.lastError=error.message;m.reconnects++;
+   if(delay)display("API "+path+" · "+error.message+" · retry "+delay/1000+"s");
+  },
+ });
+ const api=gateway.api;
  function hashOnce(key,raw){
   check();
   if(!worker){worker=new Worker("./proof-worker.js");state.worker=worker;}
@@ -94,7 +93,7 @@ async function run(state,address){
  let dual=dualAllowed(state.dual,navigator.deviceMemory,navigator.hardwareConcurrency);
  const fresh=await HeaderChain.create(hash,nextLedger);
  chain=fresh;
- if(warm&&warm.chain.id===fresh.id){chain=warm.chain;cursor=warm.cursor;chain.hash=hash;}
+ if(warm&&warm.chain.id===fresh.id&&warm.gateway===gateway.base()){chain=warm.chain;cursor=warm.cursor;chain.hash=hash;}
  warm=null;
  // Open persistent cache concurrently with the network handshake; never trust cached state.
  const cacheOpening=openCache(chain.id).then(async db=>{
@@ -104,9 +103,8 @@ async function run(state,address){
   if(cursor!==0)return {db,rows:null};
   try{return {db,rows:await db.read()};}catch{return {db,rows:null};}
  },()=>({db:null,rows:null}));
- const status=await api("status");m.apiMs=performance.now()-m.started;
+ await api("status");m.apiMs=performance.now()-m.started;
  check();
- if(status.genesis!==chain.id||status.emission_version!==4||status.database_ok!==true||status.token_required!==false)throw Error("Wrong network");
  function report(){
   const tip=chain.entries.get(chain.tip),b=balance(tip,address);
 
@@ -142,7 +140,7 @@ async function run(state,address){
  async function sync(){
   for(;;){
    check();
-   const result=await api("blocks?after="+cursor);
+   const result=await api("blocks");
    if(!Array.isArray(result.blocks)||result.blocks.length>8)throw Error("Invalid relay page");
    if(!result.blocks.length)break;
    const frames=await Promise.all(result.blocks.map(prepareRow));
@@ -153,9 +151,10 @@ async function run(state,address){
    });
   }
   check();report();lastSync=performance.now();
-  const retained=new HeaderChain(chain.id,hash,nextLedger);retained.entries=new Map(chain.entries);retained.tip=chain.tip;warm={chain:retained,cursor};
+  const retained=new HeaderChain(chain.id,hash,nextLedger);retained.entries=new Map(chain.entries);retained.tip=chain.tip;warm={chain:retained,cursor,gateway:gateway.base()};
  }
- const opened=await cacheOpening;cache=opened.db;m.cacheReadyMs=performance.now()-m.started;const replayStart=performance.now();
+ const opened=await cacheOpening;
+ if(cacheDisabled){opened.db?.close();state.cache=null;}else cache=opened.db;m.cacheReadyMs=performance.now()-m.started;const replayStart=performance.now();
  check();
  if(cache&&cursor===0){
   try{
@@ -173,7 +172,6 @@ async function run(state,address){
  }
  m.replayMs=performance.now()-replayStart;const syncStart=performance.now();
  display("Sinkronisasi blok tambahan · cursor "+cursor);await sync();m.syncMs=performance.now()-syncStart;m.readyMs=performance.now()-m.started;
- let pendingPayload=null;
  async function paymentPayload(parent){
   if(pendingPayload?.parent===parent.id&&performance.now()-pendingPayload.at<10000)return pendingPayload.payload;
   const packages=[];let after=0;const deadline=performance.now()+3000;
@@ -183,9 +181,12 @@ async function run(state,address){
     const ctl=new AbortController(),abort=()=>ctl.abort();
     if(performance.now()>=deadline)break;
     state.abort.signal.addEventListener("abort",abort,{once:true});const timer=setTimeout(abort,Math.max(1,deadline-performance.now()));
-    let res,text;try{res=await fetch("/api/v2/mempool?after="+after,{cache:"no-store",signal:ctl.signal});if(!res.ok)break;text=await res.text();}finally{clearTimeout(timer);state.abort.signal.removeEventListener("abort",abort);}
-    if(text.length>750000)break;
-    const value=JSON.parse(text);
+    let value;
+    try{
+     const res=await fetch(gateway.base()+"mempool?after="+after,{cache:"no-store",signal:ctl.signal,credentials:"omit",redirect:"error"});
+     if(!res.ok)break;
+     value=await readGatewayJSON(res,750000);
+    }finally{clearTimeout(timer);state.abort.signal.removeEventListener("abort",abort);}
     if(value.genesis!==chain.id||!Array.isArray(value.packages)||value.packages.length>8)break;
     if(!value.packages.length)break;
     for(const row of value.packages){
@@ -234,6 +235,7 @@ async function run(state,address){
     const trial=new HeaderChain(chain.id,hash,nextLedger);trial.entries=new Map(chain.entries);trial.tip=chain.tip;
     const entry=await trial.accept(raw,payload,now());check();
     let ack;try{ack=await api("blocks",{type:"block",genesis:chain.id,emission_version:4,data:b64(concat(raw,payload))});}catch(e){check();m.lastError=e.message;throw e;}
+    if(ack===null){ownBlocks.add(entry.id);await sync();break;}
     if(ack.cached!==true||ack.id!==entry.id){m.rejected++;throw Error("Relay did not acknowledge block");}
     m.accepted++;ownBlocks.add(entry.id);await sync();render(state);break;
    }

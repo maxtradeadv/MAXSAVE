@@ -24,3 +24,43 @@ Initial scope: isolated research only. No changes to genesis, rewards, existing 
 SoftFloat-backed WASM matched all eight native RandomX V2 diagnostic hashes in run 45760127465. This is initial parity, not exhaustive consensus verification. Browser smoke tests and a bounded opt-in benchmark package are now submitted to CI. No deployment to the live network; real iPhone testing remains pending.
 
 Browser CI passed Chromium (2.44 H/s) and WebKit (2.31 H/s) on GitHub runners in run 45767013080; these are not iPhone measurements. Header parity passed 2,100 Python reference vectors in run 45779380165 using mock proof to isolate header rules. Reward, transactions, full ledger verification and integrated live RandomX replay remain pending. No production deployment.
+
+## Independent gateway failover
+
+Configure the preview package's `GATEWAY_BASES` in `gateways.mjs` with one
+to four endpoint bases. Keep `/api/v2/` to use the existing same-origin
+route, or specify independent HTTPS bases ending in `/api/v2/`. An
+independent gateway must allow the PWA origin through CORS on status, block,
+and mempool reads and on JSON block submission.
+The miner validates the network identity before using a gateway, omits
+credentials, and rejects redirects. On a retryable failure it tries the
+next configured gateway. Block pagination restarts at zero, and the
+session stops writing to the original gateway's frame cache after failover.
+Every accepted frame still passes existing local proof and ledger checks.
+After an uncertain block submission the miner resynchronizes before
+attempting another candidate.
+
+The shipped configuration uses the existing same-origin route. Failover
+requires the operator to configure reachable independent endpoints with
+compatible block history. This change covers miner transport while the PWA
+is open. Installation or recovery during an origin outage and cross-host
+gateway acceptance require separate verification.
+
+### Opening the installed dashboard during an origin outage
+
+The mobile package registers a service worker that caches the dashboard,
+JavaScript modules and RandomX WASM as one versioned set. The worker checks
+packaged asset digests during cache installation. Open the PWA
+online first so the cache can finish installing. Until its cache is evicted,
+the dashboard can reopen even if its origin cannot serve files. API
+requests continue over the network, so mining still needs a reachable
+configured gateway. New installations on a different device still need
+a reachable distribution origin. Configure alternative gateways before
+packaging, so the service worker's asset revision covers the actual settings.
+
+The browser acceptance test serves the package and the backup API on
+different loopback origins. After the package origin returns HTTP 503,
+it reloads the dashboard, completes a CORS-enabled HTTPS handshake and
+reads the backup journal from cursor zero. CI also compares a hash from the
+cached RandomX worker against a native test vector. The loopback gateway
+fixture has an empty journal and uses a temporary test certificate.

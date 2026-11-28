@@ -26,5 +26,15 @@
         "DiscoveryRelay"
       ]
     }
-  ]
+  ],
+  "previews": {
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "RELAY",
+          "class_name": "DiscoveryRelay"
+        }
+      ]
+    }
+  }
 }
