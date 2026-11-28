@@ -202,3 +202,17 @@ present default file with no usable endpoints is an error at startup.
 The daemon retains its previous peers when a reload fails. Explicit
 configuration still takes precedence and the restricted LAN trial does
 not load upstream seeds.
+
+### Native fresh-journal acceptance
+
+The Genchi harness now performs a second check after the payment and, in
+loopback mode, after the receiver recovers its outstanding block. It opens
+an empty journal, pulls blocks over the peer API and verifies them with a
+fresh native RandomX verifier. It compares the tip, height, cumulative
+work, total issuance, and the recipient's spendable balance with the
+source. It releases the source mining and verification sessions first so
+the fresh verifier can run within the process's RandomX memory budget.
+
+In remote mode the same check pulls from the explicitly configured
+isolated receiver. Receiver restart remains a loopback-only test in this
+harness. A remote receiver must be an empty staging journal at launch.
