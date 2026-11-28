@@ -141,3 +141,64 @@ Persist complete signed consolidation plan; select next bounded ordered package 
 ## Inbound absolute receive deadline (PR #46 migration)
 
 Reuse historical PR #46 monotonic whole-frame deadline for current HTTP service. One five-second read budget covers request line, headers and body; each raw socket read uses remaining time, truncated POST rejected, aggregate request byte budget 106384. Validation and durable storage outside receive deadline. Deterministic partial-read and incomplete-request recovery regression added. Existing serial listener, loopback/private LAN restrictions and POST rate limits retained. Outbound HTTP total deadlines, public per-source resource quotas, validation CPU budgets, identity and independent public deployment remain open. Not public Internet readiness; no consensus change or deployment.
+
+### Outbound transport deadline
+
+The existing peer client applies one caller deadline per HTTP request across
+connection setup, response headers, and body reads. The client interrupts a
+connected socket when that deadline expires. System DNS and connection setup
+may continue in a daemon thread, with at most one outstanding request per
+configured endpoint in each client. Network failures trigger per-endpoint
+backoff from one to 32 seconds. Requests still visit peers sequentially.
+HTTPS retains system certificate verification, redirects are rejected, and
+the response body remains capped at 800,000 bytes.
+
+A loopback regression verifies that a response which sends bytes before each
+socket idle timeout still reaches the overall deadline and that the next
+configured peer completes synchronization. This test covers transport failover.
+Public bootstrap, multi-operator operation, and mobile gateway failover require
+separate integration evidence.
+
+### Inbound request admission
+
+The peer listener counts reads and writes separately in 60-second windows.
+Each socket source can submit up to 192 reads and 24 writes per window. The
+listener-wide limits are 512 reads and 32 writes. Requests exceeding either
+limit receive HTTP 429. The bounded counters expire together at rollover.
+The source is the socket peer address. When requests arrive through a reverse
+proxy or a shared NAT, they can share that address and quota. This service
+still serializes journal access. Public-facing connection concurrency and
+proof-validation scheduling require separate work.
+
+### Fresh journal bootstrap over multiple hops
+
+The branch locator now reserves entries for older history on long chains while
+keeping recent ancestors, genesis, and the existing 12-ID wire limit. This
+gives a peer with an older shared tip more possible matches before falling
+back to genesis. Sequence pagination and local block validation still apply.
+
+The local integration regression creates an 18-block history containing a
+signed payment, synchronizes an intermediate peer, then bootstraps a fresh
+journal using only that intermediate peer. It compares tip, cumulative
+work, issuance and spendable recipient balance, and counts verification
+calls on the receiver. It uses a synthetic proof backend and loopback HTTP.
+
+On 28 November 2026, the native Genchi harness also passed on one Linux x64
+host with two separate loopback processes and no Cloudflare traffic. The
+engine came from the release ZIP pinned by the wallet loader and its SHA-256
+matched that pin. The harness mined six RandomX blocks, confirmed a signed
+one-atom payment in block five, and delivered block six after restarting the
+receiver. The final receiver tip was
+`283748b2fd0af651da02bc52a3f19e70f91699ca04bc862886cfa88d584655fc`.
+This complements the synthetic fresh-journal test. It does not verify
+public-network discovery, remote HTTPS, or mobile fallback.
+
+### Default bootstrap for the standalone peer daemon
+
+The daemon reads and reloads the operator-managed `peer-seeds-v2.json` in
+its data directory when neither `--peer` nor `--peer-seeds` is supplied.
+Loopback endpoints that point to the daemon's own port are filtered. A
+present default file with no usable endpoints is an error at startup.
+The daemon retains its previous peers when a reload fails. Explicit
+configuration still takes precedence and the restricted LAN trial does
+not load upstream seeds.
