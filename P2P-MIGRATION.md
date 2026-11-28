@@ -169,3 +169,16 @@ The source is the socket peer address. When requests arrive through a reverse
 proxy or a shared NAT, they can share that address and quota. This service
 still serializes journal access. Public-facing connection concurrency and
 proof-validation scheduling require separate work.
+
+### Fresh journal bootstrap over multiple hops
+
+The branch locator now reserves entries for older history on long chains while
+keeping recent ancestors, genesis, and the existing 12-ID wire limit. This
+gives a peer with an older shared tip more possible matches before falling
+back to genesis. Sequence pagination and local block validation still apply.
+
+The local integration regression creates an 18-block history containing a
+signed payment, synchronizes an intermediate peer, then bootstraps a fresh
+journal using only that intermediate peer. It compares tip, cumulative
+work, issuance and spendable recipient balance, and counts verification
+calls on the receiver. It uses a synthetic proof backend and loopback HTTP.

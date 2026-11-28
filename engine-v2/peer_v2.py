@@ -170,8 +170,14 @@ class PeerClient:
         step=1
         while height>0 and len(out)<11:
             out.append(chain.ancestor(tip.block_id,height).block_id.hex())
-            height=max(0,height-step)
-            if len(out)>=3:step*=2
+            if len(out) >= 6:
+                # Spend the remaining slots across older history, even when
+                # the chain is too long for fixed doubling to reach it.
+                height = max(0, height - max(step, (height + 1) // 2))
+            else:
+                height = max(0, height - step)
+            if 3 <= len(out) < 6:
+                step *= 2
         out.append(self.genesis)
         return out
 
