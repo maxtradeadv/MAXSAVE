@@ -7,7 +7,7 @@ import base64
 import binascii
 import json
 import socket
-from concurrent.futures import Future
+from concurrent.futures import Future, wait
 from http.client import HTTPConnection, HTTPSConnection, HTTPException
 from threading import Lock, Thread
 from time import monotonic
@@ -127,7 +127,11 @@ class PeerClient:
             # outstanding request per configured peer, including during DNS.
             Thread(target=fetch, daemon=True).start()
         try:
-            raw = result.result(timeout=self.timeout)
+            # Python 3.8 futures raise a different TimeoutError from sockets.
+            done, _ = wait((result,), timeout=self.timeout)
+            if not done:
+                raise TimeoutError("peer request deadline exceeded")
+            raw = result.result()
         except HTTPError:
             # Application responses such as a missing block are not transport failures.
             raise
