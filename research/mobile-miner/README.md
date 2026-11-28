@@ -81,3 +81,23 @@ cache acknowledgement is not finality. Offline mining pauses if the durable
 queue reaches its cap. Background mining remains disabled. The public
 `mobile.maxsave.workers.dev` origin and its existing same-origin relay remain
 the default. This feature does not change relay history capacity.
+
+### Faster replay with locally authenticated proofs
+
+After the installed dashboard has verified a block, it can store the
+locally computed RandomX digest in IndexedDB. The record is authenticated
+with a non-extractable Web Crypto HMAC key generated in that browser.
+The tag binds the digest, exact header, RandomX key, genesis, and the build
+fingerprint of the bundled proof engine and consensus files. The installed
+service worker keeps those assets on a consistent integrity-checked version.
+
+On reload, the miner still replays ledger rules and cumulative work. It skips
+RandomX recomputation only for authentic cache hits. Missing, invalid, or
+incompatible records use the normal proof worker. The first run after adding
+this feature still needs to populate the cache. Clearing browser storage
+removes the benefit. This cache is an optimization within the trusted PWA
+origin; it cannot protect against code executing with that origin's privileges.
+
+The browser regression now checks offline outbox recovery and zero startup
+proof computations on a subsequent cached reload. Its proof worker is a test
+fixture. Native/WASM digest parity is exercised separately.

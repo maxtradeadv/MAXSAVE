@@ -68,6 +68,7 @@ async function run(){
     const page=await browser.newPage();
     page.on("dialog",dialog=>dialog.accept());
     await page.goto("http://127.0.0.1:"+server.address().port);
+    await page.waitForFunction(()=>navigator.serviceWorker.controller!==null,null,{timeout:15000});
     const start=async()=>{
      await page.locator("#online-address").fill("a".repeat(64));
      await page.locator("#online-start").click();
@@ -94,7 +95,12 @@ async function run(){
     await waitFor(async()=> rows.some(row=>row.id===offlineId)&&!(await page.evaluate(pending,genesis)).includes(offlineId));
     assert.ok(rows.some(row=>row.id===offlineId));
     await page.locator("#online-stop").click();
-    console.log(engine.name(),"PASS mobile outbox survives offline reload and reconciles through relay");
+    await page.reload();
+    await start();
+    await page.waitForFunction(()=>document.querySelector("#online-status").textContent.includes("Mining online"),null,{timeout:15000});
+    await page.locator("#online-stop").click();
+    assert.match(await page.locator("#summary-text").textContent(),/RandomX request startup: — · 0 hash/);
+    console.log(engine.name(),"PASS durable offline outbox and zero RandomX recomputations on verified reload");
    }finally{await browser.close();}
   }
  }finally{server?.close();fs.rmSync(root,{recursive:true,force:true});}
