@@ -30,3 +30,49 @@ class PeerTests(unittest.TestCase):
     def test_network_boundary(self):
         for url in ["http://example.org/api/v2/","https://user@example.org/api/v2/","https://example.org/api/v2/?x=1"]:
             with self.assertRaises(ValueError):peer_url(url)
+
+    def test_dripping_response_times_out_and_next_peer_still_syncs(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from threading import Thread
+        from time import sleep
+
+        genesis = sha256(b"deadline-test").digest()
+        status = (
+            b'{"genesis":"' + genesis.hex().encode("ascii")
+            + b'","emission_version":4,"database_ok":true}'
+        )
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                if self.path.endswith("/blocks?after=0"):
+                    body = b'{"blocks":[]}'
+                else:
+                    body = status
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                try:
+                    if self.server.drip:
+                        for byte in body:
+                            self.wfile.write(bytes([byte]))
+                            sleep(0.05)
+                    else:
+                        self.wfile.write(body)
+                except OSError:
+                    pass
+
+        urls = []
+        for drip in (True, False):
+            server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+            server.drip = drip
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            urls.append("http://127.0.0.1:{}/api/v2/".format(server.server_port))
+
+        client = PeerClient(urls, genesis, timeout=0.35)
+        self.assertEqual(client.sync(Mock(), 100), 1)

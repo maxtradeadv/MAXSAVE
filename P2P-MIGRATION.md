@@ -141,3 +141,20 @@ Persist complete signed consolidation plan; select next bounded ordered package 
 ## Inbound absolute receive deadline (PR #46 migration)
 
 Reuse historical PR #46 monotonic whole-frame deadline for current HTTP service. One five-second read budget covers request line, headers and body; each raw socket read uses remaining time, truncated POST rejected, aggregate request byte budget 106384. Validation and durable storage outside receive deadline. Deterministic partial-read and incomplete-request recovery regression added. Existing serial listener, loopback/private LAN restrictions and POST rate limits retained. Outbound HTTP total deadlines, public per-source resource quotas, validation CPU budgets, identity and independent public deployment remain open. Not public Internet readiness; no consensus change or deployment.
+
+### Outbound transport deadline
+
+The existing peer client applies one caller deadline per HTTP request across
+connection setup, response headers, and body reads. The client interrupts a
+connected socket when that deadline expires. System DNS and connection setup
+may continue in a daemon thread, with at most one outstanding request per
+configured endpoint in each client. Network failures trigger per-endpoint
+backoff from one to 32 seconds. Requests still visit peers sequentially.
+HTTPS retains system certificate verification, redirects are rejected, and
+the response body remains capped at 800,000 bytes.
+
+A loopback regression verifies that a response which sends bytes before each
+socket idle timeout still reaches the overall deadline and that the next
+configured peer completes synchronization. This test covers transport failover.
+Public bootstrap, multi-operator operation, and mobile gateway failover require
+separate integration evidence.

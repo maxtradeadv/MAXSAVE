@@ -6,9 +6,13 @@ must be independently validated. No automatic dialing of untrusted advertised UR
 import base64
 import binascii
 import json
+import socket
+from concurrent.futures import Future
+from http.client import HTTPConnection, HTTPSConnection, HTTPException
+from threading import Lock, Thread
+from time import monotonic
 from hashlib import sha256
 from urllib.parse import urlsplit
-from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from urllib.error import HTTPError
 from pow_header_candidate import ResearchHeader
 from maxsave.public_mempool import package_bytes, package_id
@@ -16,9 +20,61 @@ from maxsave.public_mempool import package_bytes, package_id
 MAX_PAGE=8
 MAX_BODY=800000
 
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self,*args,**kwargs):
-        raise ValueError("peer redirect rejected")
+class PeerConnection:
+    """Bound the caller's wait and interrupt connected sockets on expiry."""
+
+    def __init__(self, url, timeout):
+        self.lock = Lock()
+        self.expired = False
+        self.socket = None
+        endpoint = urlsplit(url)
+        base = HTTPSConnection if endpoint.scheme == "https" else HTTPConnection
+        transport = self
+
+        class Connection(base):
+            def connect(self):
+                super().connect()
+                with transport.lock:
+                    if transport.expired:
+                        self.close()
+                        raise TimeoutError("peer request deadline exceeded")
+                    transport.socket = self.sock
+
+        self.connection = Connection(endpoint.hostname, endpoint.port, timeout=timeout)
+
+    def abort(self):
+        with self.lock:
+            self.expired = True
+            if self.socket is not None:
+                try:
+                    self.socket.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+    def fetch(self, url, path, data):
+        target = urlsplit(url + path)
+        request_path = target.path
+        if target.query:
+            request_path += "?" + target.query
+        try:
+            self.connection.request(
+                "GET" if data is None else "POST", request_path, body=data,
+                headers={"Content-Type": "application/json", "Accept": "application/json"},
+            )
+            with self.connection.getresponse() as response:
+                if 300 <= response.status < 400:
+                    raise ValueError("peer redirect rejected")
+                if not 200 <= response.status < 300:
+                    raise HTTPError(url + path, response.status, response.reason, response.headers, None)
+                raw = response.read(MAX_BODY + 1)
+            if len(raw) > MAX_BODY:
+                raise ValueError("peer response too large")
+            return raw
+        except HTTPException as exc:
+            raise ValueError("invalid peer HTTP response") from exc
+        finally:
+            self.connection.close()
+
 
 def lan_address(value):
     from ipaddress import IPv4Address, IPv4Network
@@ -40,16 +96,50 @@ class PeerClient:
         if not self.urls or len(self.urls)>8: raise ValueError("configure 1 to 8 peers")
         self.genesis=genesis.hex()
         self.timeout=timeout
-        self.opener=build_opener(ProxyHandler({}),NoRedirect())
+        self.requests = {}
+        self.retry_after = {}
+        self.request_lock = Lock()
         self.cursors={u:0 for u in self.urls}
         self.resumed=set()
 
     def request(self,url,path,body=None):
         data=None if body is None else json.dumps(body,separators=(",",":")).encode("ascii")
-        req=Request(url+path,data=data,headers={"Content-Type":"application/json","Accept":"application/json"})
-        with self.opener.open(req,timeout=self.timeout) as response:
-            raw=response.read(MAX_BODY+1)
-        if len(raw)>MAX_BODY: raise ValueError("peer response too large")
+        if url not in self.cursors:
+            raise ValueError("unconfigured peer")
+        with self.request_lock:
+            failures, retry_at = self.retry_after.get(url, (0, 0))
+            if monotonic() < retry_at:
+                raise TimeoutError("peer request cooldown")
+            previous = self.requests.get(url)
+            if previous is not None and not previous.done():
+                raise TimeoutError("previous peer request is still closing")
+            transport = PeerConnection(url, self.timeout)
+            result = Future()
+            self.requests[url] = result
+
+            def fetch():
+                try:
+                    result.set_result(transport.fetch(url, path, data))
+                except Exception as exc:
+                    result.set_exception(exc)
+
+            # System DNS can block beyond the socket timeout. Keep at most one
+            # outstanding request per configured peer, including during DNS.
+            Thread(target=fetch, daemon=True).start()
+        try:
+            raw = result.result(timeout=self.timeout)
+        except HTTPError:
+            # Application responses such as a missing block are not transport failures.
+            raise
+        except OSError as exc:
+            if isinstance(exc, TimeoutError):
+                transport.abort()
+            with self.request_lock:
+                failures = min(failures + 1, 6)
+                self.retry_after[url] = (failures, monotonic() + 2 ** (failures - 1))
+            raise
+        with self.request_lock:
+            self.retry_after.pop(url, None)
         obj=json.loads(raw)
         if not isinstance(obj,dict): raise ValueError("invalid peer response")
         return obj
