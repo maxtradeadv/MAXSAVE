@@ -12,6 +12,10 @@ from urllib.parse import urlsplit,parse_qs
 from pow_header_candidate import ResearchHeader
 from maxsave.public_mempool import package_bytes,package_id,validated_packages
 
+# (listener-wide limit, per socket-source limit) in a 60-second window.
+READ_ADMISSION_LIMITS = (512, 192)
+WRITE_ADMISSION_LIMITS = (32, 24)
+
 class PeerService(HTTPServer):
     def __init__(self,address,journal,genesis,*,lan_client=None):
         from peer_v2 import lan_address
@@ -23,7 +27,8 @@ class PeerService(HTTPServer):
         self.packages={}
         self.sequence=0
         self.window=0
-        self.admissions=0
+        self.admissions = {False: {}, True: {}}
+        self.admission_totals = {False: 0, True: 0}
         super().__init__(address,Handler)
 
     def verify_request(self,request,client_address):
@@ -65,11 +70,21 @@ class PeerService(HTTPServer):
             except (ValueError,TypeError,IndexError,OverflowError,RecursionError):continue
 
 
-    def admit(self):
-        window=int(time.monotonic()//60)
-        if window!=self.window:self.window=window;self.admissions=0
-        if self.admissions>=32:return False
-        self.admissions+=1
+    def admit(self, source, *, write):
+        window = int(time.monotonic() // 60)
+        if window != self.window:
+            self.window = window
+            for sources in self.admissions.values():
+                sources.clear()
+            self.admission_totals = {False: 0, True: 0}
+        sources = self.admissions[write]
+        source_count = sources.get(source, 0)
+        global_limit, source_limit = (WRITE_ADMISSION_LIMITS if write
+                                      else READ_ADMISSION_LIMITS)
+        if self.admission_totals[write] >= global_limit or source_count >= source_limit:
+            return False
+        sources[source] = source_count + 1
+        self.admission_totals[write] += 1
         return True
 
 FRAME_TIMEOUT=5.0
@@ -127,6 +142,8 @@ class Handler(BaseHTTPRequestHandler):
             u=urlsplit(self.path)
             if len(self.path)>1024:raise ValueError("path")
             s=self.server
+            if not s.admit(self.client_address[0], write=False):
+                return self.reply({"error":"rate limit"},429)
             if u.path=="/api/v2/status":
                 tip=s.journal.chain.entries[s.journal.chain.tip]
                 return self.reply({"genesis":s.genesis.hex(),"emission_version":4,"database_ok":True,"ledger_authority":False,"archive_complete":False,"branch_locator":True,"local_tip":tip.block_id.hex(),"local_height":tip.height,"journal_sequence":s.journal.db.execute("SELECT COALESCE(MAX(seq),0) FROM lab_blocks").fetchone()[0],"local_issued_atoms":str(tip.state.issued if tip.state else 0)})
@@ -187,7 +204,7 @@ class Handler(BaseHTTPRequestHandler):
             n=int(self.headers["Content-Length"])
             if not 1<=n<=90000:raise ValueError("length")
             s=self.server
-            if not s.admit():return self.reply({"error":"rate limit"},429)
+            if not s.admit(self.client_address[0], write=True):return self.reply({"error":"rate limit"},429)
             encoded=self.rfile.read(n)
             if len(encoded)!=n:raise ValueError("truncated peer body")
             self.reception_complete()

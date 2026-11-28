@@ -158,3 +158,14 @@ socket idle timeout still reaches the overall deadline and that the next
 configured peer completes synchronization. This test covers transport failover.
 Public bootstrap, multi-operator operation, and mobile gateway failover require
 separate integration evidence.
+
+### Inbound request admission
+
+The peer listener counts reads and writes separately in 60-second windows.
+Each socket source can submit up to 192 reads and 24 writes per window. The
+listener-wide limits are 512 reads and 32 writes. Requests exceeding either
+limit receive HTTP 429. The bounded counters expire together at rollover.
+The source is the socket peer address. When requests arrive through a reverse
+proxy or a shared NAT, they can share that address and quota. This service
+still serializes journal access. Public-facing connection concurrency and
+proof-validation scheduling require separate work.

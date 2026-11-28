@@ -18,6 +18,19 @@ class DeadlineTest(unittest.TestCase):
             with self.assertRaises(TimeoutError):reader.readinto(bytearray(4))
         self.assertEqual([c.args[0] for c in sock.settimeout.call_args_list],[1.0,0.25])
 
+    def test_source_budgets_leave_room_for_other_peers_and_reset(self):
+        with PeerService(("127.0.0.1", 0), Mock(), bytes(32)) as server:
+            with patch("peer_service.time.monotonic", return_value=60):
+                for _ in range(24):
+                    self.assertTrue(server.admit("source-a", write=True))
+                self.assertFalse(server.admit("source-a", write=True))
+                self.assertTrue(server.admit("source-a", write=False))
+                for _ in range(8):
+                    self.assertTrue(server.admit("source-b", write=True))
+                self.assertFalse(server.admit("source-c", write=True))
+            with patch("peer_service.time.monotonic", return_value=120):
+                self.assertTrue(server.admit("source-a", write=True))
+
     def test_incomplete_request_does_not_poison_listener(self):
         genesis=sha256(b"deadline-lab").digest()
         now=int(time.time())
