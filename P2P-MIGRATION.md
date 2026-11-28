@@ -182,3 +182,13 @@ signed payment, synchronizes an intermediate peer, then bootstraps a fresh
 journal using only that intermediate peer. It compares tip, cumulative
 work, issuance and spendable recipient balance, and counts verification
 calls on the receiver. It uses a synthetic proof backend and loopback HTTP.
+
+On 28 November 2026, the native Genchi harness also passed on one Linux x64
+host with two separate loopback processes and no Cloudflare traffic. The
+engine came from the release ZIP pinned by the wallet loader and its SHA-256
+matched that pin. The harness mined six RandomX blocks, confirmed a signed
+one-atom payment in block five, and delivered block six after restarting the
+receiver. The final receiver tip was
+`283748b2fd0af651da02bc52a3f19e70f91699ca04bc862886cfa88d584655fc`.
+This complements the synthetic fresh-journal test. It does not verify
+public-network discovery, remote HTTPS, or mobile fallback.
