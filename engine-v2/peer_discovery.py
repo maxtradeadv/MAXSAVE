@@ -35,11 +35,21 @@ def refresh_peers(client,urls,genesis):
     from peer_v2 import PeerClient
     if not urls:return None
     if client is not None and tuple(urls)==client.urls:return client
-    replacement=PeerClient(urls,genesis)
-    # A removed/reintroduced endpoint starts from zero; URLs are not cryptographic identities.
+    replacement = PeerClient(urls, genesis, timeout=client.timeout if client else 5)
     if client is not None:
-        for url in replacement.urls:
-            replacement.cursors[url]=client.cursors.get(url,0)
+        retained = set(replacement.urls) & client.cursors.keys()
+        for url in retained:
+            replacement.cursors[url] = client.cursors[url]
+        replacement.resumed.update(retained & client.resumed)
+        # Keep a request that timed out but is still closing from being
+        # duplicated when an operator adds or removes an unrelated seed.
+        with client.request_lock:
+            replacement.requests.update(
+                (url, client.requests[url]) for url in retained if url in client.requests
+            )
+            replacement.retry_after.update(
+                (url, client.retry_after[url]) for url in retained if url in client.retry_after
+            )
     return replacement
 
 
