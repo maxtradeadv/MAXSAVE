@@ -55,6 +55,17 @@ export async function openCache(genesis){
    };
   },"proofs");
  }
- return {proofSecret,rememberProof,proof:id=>transaction("readonly",s=>s.get(id),"proofs"),queue,remember,pending:()=>transaction("readonly",s=>s.getAll(),"outbox"),
-  read:()=>transaction("readonly",s=>s.getAll()),put:row=>transaction("readwrite",s=>s.put(row)),clear:()=>transaction("readwrite",s=>s.clear()),close:()=>db.close()};
+ function clear(){
+  return new Promise((resolve,reject)=>{
+   const tx=db.transaction(["frames","proof-meta"],"readwrite");
+   tx.objectStore("frames").clear();
+   tx.objectStore("proof-meta").delete("chainstate");
+   tx.oncomplete=()=>resolve();
+   tx.onabort=()=>reject(tx.error||Error("cache aborted"));
+  });
+ }
+ return {checkpoint:()=>transaction("readonly",s=>s.get("chainstate"),"proof-meta"),
+  saveCheckpoint:row=>transaction("readwrite",s=>s.put(row,"chainstate"),"proof-meta"),
+  proofSecret,rememberProof,proof:id=>transaction("readonly",s=>s.get(id),"proofs"),queue,remember,pending:()=>transaction("readonly",s=>s.getAll(),"outbox"),
+  read:(after=0)=>transaction("readonly",s=>s.getAll(IDBKeyRange.lowerBound(after,true))),put:row=>transaction("readwrite",s=>s.put(row)),clear,close:()=>db.close()};
 }

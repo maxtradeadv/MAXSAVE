@@ -101,3 +101,19 @@ origin; it cannot protect against code executing with that origin's privileges.
 The browser regression now checks offline outbox recovery and zero startup
 proof computations on a subsequent cached reload. Its proof worker is a test
 fixture. Native/WASM digest parity is exercised separately.
+
+### Resume from authenticated local chainstate
+
+After synchronization, the dashboard saves a bounded authenticated checkpoint
+of the verified branches, ledger and relay cursor. Reopening the installed
+PWA can restore this state and process only newer cached and relay blocks.
+It does not need to replay the cached prefix or recompute its RandomX proofs.
+Pending offline candidates still run through the usual local validation.
+
+The checkpoint authentication binds the network, proof/consensus build and
+relay identity. Its format has an independent version, so installing this
+change keeps compatible proof records from the previous release. Missing,
+altered, incompatible or oversized checkpoints fall back to the existing
+replay path. The first session after installation still needs to build and
+save a checkpoint. As with the proof cache, this is local to the trusted PWA
+origin, not remote chainstate or a substitute for first-time full validation.

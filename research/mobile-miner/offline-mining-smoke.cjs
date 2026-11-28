@@ -99,7 +99,9 @@ async function run(){
     await start();
     await page.waitForFunction(()=>document.querySelector("#online-status").textContent.includes("Mining online"),null,{timeout:15000});
     await page.locator("#online-stop").click();
-    assert.match(await page.locator("#summary-text").textContent(),/RandomX request startup: — · 0 hash/);
+    const summary=await page.locator("#summary-text").textContent();
+    assert.match(summary,/RandomX request startup: — · 0 hash/);
+    assert.match(summary,/Replay: [^\n]+ · 0 frame/);
     console.log(engine.name(),"PASS durable offline outbox and zero RandomX recomputations on verified reload");
    }finally{await browser.close();}
   }

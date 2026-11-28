@@ -5,6 +5,7 @@ import {openCache,OUTBOX_LIMIT} from "./block-cache.mjs";
 import {dualAllowed,keepDual,proofPair} from "./worker-policy.mjs";
 import {replayPair} from "./parallel-replay.mjs";
 import {GATEWAY_BASES,createGatewayClient,readGatewayJSON} from "./gateways.mjs";
+import {chainstateCache} from "./chainstate-cache.mjs";
 import {cachedProofVerifier} from "./proof-cache.mjs";
 const enc=new TextEncoder(),now=()=>BigInt(Math.floor(Date.now()/1000));
 const b64=b=>btoa(Array.from(b,x=>String.fromCharCode(x)).join(""));
@@ -92,7 +93,7 @@ async function run(state,address){
    try{extra.postMessage({id,key,raw});}catch(e){fail(e);}
   });
  }
- let lookupProof=null;
+ let lookupProof=null,checkpoint=null,savedCursor=0;
  const verifyProof=(key,raw)=>lookupProof?lookupProof(key,raw,hash):hash(key,raw);
  const verifyExtra=(key,raw)=>lookupProof?lookupProof(key,raw,extraHash):extraHash(key,raw);
  let dual=dualAllowed(state.dual,navigator.deviceMemory,navigator.hardwareConcurrency);
@@ -100,14 +101,7 @@ async function run(state,address){
  chain=fresh;
  if(warm&&warm.chain.id===fresh.id&&warm.gateway===gateway.base()){chain=warm.chain;cursor=warm.cursor;chain.hash=verifyProof;}
  warm=null;
- // Open persistent cache concurrently with the network handshake; never trust cached state.
- const cacheOpening=openCache(chain.id).then(async db=>{
-  if(!db)return {db:null,rows:null};
-  if(state.cancelled||document.hidden){db.close();return {db:null,rows:null};}
-  state.cache=db;
-  if(cursor!==0)return {db,rows:null};
-  try{return {db,rows:await db.read()};}catch{return {db,rows:null};}
- },()=>({db:null,rows:null}));
+ const cacheOpening=openCache(chain.id).catch(()=>null);
  function report(){
   const tip=chain.entries.get(chain.tip),b=balance(tip,address);
 
@@ -164,23 +158,33 @@ async function run(state,address){
    });
   }
   check();online=true;report();lastSync=performance.now();
+  if(checkpoint&&cache&&!outbox.size&&cursor>savedCursor){
+   try{await checkpoint.save(chain,cursor);savedCursor=cursor;}catch{}
+  }
   const retained=new HeaderChain(chain.id,verifyProof,nextLedger);retained.entries=new Map(chain.entries);retained.tip=chain.tip;warm={chain:retained,cursor,gateway:gateway.base()};
   return true;
  }
- const opened=await cacheOpening;
- storage=opened.db;if(!cacheDisabled)cache=storage;
+ storage=await cacheOpening;
+ if(state.cancelled||document.hidden){storage?.close();check();}
+ state.cache=storage;
+ if(!cacheDisabled)cache=storage;
  if(storage&&navigator.serviceWorker?.controller){
   try{
    const {PROOF_REVISION}=await import("./proof-revision.mjs");
    const key=await storage.proofSecret();
    lookupProof=cachedProofVerifier(storage,key,chain.id,PROOF_REVISION);
+   checkpoint=chainstateCache(storage,key,chain.id,PROOF_REVISION,gateway.base());
+   if(cursor===0){
+    const restored=await checkpoint.restore(chain);
+    if(restored!==null){cursor=restored;savedCursor=restored;report();}
+   }
   }catch{}
  }
  m.cacheReadyMs=performance.now()-m.started;const replayStart=performance.now();
  check();
- if(cache&&cursor===0){
+ if(cache){
   try{
-   const rows=opened.rows;
+   const rows=await cache.read(cursor);
    if(!Array.isArray(rows)||rows.length>10000)throw Error("cache limit or read failure");
    let count=0,lastPaint=-Infinity;
    for(let i=0;i<rows.length;i+=4){
@@ -189,7 +193,7 @@ async function run(state,address){
    }
   }catch(e){
    check();try{await cache.clear();}catch{cache=null;}
-   chain=await HeaderChain.create(verifyProof,nextLedger);cursor=0;
+   chain=await HeaderChain.create(verifyProof,nextLedger);cursor=0;savedCursor=0;
   }
  }
  if(storage){
