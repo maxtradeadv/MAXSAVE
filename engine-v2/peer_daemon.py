@@ -2,13 +2,12 @@
 import argparse
 from pathlib import Path
 import sys,time
-from urllib.parse import urlsplit
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from online_node import GENESIS,GENESIS_TIME,INITIAL_TARGET,POW_LIMIT,Verifier
 from pow_journal import ResearchJournal
 from peer_service import PeerService
-from peer_v2 import PeerClient,peer_url
-from peer_discovery import configured_peers,refresh_peers
+from peer_v2 import lan_address
+from peer_discovery import bootstrap_peers,refresh_peers
 from maxsave.local import wallet_writer
 
 def main():
@@ -23,13 +22,22 @@ def main():
     p.add_argument("--lan-bind",help="Experimental trusted WiFi: explicit private IPv4 interface")
     p.add_argument("--lan-client",help="Only accept this private IPv4 client in LAN mode")
     a=p.parse_args()
-    from peer_v2 import lan_address
     if a.lan_bind or a.lan_client:
         if not (lan_address(a.lan_bind) and lan_address(a.lan_client)) or a.peer or a.peer_seeds:
             p.error("LAN trial requires private bind and client addresses and no upstream peers")
-    urls=configured_peers(a.peer,a.peer_seeds,exclude_port=a.port)
-    peers=refresh_peers(None,urls,GENESIS)
     if not 1024<=a.port<=65535:p.error("invalid port")
+
+    def load_peers():
+        if a.lan_bind:
+            return []
+        return bootstrap_peers(
+            a.peer, a.peer_seeds, data_dir=a.data_dir, exclude_port=a.port,
+        )
+
+    try:
+        peers = refresh_peers(None, load_peers(), GENESIS)
+    except (OSError, ValueError, TypeError) as exc:
+        p.error("invalid peer seed configuration: " + str(exc))
     a.data_dir.mkdir(parents=True,exist_ok=True,mode=0o700)
     from verified_proof_cache import VerifiedProofCache
     from chainstate_store import runtime_checkpoint
@@ -47,8 +55,7 @@ def main():
                             if time.monotonic()>=next_poll:
                                 # Only local operator-managed configuration; never dial advertised addresses.
                                 try:
-                                    urls=configured_peers(a.peer,a.peer_seeds,exclude_port=a.port)
-                                    peers=refresh_peers(peers,urls,GENESIS)
+                                    peers = refresh_peers(peers, load_peers(), GENESIS)
                                 except (OSError,ValueError,TypeError):
                                     print("Invalid peer seed configuration; retaining last valid set",flush=True)
                                 if peers:

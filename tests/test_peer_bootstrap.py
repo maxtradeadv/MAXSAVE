@@ -21,4 +21,17 @@ class BootstrapTests(unittest.TestCase):
                 path.write_text(bad,encoding="utf8")
                 with self.assertRaises(ValueError):bootstrap_peers([],data_dir=tmp)
 
+    def test_default_seed_file_excludes_own_listener(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "peer-seeds-v2.json"
+            own = "http://127.0.0.1:18444/api/v2/"
+            upstream = "https://peer.example/api/v2/"
+            path.write_text('["' + own + '","' + upstream + '"]', encoding="utf8")
+            self.assertEqual(
+                bootstrap_peers([], data_dir=tmp, exclude_port=18444), [upstream],
+            )
+            path.write_text('["' + own + '"]', encoding="utf8")
+            with self.assertRaises(ValueError):
+                bootstrap_peers([], data_dir=tmp, exclude_port=18444)
+
 if __name__=="__main__":unittest.main()

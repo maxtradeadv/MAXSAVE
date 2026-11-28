@@ -192,3 +192,13 @@ receiver. The final receiver tip was
 `283748b2fd0af651da02bc52a3f19e70f91699ca04bc862886cfa88d584655fc`.
 This complements the synthetic fresh-journal test. It does not verify
 public-network discovery, remote HTTPS, or mobile fallback.
+
+### Default bootstrap for the standalone peer daemon
+
+The daemon reads and reloads the operator-managed `peer-seeds-v2.json` in
+its data directory when neither `--peer` nor `--peer-seeds` is supplied.
+Loopback endpoints that point to the daemon's own port are filtered. A
+present default file with no usable endpoints is an error at startup.
+The daemon retains its previous peers when a reload fails. Explicit
+configuration still takes precedence and the restricted LAN trial does
+not load upstream seeds.
