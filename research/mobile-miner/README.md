@@ -57,3 +57,10 @@ requests continue over the network, so mining still needs a reachable
 configured gateway. New installations on a different device still need
 a reachable distribution origin. Configure alternative gateways before
 packaging, so the service worker's asset revision covers the actual settings.
+
+The browser acceptance test serves the package and the backup API on
+different loopback origins. After the package origin returns HTTP 503,
+it reloads the dashboard, completes a CORS-enabled HTTPS handshake and
+reads the backup journal from cursor zero. CI also compares a hash from the
+cached RandomX worker against a native test vector. The loopback gateway
+fixture has an empty journal and uses a temporary test certificate.

@@ -96,6 +96,7 @@ jobs:
           python3 -m pip install Pillow
           python3 -c 'from PIL import Image; Image.open("mobile-preview/icon-192.png").resize((180,180),Image.Resampling.LANCZOS).save("mobile-preview/icon-180.png")'
           node --check mobile-preview/block-cache.mjs
+          cp mobile-preview/proof-vectors.json /tmp/mobile-browser-test/offline-proof-vectors.json
           rm -f mobile-preview/browser-ui.js mobile-preview/browser-worker.js mobile-preview/proof-integration.mjs mobile-preview/proof-vectors.json mobile-preview/payment-vectors.json
           python3 research/mobile-miner/package-offline.py mobile-preview
           node --check mobile-preview/offline-sw.js
@@ -103,7 +104,8 @@ jobs:
         run: |
           cp research/mobile-miner/offline-smoke.cjs /tmp/mobile-browser-test/
           cd /tmp/mobile-browser-test
-          node offline-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview"
+          node offline-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview" \
+            "$GITHUB_WORKSPACE/research/mobile-miner/package-offline.py" offline-proof-vectors.json
       - name: Validate isolated mobile Worker configuration
         run: npx --yes wrangler@4.166.0 deploy --config wrangler.mobile.jsonc --dry-run --outdir /tmp/mobile-worker
       - uses: actions/upload-artifact@v4
