@@ -1,0 +1,102 @@
+const assert=require("node:assert/strict");
+const {createHash}=require("node:crypto");
+const fs=require("node:fs");
+const http=require("node:http");
+const os=require("node:os");
+const path=require("node:path");
+const {execFileSync}=require("node:child_process");
+const {chromium,webkit}=require("playwright");
+
+const source=path.resolve(process.argv[2]);
+const packager=process.argv[3]||path.join(__dirname,"package-offline.py");
+const sha=bytes=>createHash("sha256").update(bytes).digest();
+const genesis=sha("MAXSAVE-v2-public-preview:randomx-v2:annual-2pct:60s").toString("hex");
+const mime={".html":"text/html",".js":"text/javascript",".mjs":"text/javascript",
+ ".css":"text/css",".png":"image/png",".wasm":"application/wasm",".webmanifest":"application/manifest+json"};
+
+async function waitFor(predicate, timeout=30000){
+ const deadline=Date.now()+timeout;
+ while(Date.now()<deadline){
+  if(await predicate())return;
+  await new Promise(resolve=>setTimeout(resolve,250));
+ }
+ throw Error("Timed out waiting for offline mining state");
+}
+
+async function run(){
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),"maxsave-mobile-mining-"));
+ let server;
+ try {
+  fs.cpSync(source,root,{recursive:true});
+  // Replace the expensive verifier only in this staging fixture. Keep real chain, ledger and IndexedDB code.
+  fs.writeFileSync(path.join(root,"proof-worker.js"),
+   "self.onmessage=({data})=>self.postMessage({id:data.id,digest:new Uint8Array(32)});");
+  execFileSync("python3",[packager,root]);
+  let online=true,rows=[];
+  server=http.createServer(async(req,res)=>{
+   const url=new URL(req.url,"http://localhost");
+   function json(data,status=200){res.writeHead(status,{"Content-Type":"application/json"}).end(JSON.stringify(data));}
+   if(url.pathname.startsWith("/api/")){
+    if(!online)return json({},503);
+    if(url.pathname==="/api/v2/status")return json({genesis,emission_version:4,database_ok:true});
+    if(url.pathname==="/api/v2/mempool")return json({genesis,packages:[]});
+    if(url.pathname==="/api/v2/blocks"){
+     if(req.method==="GET")return json({blocks:rows.filter(row=>row.seq>Number(url.searchParams.get("after"))).slice(0,8)});
+     const parts=[];for await(const part of req)parts.push(part);
+     const message=JSON.parse(Buffer.concat(parts).toString());
+     const raw=Buffer.from(message.data,"base64").subarray(0,120);
+     const id=sha(sha(raw)).toString("hex"),parent=raw.subarray(8,40).toString("hex");
+     if(parent!==genesis&&!rows.some(row=>row.id===parent))return json({error:"unknown parent"},409);
+     if(!rows.some(row=>row.id===id))rows.push({seq:rows.length+1,id,data:message.data});
+     return json({id,cached:true,validated_ledger:false});
+    }
+    return json({},404);
+   }
+   const filename=url.pathname==="/"?"/index.html":url.pathname;
+   if(!/^\/[a-zA-Z0-9_.-]+$/.test(filename)){res.writeHead(404).end();return;}
+   const asset=path.join(root,filename.slice(1));
+   if(!fs.existsSync(asset)){res.writeHead(404).end();return;}
+   res.writeHead(200,{"Content-Type":mime[path.extname(asset)]||"application/octet-stream"});
+   fs.createReadStream(asset).pipe(res);
+  });
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  const engines=process.env.MAXSAVE_CHROMIUM_PATH?[chromium]:[chromium,webkit];
+  for(const engine of engines){
+   online=true;rows=[];
+   const browser=await engine.launch({executablePath:process.env.MAXSAVE_CHROMIUM_PATH});
+   try{
+    const page=await browser.newPage();
+    page.on("dialog",dialog=>dialog.accept());
+    await page.goto("http://127.0.0.1:"+server.address().port);
+    const start=async()=>{
+     await page.locator("#online-address").fill("a".repeat(64));
+     await page.locator("#online-start").click();
+    };
+    await start();
+    await page.waitForFunction(()=>Number(document.querySelector("#online-found").textContent)>=1,null,{timeout:20000});
+    online=false;
+    const pending=async genesis=>{
+     const {openCache}=await import("./block-cache.mjs");
+     const db=await openCache(genesis);
+     try{return (await db.pending()).map(row=>row.id);}finally{db.close();}
+    };
+    await page.waitForFunction(()=>document.querySelector("#online-status").textContent.includes("Mining lokal"),null,{timeout:30000});
+    await waitFor(async()=> (await page.evaluate(pending,genesis)).some(id=>!rows.some(row=>row.id===id)));
+    await page.locator("#online-stop").click();
+    const offlineIds=await page.evaluate(pending,genesis);
+    const offlineId=offlineIds.find(id=>!rows.some(row=>row.id===id));
+    assert.ok(offlineId,"expected a locally queued block absent from relay");
+    await page.reload();
+    await start();
+    await page.waitForFunction(()=>document.querySelector("#online-status").textContent.includes("Mining lokal"),null,{timeout:20000});
+    assert.ok((await page.evaluate(pending,genesis)).includes(offlineId));
+    online=true;
+    await waitFor(async()=> rows.some(row=>row.id===offlineId)&&!(await page.evaluate(pending,genesis)).includes(offlineId));
+    assert.ok(rows.some(row=>row.id===offlineId));
+    await page.locator("#online-stop").click();
+    console.log(engine.name(),"PASS mobile outbox survives offline reload and reconciles through relay");
+   }finally{await browser.close();}
+  }
+ }finally{server?.close();fs.rmSync(root,{recursive:true,force:true});}
+}
+run().catch(error=>{console.error(error);process.exitCode=1;});

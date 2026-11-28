@@ -64,3 +64,20 @@ it reloads the dashboard, completes a CORS-enabled HTTPS handshake and
 reads the backup journal from cursor zero. CI also compares a hash from the
 cached RandomX worker against a native test vector. The loopback gateway
 fixture has an empty journal and uses a temporary test certificate.
+
+### Mining on the verified local branch during a disconnect
+
+After the dashboard has verified a nonempty chain, a temporary relay outage
+can leave foreground mining running on the local branch. The browser
+persists candidates in a bounded IndexedDB outbox. On reload it revalidates
+the cached relay frames and candidates with the existing RandomX and ledger
+rules. A fresh install still needs an online sync before it can mine offline.
+
+When connectivity returns, the miner verifies new relay blocks, sends saved
+candidates in parent-first order, and clears each pending entry only after
+its echoed block is accepted and cached locally. The existing cumulative-work
+rule picks the active branch. Local rewards remain provisional and the relay's
+cache acknowledgement is not finality. Offline mining pauses if the durable
+queue reaches its cap. Background mining remains disabled. The public
+`mobile.maxsave.workers.dev` origin and its existing same-origin relay remain
+the default. This feature does not change relay history capacity.
