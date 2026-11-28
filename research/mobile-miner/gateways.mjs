@@ -66,3 +66,46 @@ export async function requestGateway(base, path, {body, signal, genesis, verifie
  }
  return read(path, body);
 }
+
+export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,onSwitch,onRetry}) {
+ const gateways=gatewayBases(values);
+ let index=0, verified=false;
+ const base=()=>gateways[index];
+
+ async function api(path,body){
+  let delay=1000;
+  for(;;){
+   check();
+   const controller=new AbortController(), abort=()=>controller.abort();
+   signal.addEventListener("abort",abort,{once:true});
+   if(signal.aborted)abort();
+   const timer=setTimeout(abort,15000);
+   try{
+    const route=path==="blocks"&&!body?path+"?after="+cursor():path;
+    return await requestGateway(base(),route,{
+     body,signal:controller.signal,genesis:genesis(),verified,
+     markVerified:()=>{verified=true;},
+    });
+   }catch(error){
+    check();
+    const retryable=error instanceof TypeError||error.name==="AbortError";
+    const alternate=gateways.length>1&&(error.name==="SyntaxError"||!verified);
+    if(!retryable&&!alternate)throw error;
+    const uncertainSubmission=gateways.length>1&&!!body;
+    if(gateways.length>1){
+     index=(index+1)%gateways.length;
+     verified=false;
+     onSwitch();
+    }
+    onRetry(path,error,uncertainSubmission?0:delay);
+    if(uncertainSubmission)return null;
+   }finally{
+    clearTimeout(timer);
+    signal.removeEventListener("abort",abort);
+   }
+   await sleep(delay);
+   delay=Math.min(delay*2,30000);
+  }
+ }
+ return {base,api};
+}

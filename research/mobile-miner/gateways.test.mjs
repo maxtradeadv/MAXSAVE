@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {gatewayBases,readGatewayJSON,requestGateway} from "./gateways.mjs";
+import {createGatewayClient,gatewayBases,readGatewayJSON,requestGateway} from "./gateways.mjs";
 
 test("gateway configuration accepts the local API and explicit HTTPS peers",()=>{
  assert.deepEqual(gatewayBases(["/api/v2/","https://peer.example/api/v2/","/api/v2/"]),
@@ -42,3 +42,40 @@ test("JSON reads enforce a byte limit for streamed gateway responses",async()=>{
  assert.deepEqual(await readGatewayJSON(new Response(bytes),bytes.length),{value:"é"});
  await assert.rejects(readGatewayJSON(new Response(bytes),bytes.length-1),/too large/);
 });
+
+for (const method of ["GET","POST"]) {
+ test(method+" failure switches journals and reads the backup from cursor zero",async()=>{
+  const original=globalThis.fetch, requests=[];
+  let cursor=25, resets=0;
+  globalThis.fetch=async(url,options)=>{
+   requests.push(options.method+" "+url);
+   if(url.endsWith("/status")){
+    return Response.json({genesis:"expected",emission_version:4,database_ok:true});
+   }
+   if(url.startsWith("/api/"))return new Response(null,{status:503});
+   return Response.json({blocks:[{seq:1}]});
+  };
+  try {
+   const client=createGatewayClient(["/api/v2/","https://backup.example/api/v2/"],{
+    genesis:()=>"expected",cursor:()=>cursor,signal:new AbortController().signal,
+    check(){},sleep:async()=>{},onRetry(){},
+    onSwitch(){cursor=0;resets++;},
+   });
+   await client.api("status");
+   if(method==="POST"){
+    assert.equal(await client.api("blocks",{data:"candidate"}),null);
+    assert.equal(requests.length,2);
+   }
+   assert.deepEqual(await client.api("blocks"),{blocks:[{seq:1}]});
+   assert.equal(resets,1);
+   assert.deepEqual(requests,[
+    "GET /api/v2/status",
+    method+(method==="POST"?" /api/v2/blocks":" /api/v2/blocks?after=25"),
+    "GET https://backup.example/api/v2/status",
+    "GET https://backup.example/api/v2/blocks?after=0",
+   ]);
+  } finally {
+   globalThis.fetch=original;
+  }
+ });
+}
