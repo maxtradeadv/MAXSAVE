@@ -3,6 +3,9 @@ on:
   push:
     branches: [research/mobile-miner, research/mobile-dual-experiment]
     paths: ['research/mobile-miner/**', '.github/workflows/mobile-research.yml', 'wrangler.mobile.jsonc']
+  pull_request:
+    branches: [research/mobile-miner, research/mobile-dual-experiment]
+    paths: ['research/mobile-miner/**', '.github/workflows/mobile-research.yml', 'wrangler.mobile.jsonc']
   workflow_dispatch:
     inputs:
       deploy_mobile:
