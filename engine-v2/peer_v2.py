@@ -70,6 +70,9 @@ class PeerConnection:
             if len(raw) > MAX_BODY:
                 raise ValueError("peer response too large")
             return raw
+        except ConnectionError:
+            # A forwarded port can still accept TCP when its receiver is down.
+            raise
         except HTTPException as exc:
             raise ValueError("invalid peer HTTP response") from exc
         finally:

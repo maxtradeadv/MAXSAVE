@@ -26,12 +26,14 @@ def require(condition,message):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--remote-peer",help="Isolated remote receiver HTTPS URL or SSH-forwarded loopback URL; must start at genesis")
+    parser.add_argument("--remote-outage",action="store_true",help="Coordinate an isolated receiver stop and restart with the remote operator")
     parser.add_argument("--lan",action="store_true",help="Explicit trusted private IPv4 WiFi trial; no encryption or peer identity authentication")
     parser.add_argument("--threads",type=int,choices=range(1,5),default=2)
     parser.add_argument("--fast",action="store_true",help="Opt-in dataset mode; needs several GiB free RAM")
     parser.add_argument("--max-blocks",type=int,default=12)
     parser.add_argument("--seconds",type=int,default=1800,help="Cooperative mining deadline; native calls may overrun")
     a=parser.parse_args()
+    require(not a.remote_outage or bool(a.remote_peer),"remote outage requires --remote-peer")
     require(not a.lan or bool(a.remote_peer),"LAN requires an explicit remote peer")
     require(4<=a.max_blocks<=100 and a.seconds>=60,"invalid run budget")
     require(time.time()>GENESIS_TIME,"system clock precedes MAXSAVE genesis")
@@ -70,6 +72,23 @@ def main():
         def parity(entry):
             status=peer.request(url,"status")
             require(status.get("local_tip")==entry.block_id.hex() and status.get("local_height")==entry.height and status.get("local_issued_atoms")==str(entry.state.issued),"independent receiver tip/emission mismatch")
+        def probe_receiver():
+            remaining = deadline - time.monotonic()
+            require(remaining > 0, "deadline reached while waiting for receiver")
+            # Use a separate client so retry cooldown does not look like an outage.
+            probe = PeerClient([url], GENESIS, timeout=min(remaining, 3), allow_lan=a.lan)
+            try:
+                return probe.request(url, "status")
+            except (ConnectionError, TimeoutError):
+                return None
+
+        def wait_for_receiver(online):
+            while True:
+                status = probe_receiver()
+                if (status is not None) == online:
+                    return status
+                time.sleep(min(2, max(0, deadline - time.monotonic())))
+
         def verify_fresh_bootstrap(expected):
             print("Fresh receiver · pulling and verifying the peer archive", flush=True)
             fresh_peer = PeerClient([url], GENESIS, timeout=120, allow_lan=a.lan)
@@ -147,19 +166,37 @@ def main():
                 rows=basket.reconcile(sender.address,journal.chain,journal,GENESIS)
                 require(rows[0][0]["state"]=="succeeded" and recipient.balance(tip).spendable_next_block==1,"payment not settled")
                 report["checks"]["signed_payment_basket"]="PASS"
-                if a.remote_peer:
+                if a.remote_peer and not a.remote_outage:
                     miner.close()
                     verify.close()
                     verify_fresh_bootstrap(tip)
                     report["checks"]["receiver_restart_and_delivery"]="NOT_RUN_REMOTE"
                     report["result"]="PASS_REMOTE_PAYMENT_ONLY"
                     return
-                print("Receiver outage phase · mining continues locally",flush=True)
-                stop_peer(child);child=None
+                if a.remote_outage:
+                    expected = tip
+                    print("Stop the remote staging receiver now. Keep the SSH tunnel open.", flush=True)
+                    wait_for_receiver(online=False)
+                else:
+                    stop_peer(child)
+                    child = None
+                print("Receiver offline · mining one block locally", flush=True)
                 tip=mine(deliver=False)
                 require(journal.pending_delivery(),"missing durable outbox during outage")
-                print("Restarting independent receiver · recovering pending delivery",flush=True)
-                child=start_peer()
+                if a.remote_outage:
+                    require(probe_receiver() is None, "receiver restarted before the offline block was ready")
+                    print("Offline block queued. Restart receiver with the SAME staging journal now.", flush=True)
+                    status = wait_for_receiver(online=True)
+                    require(
+                        status.get("genesis") == GENESIS.hex() and status.get("database_ok") is True
+                        and status.get("local_tip") == expected.block_id.hex()
+                        and status.get("local_height") == expected.height
+                        and status.get("local_issued_atoms") == str(expected.state.issued),
+                        "receiver did not recover its pre-outage journal",
+                    )
+                else:
+                    print("Restarting independent receiver · recovering pending delivery",flush=True)
+                    child=start_peer()
                 for ident,raw,payload in journal.pending_delivery():
                     require(peer.publish(raw,payload)==1,"outbox recovery failed")
                     journal.acknowledge_delivery(ident)

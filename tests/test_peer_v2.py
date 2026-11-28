@@ -76,3 +76,23 @@ class PeerTests(unittest.TestCase):
 
         client = PeerClient(urls, genesis, timeout=0.35)
         self.assertEqual(client.sync(Mock(), 100), 1)
+
+    def test_forwarded_port_closing_without_response_is_a_connection_failure(self):
+        from socket import SHUT_RDWR
+        from socketserver import BaseRequestHandler, TCPServer
+        from threading import Thread
+
+        class ClosedUpstream(BaseRequestHandler):
+            def handle(self):
+                self.request.recv(4096)
+                self.request.shutdown(SHUT_RDWR)
+
+        with TCPServer(("127.0.0.1", 0), ClosedUpstream) as server:
+            thread = Thread(target=server.handle_request, daemon=True)
+            thread.start()
+            url = "http://127.0.0.1:{}/api/v2/".format(server.server_address[1])
+            client = PeerClient([url], bytes(32), timeout=2)
+            with self.assertRaises(ConnectionError):
+                client.request(url, "status")
+            thread.join(timeout=2)
+            self.assertFalse(thread.is_alive())
