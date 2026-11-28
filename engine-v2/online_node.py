@@ -112,7 +112,9 @@ def main():
     p.add_argument("--peer",action="append",default=[],help="Configured independent peer API URL; repeat for failover")
     p.add_argument("--no-cloudflare",action="store_true",help="Use configured peers only (experimental)")
     p.add_argument("--peer-seeds",type=Path,help="Operator-managed JSON endpoint list")
-    p.add_argument("--secure-resume",action="store_true",help="Experimental authenticated local checkpoint and suffix replay")
+    resume = p.add_mutually_exclusive_group()
+    resume.add_argument("--secure-resume",dest="secure_resume",action="store_true",default=None,help="Require the authenticated local checkpoint cache")
+    resume.add_argument("--no-secure-resume",dest="secure_resume",action="store_false",help="Replay local history without the authenticated checkpoint cache")
     p.add_argument("--verified-proof-cache",action="store_true",help="Experimental local HMAC proof cache; full consensus replay still required")
     p.add_argument("--serve-peer",type=int,help="Serve independent peer API from the miner journal on loopback port")
     p.add_argument("--resume-offline",action="store_true",help="Resume a nonempty independently replayed journal without initial peer availability; rewards provisional")
@@ -229,10 +231,19 @@ def main():
         from contextlib import ExitStack
         from verified_proof_cache import VerifiedProofCache
         from chainstate_store import runtime_checkpoint
+        checkpoint = None
+        use_checkpoint = independent if a.secure_resume is None else a.secure_resume
+        if use_checkpoint:
+            try:
+                checkpoint = runtime_checkpoint(a.data_dir/"chainstate",a.native,True)
+            except (OSError, ValueError):
+                if a.secure_resume is True:
+                    raise
+                # An unusable automatic cache must not prevent a full local replay.
         with ExitStack() as stack:
             cache=VerifiedProofCache(a.data_dir/"verified-proof-cache",a.native) if a.verified_proof_cache else None
             verify=stack.enter_context(Verifier(a.native,cache))
-            with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=peers is not None or a.secure_resume,checkpoint=runtime_checkpoint(a.data_dir/"chainstate",a.native,a.secure_resume),checkpoint_interval=32 if a.secure_resume else 0) as db, ExitStack() as services:
+            with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=peers is not None or checkpoint is not None,checkpoint=checkpoint,checkpoint_interval=32 if checkpoint is not None else 0) as db, ExitStack() as services:
                 if a.secure_resume:log("net","authenticated checkpoint sequence %d"%db.restored_sequence)
                 if a.serve_peer is not None:
                     from peer_service import PeerService
