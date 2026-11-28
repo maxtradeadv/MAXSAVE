@@ -44,14 +44,14 @@ cd /path/to/new-output
 shasum -a 256 -c SHA256SUMS
 ```
 
-A publisher with a release key may sign the manifest with
-`openssl dgst -sha256 -sign /path/to/release-private.pem -out SHA256SUMS.sig SHA256SUMS`.
-Verify the manifest signature before verifying archive checksums:
+To sign a preview, pass the private key as the optional third argument.
+The verifier takes the full expected commit ID and a trusted public key.
+It verifies the manifest signature and then checks that the archive for
+that commit matches the manifest.
 
 ```sh
-openssl dgst -sha256 -verify /path/to/trusted-release-public.pem \
-  -signature SHA256SUMS.sig SHA256SUMS
-shasum -a 256 -c SHA256SUMS
+./scripts/package-preview.sh COMMIT /path/to/new-output /path/to/release-private.pem
+./scripts/verify-preview.sh FULL_COMMIT /path/to/new-output /path/to/trusted-release-public.pem
 ```
 
 Obtain the public key fingerprint through an independent trusted
