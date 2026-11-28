@@ -216,3 +216,22 @@ the fresh verifier can run within the process's RandomX memory budget.
 In remote mode the same check pulls from the explicitly configured
 isolated receiver. Receiver restart remains a loopback-only test in this
 harness. A remote receiver must be an empty staging journal at launch.
+
+### Remote receiver restart and queued block recovery
+
+Use a fresh staging receiver and start the existing remote test with
+`--remote-outage` in addition to `--remote-peer`. Once the signed payment
+is confirmed, the harness prints when to stop the remote staging receiver.
+Keep the SSH tunnel open. The harness checks that the peer is unreachable,
+mines one block locally and checks that the outbox has a pending block.
+Restart the receiver with the same staging data directory only after
+the harness reports that the offline block is queued. The harness checks
+the pre-outage tip and issuance, delivers the pending block, compares the
+recovered tip and issuance, and bootstraps a fresh journal from the peer.
+
+The two-Mac field run without this flag accepted five blocks, confirmed
+the signed payment and bootstrapped the fresh journal. After a separate
+manual restart, the receiver returned height 5, sequence 5, and the same
+tip `c39c269ca8dccdac0ea71848e1068839b293ade187f1b03e01a6a3adc293e9c5`.
+That restart checked persistence of previously received blocks. The
+remote-outage run adds delivery of a block discovered while disconnected.
