@@ -1,0 +1,3 @@
+# C04.8 bounded mining scheduler
+
+Research-only single-owner API, up to 4096 hashes per slice, nonce exhaustion without wrap, cancellation between hashes, same-key session reuse, close-before-open key rotation, malformed digest fails closed. Caller must supply validated template and branch key; returned solution must be revalidated against current tip before publication. No ledger access, automatic publication or live mining. Cancellation cannot interrupt native initialization or an in-flight hash; native deadlines still apply. Single process per scheduler is not global memory admission. Fake backend tests cover lifecycle, cancellation and bounds; native integration and optimized multithreading remain open.

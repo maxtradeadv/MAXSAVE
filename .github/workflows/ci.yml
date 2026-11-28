@@ -37,6 +37,12 @@ jobs:
           python -m pip install --only-binary=:all: -r requirements-local.txt
       - name: Run tests
         run: python -B -m unittest discover -s tests -v
+      - name: Check emission feasibility research
+        working-directory: research/reward-simulation
+        run: python -B -m unittest test_four_year_emission test_emission_feasibility test_declining_reward_candidate test_annual_emission_candidate test_difficulty_60_candidate test_annual_budget_stress test_annual_lottery_risk -v
+      - name: Check CPU PoW benchmark wrappers
+        working-directory: research/pow-benchmark
+        run: python -B -m unittest discover -v
       - name: Smoke-test the macOS launcher
         if: runner.os == 'macOS'
         run: |

@@ -1,0 +1,3 @@
+# Full-memory RandomX research
+
+Explicit opt-in full-memory interpreter mode builds a single dataset for a bounded batch of up to 64 headers sharing a key. Default remains light mode. Linux CI compares full-memory outputs with light outputs. This is not a continuous miner: dataset is rebuilt per call, no JIT or parallel initialization is enabled, and no throughput claim is made. Full-memory allocation needs substantially more RAM than light mode. The timeout is 600 seconds for this research operation. No live ledger, genesis or network changes. Persistent dataset, secure JIT, resource measurements and ledger integration remain open.

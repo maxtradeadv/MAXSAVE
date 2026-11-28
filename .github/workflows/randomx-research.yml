@@ -1,0 +1,67 @@
+name: Native RandomX research
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/randomx-research.yml'
+      - 'research/pow-benchmark/**'
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15-intel, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - name: Build pinned upstream RandomX
+        shell: bash
+        run: |
+          git clone --depth 1 --branch v2.0.1 https://github.com/tevador/RandomX.git randomx-upstream
+          test "$(git -C randomx-upstream rev-parse HEAD)" = aaafe71322df6602c21a5c72937ac284724ae561
+          cmake -S randomx-upstream -B randomx-upstream/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build randomx-upstream/build --config Release --parallel 2 --target randomx-tests randomx-benchmark
+      - name: Run native vectors and pinned digest verification
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            randomx-upstream/build/Release/randomx-tests.exe
+            python research/pow-benchmark/randomx_benchmark.py randomx-upstream/build/Release/randomx-benchmark.exe verify --interpreter
+          else
+            randomx-upstream/build/randomx-tests
+            python research/pow-benchmark/randomx_benchmark.py randomx-upstream/build/randomx-benchmark verify --interpreter
+          fi
+      - name: Build and exercise MAXSAVE native header adapter
+        shell: bash
+        run: |
+          cmake -S research/pow-benchmark/native -B maxsave-rx-build -DRANDOMX_SOURCE="$PWD/randomx-upstream" -DCMAKE_BUILD_TYPE=Release
+          cmake --build maxsave-rx-build --config Release --parallel 2 --target maxsave-rx-light
+          if [ "$RUNNER_OS" = Windows ]; then
+            python research/pow-benchmark/native_header_smoke.py maxsave-rx-build/Release/maxsave-rx-light.exe
+          else
+            python research/pow-benchmark/native_header_smoke.py maxsave-rx-build/maxsave-rx-light
+          fi
+      - name: Compare full-memory and light header digests
+        if: runner.os == 'Linux'
+        shell: bash
+        run: python research/pow-benchmark/native_header_smoke.py maxsave-rx-build/maxsave-rx-light --fast
+      - name: Execute MAXSAVE mining and restart lab
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            python -u research/pow-benchmark/run_pow_lab.py maxsave-rx-build/Release/maxsave-rx-light.exe --blocks 3
+          else
+            python -u research/pow-benchmark/run_pow_lab.py maxsave-rx-build/maxsave-rx-light --blocks 3
+          fi
+      - name: Execute full-memory secure JIT mining lab
+        if: runner.os == 'Linux'
+        shell: bash
+        run: python -u research/pow-benchmark/run_pow_lab.py maxsave-rx-build/maxsave-rx-light --blocks 3 --fast --secure-jit

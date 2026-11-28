@@ -1,0 +1,58 @@
+"""SQLite journal of validated research blocks, single writer, no live ledger."""
+import sqlite3
+from pathlib import Path
+from pow_chain_candidate import ResearchChain
+from pow_header_candidate import ResearchHeader
+
+class ResearchJournal:
+    def __init__(self,path,anchor_id,anchor_time,initial_target,backend,*,pow_limit,max_entries=10000):
+        self.chain=ResearchChain(anchor_id,anchor_time,initial_target,backend,
+                                 pow_limit=pow_limit,max_entries=max_entries)
+        self.db=sqlite3.connect(str(Path(path)),timeout=5)
+        try:
+            self.db.execute("PRAGMA synchronous=FULL")
+            self.db.execute("CREATE TABLE IF NOT EXISTS lab_identity (id INTEGER PRIMARY KEY CHECK(id=1), config TEXT NOT NULL)")
+            self.db.execute("CREATE TABLE IF NOT EXISTS lab_blocks (seq INTEGER PRIMARY KEY, block_id BLOB UNIQUE NOT NULL, raw BLOB NOT NULL, payload BLOB NOT NULL)")
+            config="pow-lab-v1:"+":".join(map(str,(anchor_id.hex(),anchor_time,initial_target,pow_limit,max_entries)))
+            with self.db:
+                self.db.execute("INSERT OR IGNORE INTO lab_identity VALUES (1,?)",(config,))
+                if self.db.execute("SELECT config FROM lab_identity WHERE id=1").fetchone()!=(config,):
+                    raise ValueError("lab identity mismatch")
+            self._replay()
+        except BaseException:
+            self.db.close()
+            raise
+
+    def _replay(self):
+        # Historical reception time is not trusted storage metadata.
+        # Replay checks proof and branch rules; caller supplies no wall-clock gate.
+        for block_id,raw,payload in self.db.execute("SELECT block_id,raw,payload FROM lab_blocks ORDER BY seq"):
+            header=ResearchHeader.decode(raw)
+            if header.block_id!=block_id:
+                raise ValueError("journal block identity mismatch")
+            self.chain.accept(raw,payload,local_time=header.timestamp)
+
+    def accept(self,raw,payload,*,local_time):
+        header=ResearchHeader.decode(raw)
+        previous=self.chain.tip
+        already=header.block_id in self.chain.entries
+        # Model mutation is rolled back if durable commit fails.
+        entry=self.chain.accept(raw,payload,local_time=local_time)
+        if already:
+            return entry
+        try:
+            with self.db:
+                self.db.execute("INSERT INTO lab_blocks(block_id,raw,payload) VALUES (?,?,?)",
+                                (entry.block_id,raw,payload))
+        except BaseException:
+            self.chain.entries.pop(entry.block_id,None)
+            self.chain.tip=previous
+            raise
+        return entry
+
+    def close(self):
+        self.db.close()
+    def __enter__(self):
+        return self
+    def __exit__(self,*exc):
+        self.close()
