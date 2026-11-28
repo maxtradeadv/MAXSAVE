@@ -60,6 +60,24 @@ A release signature authenticates the artifact publisher. Nodes still
 apply their local consensus rules. The rehearsal uses a disposable key.
 A permanent release key and key succession procedure remain open.
 
+## Sign and verify native engine packages offline
+
+Use the existing Python `cryptography` dependency. From a fresh release
+directory containing the three native engine ZIPs produced by the packaging
+workflow, sign with a local RSA release key of at least 2048 bits. Distribute
+the two manifest files alongside the ZIPs. Operators need the full commit ID,
+a trusted public key, and only the ZIP for their platform.
+
+```sh
+python3 scripts/native-release-manifest.py sign FULL_COMMIT RELEASE_DIR RELEASE_PRIVATE_PEM
+python3 scripts/native-release-manifest.py verify FULL_COMMIT RELEASE_DIR TRUSTED_PUBLIC_PEM linux-x64
+```
+
+Use `macos-x64` or `windows-x64` for those packages. The verifier checks the
+signature, the expected full commit, and the selected ZIP's SHA-256 without
+extracting or running it. This is an operator-run release step. The online
+wallet loader continues to use its existing pinned ZIP checksums.
+
 ## Run, compare, and recover without the founder account
 
 1. Install a specific source commit on each operator's machine. Updates
