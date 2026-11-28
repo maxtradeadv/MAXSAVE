@@ -72,14 +72,14 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
  let index=0, verified=false;
  const base=()=>gateways[index];
 
- async function api(path,body){
+ async function api(path,body,{retry=true}={}){
   let delay=1000;
   for(;;){
    check();
    const controller=new AbortController(), abort=()=>controller.abort();
    signal.addEventListener("abort",abort,{once:true});
    if(signal.aborted)abort();
-   const timer=setTimeout(abort,15000);
+   const timer=setTimeout(abort,retry?15000:4000);
    try{
     const route=path==="blocks"&&!body?path+"?after="+cursor():path;
     return await requestGateway(base(),route,{
@@ -97,8 +97,8 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
      verified=false;
      onSwitch();
     }
-    onRetry(path,error,uncertainSubmission?0:delay);
-    if(uncertainSubmission)return null;
+    onRetry(path,error,uncertainSubmission||!retry?0:delay);
+    if(uncertainSubmission||!retry)return null;
    }finally{
     clearTimeout(timer);
     signal.removeEventListener("abort",abort);

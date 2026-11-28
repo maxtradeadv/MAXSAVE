@@ -105,10 +105,12 @@ jobs:
           node --check mobile-preview/offline-sw.js
       - name: Verify mobile dashboard during origin outage
         run: |
-          cp research/mobile-miner/offline-smoke.cjs /tmp/mobile-browser-test/
+          cp research/mobile-miner/offline-smoke.cjs research/mobile-miner/offline-mining-smoke.cjs /tmp/mobile-browser-test/
           cd /tmp/mobile-browser-test
           node offline-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview" \
             "$GITHUB_WORKSPACE/research/mobile-miner/package-offline.py" offline-proof-vectors.json
+          node offline-mining-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview" \
+            "$GITHUB_WORKSPACE/research/mobile-miner/package-offline.py"
       - name: Validate isolated mobile Worker configuration
         run: npx --yes wrangler@4.166.0 deploy --config wrangler.mobile.jsonc --dry-run --outdir /tmp/mobile-worker
       - uses: actions/upload-artifact@v4

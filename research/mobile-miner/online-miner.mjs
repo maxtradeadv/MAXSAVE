@@ -1,7 +1,7 @@
 // Explicit foreground opt-in. All accepted blocks use actual consensus and proof.
 import {HeaderChain,hex,unhex,sha,concat,bytes,integer} from "./header-chain.mjs";
 import {nextLedger,balance,selectPackages} from "./ledger.mjs";
-import {openCache} from "./block-cache.mjs";
+import {openCache,OUTBOX_LIMIT} from "./block-cache.mjs";
 import {dualAllowed,keepDual,proofPair} from "./worker-policy.mjs";
 import {replayPair} from "./parallel-replay.mjs";
 import {GATEWAY_BASES,createGatewayClient,readGatewayJSON} from "./gateways.mjs";
@@ -41,13 +41,14 @@ if(el("copy-summary"))el("copy-summary").onclick=async()=>{try{await navigator.c
 async function run(state,address){
  const check=()=>{if(state.cancelled||document.hidden)throw Error("Stopped");};
  let seq=0,worker=null,chain,cursor=0,cache=null,lastSync=0;const m=state.metrics;const ownBlocks=new Set();
- let cacheDisabled=false,pendingPayload=null;
+ let cacheDisabled=false,pendingPayload=null,storage=null,online=false;
+ const outbox=new Map(),echoed=new Set(),acknowledged=new Set();
  const gateway=createGatewayClient(GATEWAY_BASES,{
   genesis:()=>chain.id, cursor:()=>cursor, signal:state.abort.signal, check, sleep,
   onSwitch(){
    // Sequence numbers and cached frames belong to one gateway's journal.
    cursor=0;warm=null;cacheDisabled=true;pendingPayload=null;
-   cache?.close();cache=null;state.cache=null;
+   cache=null;
   },
   onRetry(path,error,delay){
    m.lastError=error.message;m.reconnects++;
@@ -103,14 +104,12 @@ async function run(state,address){
   if(cursor!==0)return {db,rows:null};
   try{return {db,rows:await db.read()};}catch{return {db,rows:null};}
  },()=>({db:null,rows:null}));
- await api("status");m.apiMs=performance.now()-m.started;
- check();
  function report(){
   const tip=chain.entries.get(chain.tip),b=balance(tip,address);
 
   el("online-height").textContent=String(tip.height);
-  el("online-balance").textContent=fmt(b.spendable)+" MSV";
-  try{localStorage.setItem(rememberKey(address),JSON.stringify({amount:fmt(b.spendable),height:tip.height}));}catch{}
+  el("online-balance").textContent=fmt(b.spendable)+" MSV"+(outbox.size?" · sementara":"");
+  if(online&&!outbox.size){try{localStorage.setItem(rememberKey(address),JSON.stringify({amount:fmt(b.spendable),height:tip.height}));}catch{}}
   let paid=0n;for(let entry=tip;entry.height>0;entry=chain.entries.get(entry.parent)){if(ownBlocks.has(entry.parent)){const coin=entry.state?.coins.get(entry.id+":reward");if(coin?.owner===address)paid+=coin.atoms;}}
   el("session-reward").textContent=fmt(paid)+" MSV";
  }
@@ -140,21 +139,32 @@ async function run(state,address){
  async function sync(){
   for(;;){
    check();
-   const result=await api("blocks");
+   const result=await api("blocks",undefined,{retry:false});
+   if(result===null){online=false;lastSync=performance.now();return false;}
    if(!Array.isArray(result.blocks)||result.blocks.length>8)throw Error("Invalid relay page");
    if(!result.blocks.length)break;
    const frames=await Promise.all(result.blocks.map(prepareRow));
    const bySeq=new Map(result.blocks.map(row=>[row.seq,row]));
    await acceptFrames(frames,async frame=>{
-    if(cache){try{await cache.put(bySeq.get(frame.seq));}catch{cache.close();cache=null;state.cache=null;}}
+    const row=bySeq.get(frame.seq);
+    let persisted=false;
+    if(cache){try{await cache.remember(row,outbox.has(row.id));persisted=true;}catch{cache=null;}}
+    if(outbox.has(row.id)){
+     echoed.add(row.id);
+     // Keep durable ancestry if this gateway's frames cannot be stored.
+     if(!storage||persisted){
+      outbox.delete(row.id);echoed.delete(row.id);
+     }
+    }
     display("Sinkronisasi · height "+chain.entries.get(chain.tip).height+" · cursor "+cursor);
    });
   }
-  check();report();lastSync=performance.now();
+  check();online=true;report();lastSync=performance.now();
   const retained=new HeaderChain(chain.id,hash,nextLedger);retained.entries=new Map(chain.entries);retained.tip=chain.tip;warm={chain:retained,cursor,gateway:gateway.base()};
+  return true;
  }
  const opened=await cacheOpening;
- if(cacheDisabled){opened.db?.close();state.cache=null;}else cache=opened.db;m.cacheReadyMs=performance.now()-m.started;const replayStart=performance.now();
+ storage=opened.db;if(!cacheDisabled)cache=storage;m.cacheReadyMs=performance.now()-m.started;const replayStart=performance.now();
  check();
  if(cache&&cursor===0){
   try{
@@ -166,15 +176,50 @@ async function run(state,address){
     await acceptFrames(frames,async()=>{count++;m.replayed=count;const stamp=performance.now();if(count===rows.length||stamp-lastPaint>=250){display("Verifikasi cache lokal · "+count+"/"+rows.length);lastPaint=stamp;}});
    }
   }catch(e){
-   check();try{await cache.clear();}catch{cache.close();cache=null;state.cache=null;}
+   check();try{await cache.clear();}catch{cache=null;}
    chain=await HeaderChain.create(hash,nextLedger);cursor=0;
   }
  }
+ if(storage){
+  const rows=await storage.pending();
+  if(rows.length>OUTBOX_LIMIT)throw Error("Outbox limit");
+  rows.sort((a,b)=>a.height-b.height);
+  for(const row of rows){
+   check();
+   if(typeof row.data!=="string"||row.data.length>87600||!Number.isSafeInteger(row.height))throw Error("Invalid local outbox");
+   const data=from64(row.data);
+   const entry=await chain.accept(data.slice(0,120),data.slice(120),now());
+   if(entry.id!==row.id||entry.height!==row.height)throw Error("Invalid local outbox");
+   outbox.set(row.id,row);ownBlocks.add(row.id);
+  }
+ }
+ async function reconcile(){
+  if(!await sync())return false;
+  for(const row of outbox.values()){
+   if(echoed.has(row.id))continue;
+   let ack;
+   try{
+    ack=await api("blocks",{type:"block",genesis:chain.id,emission_version:4,data:row.data},{retry:false});
+   }catch(error){
+    // A gateway missing the parent cannot relay this block yet. Keep it locally.
+    if(error.message!=="Relay HTTP 409"&&error.message!=="Relay HTTP 507")throw error;
+    break;
+   }
+   if(ack===null){online=false;break;}
+   if(ack.cached!==true||ack.id!==row.id)throw Error("Relay did not acknowledge block");
+   if(!acknowledged.has(row.id)){acknowledged.add(row.id);m.accepted++;}
+  }
+  if(outbox.size&&online)await sync();
+  return online;
+ }
  m.replayMs=performance.now()-replayStart;const syncStart=performance.now();
- display("Sinkronisasi blok tambahan · cursor "+cursor);await sync();m.syncMs=performance.now()-syncStart;m.readyMs=performance.now()-m.started;
+ display("Sinkronisasi blok tambahan · cursor "+cursor);
+ while(!await reconcile()&&(!storage||chain.tip===chain.id)){check();await sleep(1000);}
+ m.apiMs=performance.now()-m.started;m.syncMs=performance.now()-syncStart;m.readyMs=performance.now()-m.started;
  async function paymentPayload(parent){
   if(pendingPayload?.parent===parent.id&&performance.now()-pendingPayload.at<10000)return pendingPayload.payload;
-  const packages=[];let after=0;const deadline=performance.now()+3000;
+  const packages=[];let after=0;
+  if(!online)return selectPackages(parent,packages,chain.id,address);const deadline=performance.now()+3000;
   try{
    for(let page=0;page<8;page++){
     check();
@@ -203,7 +248,8 @@ async function run(state,address){
  let singleMs=0,singleCount=0,dualMs=0,dualCount=0;
 
  while(true){
-  check();if(performance.now()-lastSync>=10000)await sync();
+  check();if(performance.now()-lastSync>=10000)await reconcile();
+  if((!online&&!storage)||outbox.size>=OUTBOX_LIMIT){await sleep(1000);continue;}
   const parent=chain.entries.get(chain.tip),t=now();
   if(t<=parent.timestamp){await sleep(1000);continue;}
   const {target,key}=await chain.context(parent.id);
@@ -211,7 +257,7 @@ async function run(state,address){
   const prefix=concat(enc.encode("MSVPOW02"),unhex(parent.id),payloadHash,bytes(target,32),bytes(t,8));
   // Random nonce start avoids overlap with other devices using the same address.
   const seed=crypto.getRandomValues(new Uint8Array(8));let nonce=integer(seed);
-  display("Mining online · blok "+(parent.height+1));
+  display((online?"Mining online":"Mining lokal · reward sementara")+" · blok "+(parent.height+1));
   for(let n=0;n<32;){
    check();if(now()-t>=60n||performance.now()-lastSync>=10000)break;
    const raw=concat(prefix,bytes(nonce,8)),begin=performance.now();
@@ -230,14 +276,16 @@ async function run(state,address){
    const winner=results.find(x=>integer(x.digest)<=target);
    if(winner){
     const raw=winner.raw;
-    m.discovered++;await sync();check();if(chain.tip!==parent.id){m.stale++;break;}
-    // Verify a candidate on a separate chain view; never retain an unacknowledged tip.
+    m.discovered++;if(online)await sync();check();
+    if(chain.tip!==parent.id){m.stale++;break;}
+    if(!online&&!storage)break;
     const trial=new HeaderChain(chain.id,hash,nextLedger);trial.entries=new Map(chain.entries);trial.tip=chain.tip;
     const entry=await trial.accept(raw,payload,now());check();
-    let ack;try{ack=await api("blocks",{type:"block",genesis:chain.id,emission_version:4,data:b64(concat(raw,payload))});}catch(e){check();m.lastError=e.message;throw e;}
-    if(ack===null){ownBlocks.add(entry.id);await sync();break;}
-    if(ack.cached!==true||ack.id!==entry.id){m.rejected++;throw Error("Relay did not acknowledge block");}
-    m.accepted++;ownBlocks.add(entry.id);await sync();render(state);break;
+    const row={id:entry.id,height:entry.height,data:b64(concat(raw,payload))};
+    if(storage)await storage.queue(row);
+    check();chain=trial;outbox.set(row.id,row);ownBlocks.add(row.id);report();
+    if(online)await reconcile();
+    render(state);break;
    }
    n+=results.length;nonce=(nonce+BigInt(results.length))%(1n<<64n);
   }
