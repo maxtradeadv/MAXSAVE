@@ -45,3 +45,15 @@ requires the operator to configure reachable independent endpoints with
 compatible block history. This change covers miner transport while the PWA
 is open. Installation or recovery during an origin outage and cross-host
 gateway acceptance require separate verification.
+
+### Opening the installed dashboard during an origin outage
+
+The mobile package registers a service worker that caches the dashboard,
+JavaScript modules and RandomX WASM as one versioned set. The worker checks
+packaged asset digests during cache installation. Open the PWA
+online first so the cache can finish installing. Until its cache is evicted,
+the dashboard can reopen even if its origin cannot serve files. API
+requests continue over the network, so mining still needs a reachable
+configured gateway. New installations on a different device still need
+a reachable distribution origin. Configure alternative gateways before
+packaging, so the service worker's asset revision covers the actual settings.
