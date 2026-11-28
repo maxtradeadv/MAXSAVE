@@ -5,7 +5,7 @@ import sys,time
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from online_node import GENESIS,GENESIS_TIME,INITIAL_TARGET,POW_LIMIT,Verifier
 from pow_journal import ResearchJournal
-from peer_service import PeerService
+from peer_service import PeerService, browser_origin
 from peer_v2 import lan_address
 from peer_discovery import bootstrap_peers,refresh_peers
 from maxsave.local import wallet_writer
@@ -21,7 +21,11 @@ def main():
     p.add_argument("--verified-proof-cache",action="store_true",help="Experimental local HMAC proof cache")
     p.add_argument("--lan-bind",help="Experimental trusted WiFi: explicit private IPv4 interface")
     p.add_argument("--lan-client",help="Only accept this private IPv4 client in LAN mode")
+    p.add_argument("--cors-origin",help="Allow an exact HTTPS mobile PWA origin through a TLS reverse proxy")
     a=p.parse_args()
+    if a.cors_origin is not None:
+        try:browser_origin(a.cors_origin)
+        except ValueError as exc:p.error(str(exc))
     if a.lan_bind or a.lan_client:
         if not (lan_address(a.lan_bind) and lan_address(a.lan_client)) or a.peer or a.peer_seeds:
             p.error("LAN trial requires private bind and client addresses and no upstream peers")
@@ -45,7 +49,7 @@ def main():
         cache=VerifiedProofCache(a.data_dir/"verified-proof-cache",a.native) if a.verified_proof_cache else None
         with Verifier(a.native,cache) as verify:
             with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=True,checkpoint=runtime_checkpoint(a.data_dir/"chainstate",a.native,a.secure_resume),checkpoint_interval=32 if a.secure_resume else 0) as journal:
-                with PeerService((a.lan_bind or "127.0.0.1",a.port),journal,GENESIS,lan_client=a.lan_client) as server:
+                with PeerService((a.lan_bind or "127.0.0.1",a.port),journal,GENESIS,lan_client=a.lan_client,cors_origin=a.cors_origin) as server:
                     print("Research peer listening on %s:%d; no cloud calls; allowed client %s"%(a.lan_bind or "127.0.0.1",a.port,a.lan_client or "loopback"),flush=True)
                     server.timeout=0.5
                     next_poll=0.0

@@ -34,6 +34,24 @@ Restore the last working general CI workflow verbatim; remove reliance on failed
 
 Daemon reloads a bounded local JSON seed file during polling; desktop miner loads it at startup. Configured HTTPS endpoints and loopback HTTP only, no redirects or remote advertised addresses. Last valid daemon configuration retained on malformed reload. This is operator-controlled bootstrap, not autonomous public peer exchange, DNS discovery, NAT traversal or eclipse resistance. Those remain open. No consensus or deployment change.
 
+### Independent HTTPS gateway for the mobile PWA
+
+An operator can enable browser access on the standalone peer daemon with
+`--cors-origin https://mobile.maxsave.workers.dev`, or supply the exact
+origin of an independently distributed mobile build. The daemon remains
+bound to loopback in the normal deployment. An operator-managed reverse
+proxy terminates TLS and forwards the supported API methods and paths.
+Configure the proxy to retain the Origin header, pass OPTIONS to the
+daemon, and preserve request size and timeout limits.
+
+The daemon allows browser reads of status, blocks and mempool, and JSON
+block submission. It sends no credential permission. CORS controls browser
+access; it does not authenticate a public peer or restrict non-browser
+clients. Operators still need an independently reachable HTTPS address,
+a synchronized staging journal and appropriate proxy controls before
+adding the base to the mobile package. Wallet keys and the wallet UI are
+outside this listener.
+
 ## Wallet peer mode
 
 Opt-in launcher accepts --peer, --peer-seeds and --no-cloudflare for wallet or miner. Wallet sync uses existing independently validated journal, invalidates readiness before peer sync, retains existing password-bound signing and basket reservation/reconciliation. Signed packages published to configured peers; acknowledgement never confirms payment. Legacy default unchanged. Peer-mode cursors are in memory and replay on worker reopen; authenticated persistent state and remote withholding protection remain open. Real payment E2E not yet verified. Native engine distribution may still use GitHub, not Cloudflare. No live deployment.

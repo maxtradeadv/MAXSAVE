@@ -15,13 +15,31 @@ from maxsave.public_mempool import package_bytes,package_id,validated_packages
 # (listener-wide limit, per socket-source limit) in a 60-second window.
 READ_ADMISSION_LIMITS = (512, 192)
 WRITE_ADMISSION_LIMITS = (32, 24)
+BROWSER_METHODS = {
+    "/api/v2/status": ("GET",),
+    "/api/v2/blocks": ("GET", "POST"),
+    "/api/v2/mempool": ("GET",),
+}
+
+
+def browser_origin(value):
+    if not value.isascii() or any(ord(char) <= 32 or ord(char) >= 127 for char in value):
+        raise ValueError("mobile origin must be an HTTPS origin")
+    origin = urlsplit(value)
+    if (origin.scheme != "https" or not origin.hostname or origin.username is not None
+            or origin.path or origin.query or origin.fragment or origin.port == 0
+            or value != "https://" + origin.netloc or any(c in origin.netloc for c in "*%\\")):
+        raise ValueError("mobile origin must be an HTTPS origin without a path")
+    return value
+
 
 class PeerService(HTTPServer):
-    def __init__(self,address,journal,genesis,*,lan_client=None):
+    def __init__(self,address,journal,genesis,*,lan_client=None,cors_origin=None):
         from peer_v2 import lan_address
         if address[0]!="127.0.0.1" and not (lan_address(address[0]) and lan_address(lan_client)):
             raise ValueError("research service requires loopback or explicit private LAN bind and client")
         self.lan_client=lan_client
+        self.cors_origin = browser_origin(cors_origin) if cors_origin is not None else None
         self.journal=journal
         self.genesis=genesis
         self.packages={}
@@ -136,6 +154,33 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control","no-store")
         self.end_headers()
         self.wfile.write(raw)
+    def end_headers(self):
+        path = getattr(self, "path", "").partition("?")[0]
+        methods = BROWSER_METHODS.get(path, ())
+        origin = self.server.cors_origin
+        if origin and (self.command in methods or self.command == "OPTIONS" and methods):
+            self.send_header("Vary", "Origin")
+            headers = getattr(self, "headers", None)
+            if headers is not None and headers.get_all("Origin") == [origin]:
+                self.send_header("Access-Control-Allow-Origin", origin)
+        super().end_headers()
+
+    def do_OPTIONS(self):
+        self.reception_complete()
+        methods = BROWSER_METHODS.get(self.path.partition("?")[0], ())
+        requested = self.headers.get("Access-Control-Request-Method")
+        headers = self.headers.get("Access-Control-Request-Headers", "")
+        if (not self.server.cors_origin or self.headers.get_all("Origin") != [self.server.cors_origin]
+                or requested not in methods or headers.strip().lower() not in ("", "content-type")):
+            return self.reply({"error": "preflight denied"}, 403)
+        if not self.server.admit(self.client_address[0], write=False):
+            return self.reply({"error": "rate limit"}, 429)
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Methods", ", ".join(methods))
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
     def do_GET(self):
         try:
             self.reception_complete()
