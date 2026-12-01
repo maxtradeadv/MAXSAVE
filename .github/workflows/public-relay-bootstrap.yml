@@ -1,0 +1,64 @@
+name: Public relay bootstrap verification
+
+on:
+  pull_request:
+    branches: [research/decentralized-v2]
+    paths: ['.github/workflows/public-relay-bootstrap.yml']
+  push:
+    branches: [research/decentralized-v2]
+    paths: ['.github/workflows/public-relay-bootstrap.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap:
+    name: Verify cached MAXSAVE history from a fresh journal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - name: Install desktop dependencies
+        run: |
+          python -m pip install --only-binary=:all: -r requirements-local.txt
+      - name: Read and validate public relay blocks
+        shell: bash
+        run: |
+          python -u - <<'PY'
+          from pathlib import Path
+          import sys
+          import tempfile
+          import time
+
+          sys.path.insert(0, str(Path("engine-v2").resolve()))
+          from maxsave.online_wallet import ensure_native
+          from online_node import GENESIS, GENESIS_TIME, INITIAL_TARGET, POW_LIMIT, URL, Verifier
+          from peer_v2 import PeerClient
+          from pow_journal import ResearchJournal
+
+          peer = PeerClient([URL], GENESIS, timeout=15)
+          status = peer.request(URL, "status")
+          if status.get("genesis") != GENESIS.hex() or status.get("database_ok") is not True:
+              raise SystemExit("Public relay reported an unexpected network or unavailable database")
+          cached = status.get("cached_blocks")
+          if type(cached) is not int or not 0 < cached <= 1024:
+              raise SystemExit(f"Public relay did not report a usable cached block count: {cached}")
+          print(f"Public relay reports {cached} cached blocks")
+          with tempfile.TemporaryDirectory() as directory, Verifier(ensure_native()) as verify:
+              with ResearchJournal(
+                  Path(directory) / "journal.sqlite3", GENESIS, GENESIS_TIME, INITIAL_TARGET,
+                  verify, pow_limit=POW_LIMIT, disk_index=True,
+              ) as journal:
+                  ready = peer.sync(journal, int(time.time()), max_pages=132)
+                  tip = journal.chain._header_entry(journal.chain.tip)
+                  cursor = peer.cursors[URL]
+                  print(f"Validated height={tip.height} tip={tip.block_id.hex()} work={tip.cumulative_work} cursor={cursor}")
+                  if ready != 1 or tip.height == 0 or cursor < cached:
+                      raise SystemExit("The public relay did not complete validated bootstrap from genesis")
+          PY
