@@ -56,9 +56,10 @@ jobs:
               blocks = json.loads((results / f"{host}-blocks.json").read_text())
               if status[host].get("database_ok") is not True or status[host].get("emission_version") != 4:
                   raise SystemExit(f"{host}: relay not ready")
-              if not isinstance(blocks.get("blocks"), list):
+              page = blocks.get("blocks")
+              if not isinstance(page, list):
                   raise SystemExit(f"{host}: invalid block page")
-              print(f"{host}: API ready, height={status[host].get('local_height')}")
+              print(f"{host}: API ready, {len(page)} blocks in first page")
           genesis = status["coin"].get("genesis")
           if not genesis or status["mobile"].get("genesis") != genesis:
               raise SystemExit("Coin and mobile relay genesis differ")
