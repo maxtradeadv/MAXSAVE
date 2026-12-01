@@ -58,4 +58,48 @@ class LocatorTest(unittest.TestCase):
                         self.assertEqual(peer.sync(b,now),1)
                     finally:service.shutdown();thread.join()
 
+    def test_empty_native_page_requires_a_locally_verified_tip(self):
+        from unittest.mock import Mock
+
+        genesis = sha256(b"verified-peer-tip").digest()
+        target = (1 << 255) - 1
+        now = 123456
+        payload = encode_payload("a" * 64, 0, [])
+        client = PeerClient(["https://peer.example/api/v2/"], genesis)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with ResearchJournal(Path(tmp) / "receiver.db", genesis, now - 100,
+                                 target, lambda key, raw: bytes(32), pow_limit=target,
+                                 disk_index=True) as journal:
+                raw = ResearchHeader(genesis, sha256(payload).digest(), target, now - 99, 1).encode()
+                entry = journal.accept(raw, payload, local_time=now)
+                status = {
+                    "genesis": genesis.hex(), "emission_version": 4, "database_ok": True,
+                    "branch_locator": True, "journal_sequence": 0,
+                }
+
+                def request(url, route, body=None):
+                    if route == "status":
+                        return status
+                    if route.startswith("branch?"):
+                        return {"genesis": genesis.hex(), "common": genesis.hex(), "blocks": []}
+                    self.assertEqual(route, "blocks?after=0")
+                    return {"blocks": []}
+
+                client.request = Mock(side_effect=request)
+                self.assertEqual(client.sync(journal, now), 0)
+                for tip, height, expected in (
+                    ("ff" * 32, 1, 0),
+                    ("zz" * 32, 1, 0),
+                    (entry.block_id.hex(), 2, 0),
+                    (entry.block_id.hex(), True, 0),
+                    (entry.block_id.hex(), 1, 1),
+                    (genesis.hex(), 0, 1),
+                ):
+                    with self.subTest(tip=tip, height=height):
+                        status.update(local_tip=tip, local_height=height)
+                        self.assertEqual(client.sync(journal, now), expected)
+                        self.assertEqual(journal.chain.tip, entry.block_id)
+                        self.assertEqual(client.cursors[client.urls[0]], 0)
+
 if __name__=="__main__":unittest.main()
