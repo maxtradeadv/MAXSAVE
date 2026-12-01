@@ -9,7 +9,7 @@ export function chainstateCache(storage,secret,genesis,revision,gateway){
  const domain=encoder.encode(JSON.stringify(["maxsave-mobile-chainstate-v1",genesis,revision,gateway])+"\0");
 
  async function save(chain,cursor){
-  if(!Number.isSafeInteger(cursor)||cursor<1||chain.tip===genesis)return;
+  if(!Number.isSafeInteger(cursor)||cursor<1||chain.tip===genesis)return false;
   const entries=[];
   for(const [id,entry] of chain.entries){
    if(id===genesis)continue;
@@ -24,9 +24,10 @@ export function chainstateCache(storage,secret,genesis,revision,gateway){
     String(entry.nonce),String(entry.work),issued.toString(),pendingMiner,spent,added]);
   }
   const data=encoder.encode(JSON.stringify({cursor,tip:chain.tip,entries}));
-  if(data.byteLength>MAX_BYTES)return;
+  if(data.byteLength>MAX_BYTES)return false;
   const tag=await crypto.subtle.sign("HMAC",secret,concat(domain,data));
   await storage.saveCheckpoint({data,tag});
+  return true;
  }
 
  async function restore(chain){
