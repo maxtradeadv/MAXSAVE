@@ -247,6 +247,19 @@ class PeerClient:
         for raw in reversed(pending):
             journal.accept(raw[:120],raw[120:],local_time=now)
 
+    def _verified_peer_tip(self, journal, status):
+        # Legacy gateways can serve journal pages without a native tip attestation.
+        if status.get("branch_locator") is not True and not {"local_tip", "local_height"} <= status.keys():
+            return True
+        tip, height = status.get("local_tip"), status.get("local_height")
+        if not isinstance(tip, str) or len(tip) != 64 or type(height) is not int or height < 0:
+            return False
+        block_id = bytes.fromhex(tip)
+        if len(block_id) != 32:
+            return False
+        # A valid peer can be behind or on another validated branch.
+        return journal.chain._header_entry(block_id).height == height
+
     def sync(self,journal,now,max_pages=8):
         """Independent cursors; only advance after validation. Other peers survive failure."""
         reachable=0
@@ -286,7 +299,8 @@ class PeerClient:
                         from pow_journal import ResearchJournal
                         if isinstance(journal,ResearchJournal):journal.save_peer_progress(url,seq,header.block_id)
                         self.cursors[url]=seq
-                if caught_up:reachable+=1
+                if caught_up and self._verified_peer_tip(journal, status):
+                    reachable += 1
             except (OSError,ValueError,KeyError,TypeError,AttributeError,RecursionError):
                 # Do not skip failed row. Other peers can supply missing ancestors.
                 continue
