@@ -65,7 +65,7 @@ function stop(reason="Dihentikan"){
  if(typeof reason!=="string")reason="Dihentikan";
  if(!active)return;
  const s=active,m=s.metrics;s.cancelled=true;s.abort.abort();s.worker?.terminate();s.reject?.(Error("Stopped"));s.extraClose?.();clearInterval(s.clock);s.cache?.close();render(s);
- el("summary-text").textContent=["MAXSAVE Mobile · Mining Session Summary","Status: "+reason,"Durasi: "+el("duration").textContent,"Inisialisasi/sinkronisasi awal: "+(m.readyMs==null?"belum selesai":duration(m.readyMs)),"API ready: "+timing(m.apiMs),"Cache ready (overlap): "+timing(m.cacheReadyMs),"Replay: "+timing(m.replayMs)+" · "+(m.replayed||0)+" frame","Incremental sync: "+timing(m.syncMs),"RandomX request startup: "+timing(m.startupHashMs)+" · "+(m.startupHashes||0)+" hash","Hashrate rata-rata aktif: "+el("online-rate").textContent,"Hashrate maksimum: "+el("peak").textContent,"Worker mode: "+(m.workerMode||"1"),"Total hash: "+m.hashes,"Blok ditemukan: "+m.discovered,"Diterima relay: "+m.accepted,"Stale / ditolak: "+m.stale+" / "+m.rejected,"Retry koneksi / RandomX: "+m.reconnects+" / "+m.recoveries,"Height terverifikasi: "+el("online-height").textContent,"Reward sesi pada chain aktif lokal: "+el("session-reward").textContent,"Saldo terakhir: "+el("online-balance").textContent,"Error terakhir: "+(m.lastError||"—")].join("\n");
+ el("summary-text").textContent=["MAXSAVE Mobile · Mining Session Summary","Status: "+reason,"Durasi: "+el("duration").textContent,"Inisialisasi/sinkronisasi awal: "+(m.readyMs==null?"belum selesai":duration(m.readyMs)),"API ready: "+timing(m.apiMs),"Cache ready (overlap): "+timing(m.cacheReadyMs),"Checkpoint lokal: "+(m.checkpointStatus||"belum diperiksa"),"Replay: "+timing(m.replayMs)+" · "+(m.replayed||0)+" frame","Incremental sync: "+timing(m.syncMs),"RandomX request startup: "+timing(m.startupHashMs)+" · "+(m.startupHashes||0)+" hash","Hashrate rata-rata aktif: "+el("online-rate").textContent,"Hashrate maksimum: "+el("peak").textContent,"Worker mode: "+(m.workerMode||"1"),"Total hash: "+m.hashes,"Blok ditemukan: "+m.discovered,"Diterima relay: "+m.accepted,"Stale / ditolak: "+m.stale+" / "+m.rejected,"Retry koneksi / RandomX: "+m.reconnects+" / "+m.recoveries,"Height terverifikasi: "+el("online-height").textContent,"Reward sesi pada chain aktif lokal: "+el("session-reward").textContent,"Saldo terakhir: "+el("online-balance").textContent,"Error terakhir: "+(m.lastError||"—")].join("\n");
  el("summary").hidden=false;active=null;el("online-start").disabled=!secureMining||document.hidden;el("online-stop").disabled=true;el("online-address").disabled=false;if(el("dual-worker"))el("dual-worker").disabled=!secureMining||!dualSupported;display(reason);
 }
 if(el("copy-summary"))el("copy-summary").onclick=async()=>{try{await navigator.clipboard.writeText(el("summary-text").textContent);el("copy-status").textContent="Disalin";}catch{el("copy-status").textContent="Pilih dan salin teks summary secara manual.";}};
@@ -166,7 +166,12 @@ async function run(state,address){
  async function persistVerifiedProgress(force=false){
   if(!checkpoint||!cache||outbox.size||cursor<=savedCursor)return;
   if(!force&&savedCursor>0&&cursor-savedCursor<16)return;
-  try{await checkpoint.save(chain,cursor);savedCursor=cursor;}catch{}
+  try{
+   if(await checkpoint.save(chain,cursor)){
+    savedCursor=cursor;
+    m.checkpointStatus="Tersimpan · blok "+chain.entries.get(chain.tip).height;
+   }else m.checkpointStatus="Belum tersimpan · checkpoint kosong atau melebihi batas";
+  }catch(error){m.checkpointStatus="Penyimpanan gagal · "+(error.name||"Error");}
  }
  async function sync(){
   for(;;){
@@ -201,6 +206,7 @@ async function run(state,address){
  if(state.cancelled||document.hidden){storage?.close();check();}
  state.cache=storage;
  if(!cacheDisabled)cache=storage;
+ m.checkpointStatus=!storage?"IndexedDB tidak tersedia":!navigator.serviceWorker?.controller?"Service worker belum mengontrol halaman · buka ulang PWA setelah aktif":"Memeriksa checkpoint";
  if(storage&&navigator.serviceWorker?.controller){
   try{
    const {PROOF_REVISION}=await import("./proof-revision.mjs");
@@ -209,9 +215,13 @@ async function run(state,address){
    checkpoint=chainstateCache(storage,key,chain.id,PROOF_REVISION,gateway.base());
    if(cursor===0){
     const restored=await checkpoint.restore(chain);
-    if(restored!==null){cursor=restored;savedCursor=restored;report();}
-   }
-  }catch{}
+    if(restored!==null){
+     cursor=restored;savedCursor=restored;
+     m.checkpointStatus="Dipulihkan · blok "+chain.entries.get(chain.tip).height;
+     report();
+    }else m.checkpointStatus="Checkpoint belum ada atau tidak cocok";
+   }else m.checkpointStatus="Dipulihkan dari sesi ini";
+  }catch(error){m.checkpointStatus="Pemulihan gagal · "+(error.name||"Error");}
  }
  m.cacheReadyMs=performance.now()-m.started;const replayStart=performance.now();
  check();
@@ -227,7 +237,7 @@ async function run(state,address){
    }
    await persistVerifiedProgress(true);
   }catch(e){
-   check();try{await cache.clear();}catch{cache=null;}
+   check();m.checkpointStatus="Replay cache gagal · "+(e.name||"Error");try{await cache.clear();}catch{cache=null;}
    chain=await HeaderChain.create(verifyProof,nextLedger);cursor=0;savedCursor=0;
   }
  }
