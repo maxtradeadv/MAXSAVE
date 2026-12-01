@@ -25,11 +25,40 @@ function render(s){
  el("peak").textContent=m.peak?m.peak.toFixed(2)+" H/s":"—";
  el("discovered").textContent=String(m.discovered);el("online-found").textContent=String(m.accepted);
  el("rejected").textContent=m.stale+" / "+m.rejected;el("retries").textContent=m.reconnects+" / "+m.recoveries;
- const c=el("rate-chart"),ctx=c.getContext("2d"),w=c.width,h=c.height;
- ctx.clearRect(0,0,w,h);ctx.strokeStyle="#444";
- for(const y of [15,55,95]){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();}
- if(m.samples.length){const max=Math.max(1,...m.samples);ctx.strokeStyle="#59cd88";ctx.lineWidth=2;ctx.beginPath();
- m.samples.forEach((v,i)=>{const x=5+i*(w-10)/Math.max(1,m.samples.length-1),y=h-10-v*(h-20)/max;i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.stroke();}
+ const c=el("rate-chart"),ctx=c.getContext("2d");
+ const w=c.clientWidth,h=c.clientHeight;
+ if(!ctx||!w||!h)return;
+ const ratio=window.devicePixelRatio||1;
+ const pixelWidth=Math.round(w*ratio),pixelHeight=Math.round(h*ratio);
+ if(c.width!==pixelWidth)c.width=pixelWidth;
+ if(c.height!==pixelHeight)c.height=pixelHeight;
+ ctx.setTransform(ratio,0,0,ratio,0,0);
+ ctx.clearRect(0,0,w,h);
+ const max=Math.max(1,Math.ceil(Math.max(0,...m.samples)));
+ const top=15,bottom=h-15,right=w-6;
+ ctx.font="11px system-ui, sans-serif";
+ ctx.fillStyle="#bbb";
+ ctx.textBaseline="middle";
+ ctx.textAlign="left";
+ ctx.strokeStyle="#444";
+ ctx.lineWidth=1;
+ const ticks=[max,max/2,0];
+ const labels=ticks.map(value=>value+" H/s");
+ const left=14+Math.max(...labels.map(label=>ctx.measureText(label).width));
+ const yFor=value=>bottom-value*(bottom-top)/max;
+ ticks.forEach((value,i)=>{
+  const y=yFor(value);
+  ctx.fillText(labels[i],6,y);
+  ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();
+ });
+ if(m.samples.length){
+  ctx.strokeStyle="#59cd88";ctx.lineWidth=2;ctx.beginPath();
+  m.samples.forEach((value,i)=>{
+   const x=left+i*(right-left)/Math.max(1,m.samples.length-1),y=yFor(value);
+   if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);
+  });
+  ctx.stroke();
+ }
 }
 const timing=ms=>Number.isFinite(ms)?Math.round(ms)+" ms":"—";
 function stop(reason="Dihentikan"){
