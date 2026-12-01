@@ -1,4 +1,4 @@
-"""Physical RandomX smoke run: two independent local processes, no live network."""
+"""Isolated RandomX acceptance on a runner or physical machine."""
 import argparse
 import json
 import socket
@@ -13,6 +13,7 @@ from online_node import GENESIS,GENESIS_TIME,INITIAL_TARGET,POW_LIMIT,Verifier
 from pow_header_candidate import ResearchHeader
 from pow_journal import ResearchJournal
 from mining_scheduler import MiningScheduler
+from peer_discovery import bootstrap_peers
 from peer_v2 import PeerClient
 from maxsave.ledger import encode_payload
 from maxsave.wallet import Wallet
@@ -91,9 +92,18 @@ def main():
 
         def verify_fresh_bootstrap(expected):
             print("Fresh receiver · pulling and verifying the peer archive", flush=True)
-            fresh_peer = PeerClient([url], GENESIS, timeout=120, allow_lan=a.lan)
+            fresh_dir = root / "fresh"
+            fresh_dir.mkdir()
+            if a.remote_peer:
+                urls = [url]
+            else:
+                (fresh_dir / "peer-seeds-v2.json").write_text(json.dumps([url]), encoding="utf-8")
+                urls = bootstrap_peers([], data_dir=fresh_dir)
+                require(urls == [url], "default peer seed was not loaded")
+                report["checks"]["default_seed_bootstrap"] = "PASS"
+            fresh_peer = PeerClient(urls, GENESIS, timeout=120, allow_lan=a.lan)
             with Verifier(native) as verify, ResearchJournal(
-                root / "fresh.sqlite", GENESIS, GENESIS_TIME, INITIAL_TARGET,
+                fresh_dir / "v2.sqlite3", GENESIS, GENESIS_TIME, INITIAL_TARGET,
                 verify, pow_limit=POW_LIMIT, disk_index=True,
             ) as fresh:
                 require(fresh.chain.tip == GENESIS, "fresh receiver did not start at genesis")
