@@ -4,11 +4,13 @@ import json
 import os
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
+from threading import Thread
 from hashlib import sha256
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from chainstate_store import runtime_checkpoint
@@ -17,6 +19,7 @@ from pow_header_candidate import ResearchHeader
 from pow_journal import ResearchJournal
 from mining_scheduler import MiningScheduler
 from peer_discovery import bootstrap_peers
+from peer_service import PeerService
 from peer_v2 import PeerClient
 from maxsave.ledger import encode_payload
 from maxsave.wallet import Wallet
@@ -95,10 +98,10 @@ def main():
                     return status
                 time.sleep(min(2, max(0, deadline - time.monotonic())))
 
-        def verify_launcher_bootstrap(expected):
+        def verify_launcher_bootstrap(expected, seed_url, test_ca):
             wallet_dir = root / "launcher-wallet"
             wallet_dir.mkdir()
-            (wallet_dir / "peer-seeds-v2.json").write_text(json.dumps([url]), encoding="utf-8")
+            (wallet_dir / "peer-seeds-v2.json").write_text(json.dumps([seed_url]), encoding="utf-8")
             data_dir = root / "launcher-miner"
             log_path = root / "launcher.log"
             command = [
@@ -108,7 +111,7 @@ def main():
             ]
             # Block the launcher's urllib cloud path. The pinned engine is already cached.
             env = dict(os.environ, PYTHONIOENCODING="utf-8", https_proxy="http://127.0.0.1:1",
-                       no_proxy="127.0.0.1,localhost")
+                       no_proxy="127.0.0.1,localhost", SSL_CERT_FILE=str(test_ca))
             with log_path.open("wb") as log:
                 proc = subprocess.Popen(
                     command, cwd=Path(__file__).resolve().parents[1], env=env,
@@ -139,6 +142,40 @@ def main():
                         except ProcessLookupError:
                             pass
                         proc.wait()
+
+        def verify_https_launcher(expected):
+            nonlocal child
+            stop_peer(child)
+            child = None
+            cert = root / "peer-cert.pem"
+            key = root / "peer-key.pem"
+            config = root / "peer-tls.cnf"
+            config.write_text(
+                "[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n"
+                "[dn]\nCN=127.0.0.1\n[ext]\nsubjectAltName=IP:127.0.0.1\n",
+                encoding="ascii",
+            )
+            subprocess.run(
+                ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                 "-days", "1", "-config", str(config), "-keyout", str(key), "-out", str(cert)],
+                check=True, capture_output=True, timeout=30,
+            )
+            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls.load_cert_chain(cert, key)
+            with Verifier(native) as verify, ResearchJournal(
+                root / "receiver" / "v2.sqlite3", GENESIS, GENESIS_TIME, INITIAL_TARGET,
+                verify, pow_limit=POW_LIMIT, disk_index=True, check_same_thread=False,
+            ) as archive, PeerService(("127.0.0.1", 0), archive, GENESIS) as service:
+                service.socket = tls.wrap_socket(service.socket, server_side=True)
+                thread = Thread(target=service.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    https_seed = f"https://127.0.0.1:{service.server_port}/api/v2/"
+                    verify_launcher_bootstrap(expected, https_seed, cert)
+                    report["checks"]["desktop_launcher_https_bootstrap"] = "PASS"
+                finally:
+                    service.shutdown()
+                    thread.join()
 
         def verify_fresh_bootstrap(expected):
             nonlocal child
@@ -303,7 +340,7 @@ def main():
                 verify.close()
                 verify_fresh_bootstrap(tip)
                 if a.launcher_smoke:
-                    verify_launcher_bootstrap(tip)
+                    verify_https_launcher(tip)
                 report["result"]="PASS"
         except BaseException as exc:
             report["result"]="INCOMPLETE_OR_FAILED"
