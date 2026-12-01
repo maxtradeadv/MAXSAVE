@@ -1,23 +1,66 @@
 name: Mobile live API diagnostic
+
 on:
   push:
     branches: [research/mobile-miner]
     paths: ['.github/workflows/mobile-api-diagnostic.yml']
+  pull_request:
+    branches: [research/mobile-miner]
+    paths: ['.github/workflows/mobile-api-diagnostic.yml']
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   diagnose:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - name: Read both live endpoints independently without modifying data
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify production assets and both relay APIs with read-only requests
+        shell: bash
         run: |
-          for host in coin mobile; do
-            for path in status 'blocks?after=0'; do
-              echo "=== $host $path ==="
-              curl -sS --max-time 20 -D /tmp/headers -o /tmp/body "https://$host.maxsave.workers.dev/api/v2/$path" || true
-              head -n 1 /tmp/headers
-              python3 -c 'import json; from pathlib import Path; s=Path("/tmp/body").read_text(); print(s[:1000] if not s.startswith("{") else {k:v for k,v in json.loads(s).items() if k!="blocks"})' || true
-              rm -f /tmp/headers /tmp/body
-            done
+          set -euo pipefail
+          results=$(mktemp -d)
+          trap 'rm -rf "$results"' EXIT
+          get() {
+            curl --fail --silent --show-error --max-time 15 --retry 2 --retry-max-time 40 "$1" -o "$2"
+          }
+
+          mobile=https://mobile.maxsave.workers.dev
+          get "$mobile/" "$results/index.html"
+          cmp research/mobile-miner/dashboard.html "$results/index.html"
+          for name in online-miner.mjs chainstate-cache.mjs proof-cache.mjs; do
+            get "$mobile/$name" "$results/$name"
+            cmp "research/mobile-miner/$name" "$results/$name"
           done
+          (cd "$results" && sha256sum index.html online-miner.mjs chainstate-cache.mjs proof-cache.mjs)
+
+          for host in coin mobile; do
+            base="https://$host.maxsave.workers.dev/api/v2"
+            get "$base/status" "$results/$host-status.json"
+            get "$base/blocks?after=0" "$results/$host-blocks.json"
+          done
+          python3 - "$results" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+
+          results = Path(sys.argv[1])
+          status = {}
+          for host in ("coin", "mobile"):
+              status[host] = json.loads((results / f"{host}-status.json").read_text())
+              blocks = json.loads((results / f"{host}-blocks.json").read_text())
+              if status[host].get("database_ok") is not True or status[host].get("emission_version") != 4:
+                  raise SystemExit(f"{host}: relay not ready")
+              if not isinstance(blocks.get("blocks"), list):
+                  raise SystemExit(f"{host}: invalid block page")
+              print(f"{host}: API ready, height={status[host].get('local_height')}")
+          genesis = status["coin"].get("genesis")
+          if not genesis or status["mobile"].get("genesis") != genesis:
+              raise SystemExit("Coin and mobile relay genesis differ")
+          print(f"Production assets matched and both relays report genesis {genesis}")
+          PY
