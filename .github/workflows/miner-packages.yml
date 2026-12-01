@@ -50,6 +50,15 @@ jobs:
           fi
           cp upstream-randomx/LICENSE package/RandomX-LICENSE
           git -C upstream-randomx rev-parse HEAD > package/randomx-revision.txt
+      - name: Smoke-test the packaged RandomX engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          engine=./package/maxsave-rx-light
+          if [ "$RUNNER_OS" = Windows ]; then engine="$engine.exe"; fi
+          digest=$("$engine" "$(printf '%064d' 0)" "$(printf '%0240d' 0)" | tr -d '\r')
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          printf 'RandomX V2 smoke digest: %s\n' "$digest"
       - uses: actions/upload-artifact@v4
         with:
           name: maxsave-engine-${{ matrix.platform }}
@@ -81,6 +90,7 @@ jobs:
           trap 'rm -rf "$key_dir"' EXIT
           openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$key_dir/private.pem"
           openssl pkey -in "$key_dir/private.pem" -pubout -out "$key_dir/public.pem"
+          chmod 0755 packages/maxsave-engine-{linux-x64,macos-x64}/maxsave-rx-light
           for platform in linux-x64 macos-x64 windows-x64; do
             name="maxsave-engine-$platform"
             (cd "packages/$name" && zip -q -r "../../dist/$name.zip" .)
@@ -101,7 +111,9 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/research/decentralized-v2' || github.event_name == 'push' && github.ref == 'refs/heads/fix/online-readiness'
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/research/decentralized-v2') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/fix/online-readiness')
     permissions:
       contents: write
     needs: build
