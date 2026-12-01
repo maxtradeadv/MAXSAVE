@@ -2,10 +2,13 @@ name: MAXSAVE miner packages
 on:
   workflow_dispatch:
   push:
-    branches: [fix/online-readiness]
-    paths: ['engine-v2/**', '.github/workflows/miner-packages.yml']
+    branches: [fix/online-readiness, research/decentralized-v2]
+    paths: ['engine-v2/**', 'scripts/native-release-manifest.py', '.github/workflows/miner-packages.yml']
+  pull_request:
+    branches: [research/decentralized-v2]
+    paths: ['engine-v2/**', 'scripts/native-release-manifest.py', '.github/workflows/miner-packages.yml']
 permissions:
-  contents: write
+  contents: read
 jobs:
   build:
     strategy:
@@ -21,6 +24,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Fetch pinned RandomX dependency
         run: |
           git clone https://github.com/tevador/RandomX.git upstream-randomx
@@ -51,7 +56,54 @@ jobs:
           path: package/
           if-no-files-found: error
 
+  verify-preview:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/research/decentralized-v2'
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: maxsave-engine-*
+          path: packages
+      - name: Rehearse native signing and verify all platform archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --only-binary=:all: -r requirements-local.txt
+          mkdir dist
+          key_dir=$(mktemp -d)
+          trap 'rm -rf "$key_dir"' EXIT
+          openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$key_dir/private.pem"
+          openssl pkey -in "$key_dir/private.pem" -pubout -out "$key_dir/public.pem"
+          for platform in linux-x64 macos-x64 windows-x64; do
+            name="maxsave-engine-$platform"
+            (cd "packages/$name" && zip -q -r "../../dist/$name.zip" .)
+          done
+          python scripts/native-release-manifest.py sign "$GITHUB_SHA" dist "$key_dir/private.pem"
+          for platform in linux-x64 macos-x64 windows-x64; do
+            python scripts/native-release-manifest.py verify "$GITHUB_SHA" dist "$key_dir/public.pem" "$platform"
+          done
+          (cd dist && sha256sum *.zip > SHA256SUMS)
+          printf '%s\n' "$GITHUB_SHA" > dist/SOURCE-COMMIT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maxsave-native-preview-${{ github.sha }}
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS
+            dist/SOURCE-COMMIT
+          if-no-files-found: error
+
   publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/research/decentralized-v2' || github.event_name == 'push' && github.ref == 'refs/heads/fix/online-readiness'
+    permissions:
+      contents: write
     needs: build
     runs-on: ubuntu-22.04
     steps:
