@@ -32,7 +32,7 @@ async function run(){
   fs.writeFileSync(path.join(root,"proof-worker.js"),
    "self.onmessage=({data})=>self.postMessage({id:data.id,digest:new Uint8Array(32)});");
   execFileSync("python3",[packager,root]);
-  let online=true,rows=[];
+  let online=true,rows=[],allowServiceWorker=true;
   server=http.createServer(async(req,res)=>{
    const url=new URL(req.url,"http://localhost");
    function json(data,status=200){res.writeHead(status,{"Content-Type":"application/json"}).end(JSON.stringify(data));}
@@ -52,6 +52,7 @@ async function run(){
     }
     return json({},404);
    }
+   if(url.pathname==="/offline-sw.js"&&!allowServiceWorker){res.writeHead(404).end();return;}
    const filename=url.pathname==="/"?"/index.html":url.pathname;
    if(!/^\/[a-zA-Z0-9_.-]+$/.test(filename)){res.writeHead(404).end();return;}
    const asset=path.join(root,filename.slice(1));
@@ -62,7 +63,7 @@ async function run(){
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
   const engines=process.env.MAXSAVE_CHROMIUM_PATH?[chromium]:[chromium,webkit];
   for(const engine of engines){
-   online=true;rows=[];
+   online=true;rows=[];allowServiceWorker=true;
    const browser=await engine.launch({executablePath:process.env.MAXSAVE_CHROMIUM_PATH});
    try{
     const page=await browser.newPage();
@@ -102,6 +103,18 @@ async function run(){
     const summary=await page.locator("#summary-text").textContent();
     assert.match(summary,/RandomX request startup: — · 0 hash/);
     assert.match(summary,/Replay: [^\n]+ · 0 frame/);
+    allowServiceWorker=false;
+    await page.evaluate(async()=>{
+     for(const registration of await navigator.serviceWorker.getRegistrations())await registration.unregister();
+    });
+    await page.reload();
+    assert.equal(await page.evaluate(()=>navigator.serviceWorker.controller===null),true);
+    await start();
+    await page.waitForFunction(()=>document.querySelector("#online-status").textContent.includes("Mining online"),null,{timeout:15000});
+    await page.locator("#online-stop").click();
+    const uncontrolledSummary=await page.locator("#summary-text").textContent();
+    assert.match(uncontrolledSummary,/Replay: [^\n]+ · 0 frame/);
+    assert.match(uncontrolledSummary,/RandomX request startup: — · 0 hash/);
     console.log(engine.name(),"PASS durable offline outbox and zero RandomX recomputations on verified reload");
    }finally{await browser.close();}
   }
