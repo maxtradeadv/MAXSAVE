@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from hashlib import sha256
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from chainstate_store import runtime_checkpoint
 from online_node import GENESIS,GENESIS_TIME,INITIAL_TARGET,POW_LIMIT,Verifier
 from pow_header_candidate import ResearchHeader
 from pow_journal import ResearchJournal
@@ -91,9 +92,12 @@ def main():
                 time.sleep(min(2, max(0, deadline - time.monotonic())))
 
         def verify_fresh_bootstrap(expected):
+            nonlocal child
             print("Fresh receiver · pulling and verifying the peer archive", flush=True)
             fresh_dir = root / "fresh"
             fresh_dir.mkdir()
+            checkpoint_dir = fresh_dir / "chainstate"
+            checkpoint = None
             if a.remote_peer:
                 urls = [url]
             else:
@@ -101,15 +105,10 @@ def main():
                 urls = bootstrap_peers([], data_dir=fresh_dir)
                 require(urls == [url], "default peer seed was not loaded")
                 report["checks"]["default_seed_bootstrap"] = "PASS"
-            fresh_peer = PeerClient(urls, GENESIS, timeout=120, allow_lan=a.lan)
-            with Verifier(native) as verify, ResearchJournal(
-                fresh_dir / "v2.sqlite3", GENESIS, GENESIS_TIME, INITIAL_TARGET,
-                verify, pow_limit=POW_LIMIT, disk_index=True,
-            ) as fresh:
-                require(fresh.chain.tip == GENESIS, "fresh receiver did not start at genesis")
-                ready = fresh_peer.sync(fresh, int(time.time()), max_pages=16)
-                require(ready == 1, "fresh receiver could not finish archive sync")
-                actual = fresh.chain.entries[fresh.chain.tip]
+                checkpoint = runtime_checkpoint(checkpoint_dir, native, True)
+
+            def verify_tip_and_balance(journal):
+                actual = journal.chain.entries[journal.chain.tip]
                 require(
                     (actual.block_id, actual.height, actual.cumulative_work, actual.state.issued)
                     == (expected.block_id, expected.height, expected.cumulative_work, expected.state.issued),
@@ -117,7 +116,45 @@ def main():
                 )
                 require(recipient.balance(actual).spendable_next_block == 1,
                         "fresh receiver did not verify the signed payment balance")
+
+            fresh_path = fresh_dir / "v2.sqlite3"
+            fresh_peer = PeerClient(urls, GENESIS, timeout=120, allow_lan=a.lan)
+            with Verifier(native) as verify, ResearchJournal(
+                fresh_path, GENESIS, GENESIS_TIME, INITIAL_TARGET, verify,
+                pow_limit=POW_LIMIT, disk_index=True, checkpoint=checkpoint, checkpoint_interval=32,
+            ) as fresh:
+                require(fresh.chain.tip == GENESIS, "fresh receiver did not start at genesis")
+                ready = fresh_peer.sync(fresh, int(time.time()), max_pages=16)
+                require(ready == 1, "fresh receiver could not finish archive sync")
+                verify_tip_and_balance(fresh)
+                saved_sequence = fresh.db.execute("SELECT MAX(seq) FROM lab_blocks").fetchone()[0]
                 report["checks"]["fresh_archive_bootstrap"] = "PASS"
+
+            if a.remote_peer:
+                return
+            stop_peer(child)
+            child = None
+
+            def unexpected_proof(key, raw):
+                raise RuntimeError("checkpoint restart recomputed a RandomX proof")
+
+            with ResearchJournal(
+                fresh_path, GENESIS, GENESIS_TIME, INITIAL_TARGET, unexpected_proof,
+                pow_limit=POW_LIMIT, disk_index=True,
+                checkpoint=runtime_checkpoint(checkpoint_dir, native, True),
+            ) as reopened:
+                require(saved_sequence > 0 and reopened.restored_sequence == saved_sequence,
+                        "restart did not restore the latest local checkpoint")
+                verify_tip_and_balance(reopened)
+                report["checks"]["offline_checkpoint_restart"] = "PASS"
+                report["checkpoint_restored_sequence"] = reopened.restored_sequence
+                print("Local checkpoint restored without RandomX or receiver access", flush=True)
+                child = start_peer()
+                resumed_peer = PeerClient(urls, GENESIS, timeout=120)
+                require(resumed_peer.sync(reopened, int(time.time())) == 1,
+                        "checkpoint receiver failed to sync after peer restart")
+                verify_tip_and_balance(reopened)
+                report["checks"]["checkpoint_peer_reconnect"] = "PASS"
 
         try:
             if a.remote_peer:
