@@ -1,6 +1,8 @@
 """Isolated RandomX acceptance on a runner or physical machine."""
 import argparse
 import json
+import os
+import signal
 import socket
 import subprocess
 import sys
@@ -31,10 +33,12 @@ def main():
     parser.add_argument("--remote-outage",action="store_true",help="Coordinate an isolated receiver stop and restart with the remote operator")
     parser.add_argument("--lan",action="store_true",help="Explicit trusted private IPv4 WiFi trial; no encryption or peer identity authentication")
     parser.add_argument("--threads",type=int,choices=range(1,5),default=2)
+    parser.add_argument("--launcher-smoke",action="store_true",help="Run the real desktop launcher with staged seeds (POSIX loopback)")
     parser.add_argument("--fast",action="store_true",help="Opt-in dataset mode; needs several GiB free RAM")
     parser.add_argument("--max-blocks",type=int,default=12)
     parser.add_argument("--seconds",type=int,default=1800,help="Cooperative mining deadline; native calls may overrun")
     a=parser.parse_args()
+    require(not a.launcher_smoke or (os.name=="posix" and not a.remote_peer),"launcher smoke requires POSIX loopback")
     require(not a.remote_outage or bool(a.remote_peer),"remote outage requires --remote-peer")
     require(not a.lan or bool(a.remote_peer),"LAN requires an explicit remote peer")
     require(4<=a.max_blocks<=100 and a.seconds>=60,"invalid run budget")
@@ -90,6 +94,51 @@ def main():
                 if (status is not None) == online:
                     return status
                 time.sleep(min(2, max(0, deadline - time.monotonic())))
+
+        def verify_launcher_bootstrap(expected):
+            wallet_dir = root / "launcher-wallet"
+            wallet_dir.mkdir()
+            (wallet_dir / "peer-seeds-v2.json").write_text(json.dumps([url]), encoding="utf-8")
+            data_dir = root / "launcher-miner"
+            log_path = root / "launcher.log"
+            command = [
+                sys.executable, "-u", "-m", "maxsave.online",
+                "--mine", recipient.address,
+                "--data-dir", str(wallet_dir), "--miner-data-dir", str(data_dir),
+            ]
+            # Block the launcher's urllib cloud path. The pinned engine is already cached.
+            env = dict(os.environ, PYTHONIOENCODING="utf-8", https_proxy="http://127.0.0.1:1",
+                       no_proxy="127.0.0.1,localhost")
+            with log_path.open("wb") as log:
+                proc = subprocess.Popen(
+                    command, cwd=Path(__file__).resolve().parents[1], env=env,
+                    stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+                )
+                try:
+                    until = min(deadline, time.monotonic() + 180)
+                    while time.monotonic() < until and proc.poll() is None:
+                        output = log_path.read_text(encoding="utf-8", errors="replace")
+                        if (f"synchronized · height {expected.height}" in output
+                                and f"new job · height {expected.height+1}" in output):
+                            require("configured peer mode" in output, "launcher did not select seed peer mode")
+                            report["checks"]["desktop_launcher_seed_bootstrap"] = "PASS"
+                            print(output, end="", flush=True)
+                            return
+                        time.sleep(0.25)
+                    print(log_path.read_text(encoding="utf-8", errors="replace"), flush=True)
+                    raise RuntimeError("desktop launcher did not start mining from the verified archive")
+                finally:
+                    try:
+                        os.killpg(proc.pid, signal.SIGINT)
+                        proc.wait(timeout=10)
+                    except ProcessLookupError:
+                        proc.wait()
+                    except subprocess.TimeoutExpired:
+                        try:
+                            os.killpg(proc.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        proc.wait()
 
         def verify_fresh_bootstrap(expected):
             nonlocal child
@@ -253,6 +302,8 @@ def main():
                 miner.close()
                 verify.close()
                 verify_fresh_bootstrap(tip)
+                if a.launcher_smoke:
+                    verify_launcher_bootstrap(tip)
                 report["result"]="PASS"
         except BaseException as exc:
             report["result"]="INCOMPLETE_OR_FAILED"
