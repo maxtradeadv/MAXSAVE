@@ -163,6 +163,11 @@ async function run(state,address){
    }else{const frame=frames[i++];await acceptPrepared(frame);await onAccepted(frame);}
   }
  }
+ async function persistVerifiedProgress(force=false){
+  if(!checkpoint||!cache||outbox.size||cursor<=savedCursor)return;
+  if(!force&&savedCursor>0&&cursor-savedCursor<16)return;
+  try{await checkpoint.save(chain,cursor);savedCursor=cursor;}catch{}
+ }
  async function sync(){
   for(;;){
    check();
@@ -185,11 +190,10 @@ async function run(state,address){
     }
     display("Sinkronisasi · height "+chain.entries.get(chain.tip).height+" · cursor "+cursor);
    });
+   await persistVerifiedProgress();
   }
   check();online=true;report();lastSync=performance.now();
-  if(checkpoint&&cache&&!outbox.size&&cursor>savedCursor){
-   try{await checkpoint.save(chain,cursor);savedCursor=cursor;}catch{}
-  }
+  await persistVerifiedProgress(true);
   const retained=new HeaderChain(chain.id,verifyProof,nextLedger);retained.entries=new Map(chain.entries);retained.tip=chain.tip;warm={chain:retained,cursor,gateway:gateway.base()};
   return true;
  }
@@ -219,7 +223,9 @@ async function run(state,address){
    for(let i=0;i<rows.length;i+=4){
     const frames=await Promise.all(rows.slice(i,i+4).map(prepareRow));
     await acceptFrames(frames,async()=>{count++;m.replayed=count;const stamp=performance.now();if(count===rows.length||stamp-lastPaint>=250){display("Verifikasi cache lokal · "+count+"/"+rows.length);lastPaint=stamp;}});
+    await persistVerifiedProgress();
    }
+   await persistVerifiedProgress(true);
   }catch(e){
    check();try{await cache.clear();}catch{cache=null;}
    chain=await HeaderChain.create(verifyProof,nextLedger);cursor=0;savedCursor=0;
