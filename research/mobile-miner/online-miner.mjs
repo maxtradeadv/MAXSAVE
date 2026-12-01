@@ -37,7 +37,7 @@ function stop(reason="Dihentikan"){
  if(!active)return;
  const s=active,m=s.metrics;s.cancelled=true;s.abort.abort();s.worker?.terminate();s.reject?.(Error("Stopped"));s.extraClose?.();clearInterval(s.clock);s.cache?.close();render(s);
  el("summary-text").textContent=["MAXSAVE Mobile · Mining Session Summary","Status: "+reason,"Durasi: "+el("duration").textContent,"Inisialisasi/sinkronisasi awal: "+(m.readyMs==null?"belum selesai":duration(m.readyMs)),"API ready: "+timing(m.apiMs),"Cache ready (overlap): "+timing(m.cacheReadyMs),"Replay: "+timing(m.replayMs)+" · "+(m.replayed||0)+" frame","Incremental sync: "+timing(m.syncMs),"RandomX request startup: "+timing(m.startupHashMs)+" · "+(m.startupHashes||0)+" hash","Hashrate rata-rata aktif: "+el("online-rate").textContent,"Hashrate maksimum: "+el("peak").textContent,"Worker mode: "+(m.workerMode||"1"),"Total hash: "+m.hashes,"Blok ditemukan: "+m.discovered,"Diterima relay: "+m.accepted,"Stale / ditolak: "+m.stale+" / "+m.rejected,"Retry koneksi / RandomX: "+m.reconnects+" / "+m.recoveries,"Height terverifikasi: "+el("online-height").textContent,"Reward sesi pada chain aktif lokal: "+el("session-reward").textContent,"Saldo terakhir: "+el("online-balance").textContent,"Error terakhir: "+(m.lastError||"—")].join("\n");
- el("summary").hidden=false;active=null;el("online-start").disabled=document.hidden;el("online-stop").disabled=true;el("online-address").disabled=false;if(el("dual-worker"))el("dual-worker").disabled=false;display(reason);
+ el("summary").hidden=false;active=null;el("online-start").disabled=!secureMining||document.hidden;el("online-stop").disabled=true;el("online-address").disabled=false;if(el("dual-worker"))el("dual-worker").disabled=!secureMining||!dualSupported;display(reason);
 }
 if(el("copy-summary"))el("copy-summary").onclick=async()=>{try{await navigator.clipboard.writeText(el("summary-text").textContent);el("copy-status").textContent="Disalin";}catch{el("copy-status").textContent="Pilih dan salin teks summary secara manual.";}};
 async function run(state,address){
@@ -307,7 +307,20 @@ async function run(state,address){
   }
  }
 }
+const secureMining=globalThis.isSecureContext && typeof globalThis.crypto?.subtle?.digest==="function";
+const secureMiningMessage="Mining perlu koneksi HTTPS yang terpercaya. Buka https://mobile.maxsave.workers.dev.";
+const dualOption=el("dual-worker");
+const dualSupported=dualAllowed(true,navigator.deviceMemory,navigator.hardwareConcurrency);
+if(dualOption){
+ dualOption.disabled=!secureMining||!dualSupported;
+ if(!dualSupported&&el("dual-worker-hint"))el("dual-worker-hint").textContent="Perangkat ini memakai satu worker karena browser tidak melaporkan RAM ≥ 4 GB dan ≥ 4 CPU logis.";
+}
+if(!secureMining&&el("online-start")){
+ el("online-start").disabled=true;
+ display(secureMiningMessage);
+}
 if(el("online-start"))el("online-start").onclick=()=>{
+ if(!secureMining){display(secureMiningMessage);return;}
  if(active||document.hidden)return;
  const address=el("online-address").value.trim();
  if(!/^[a-f0-9]{64}$/.test(address)){display("Alamat wallet harus 64 karakter hex lowercase");return;}
@@ -319,5 +332,5 @@ if(el("online-start"))el("online-start").onclick=()=>{
  run(state,address).catch(e=>{if(active===state){state.metrics.lastError=e.message;stop("Berhenti: "+e.message);}});
 };
 if(el("online-stop"))el("online-stop").onclick=stop;
-document.addEventListener("visibilitychange",()=>{if(document.hidden)stop("Dihentikan karena halaman tersembunyi");else if(!active&&el("online-start"))el("online-start").disabled=false;});
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stop("Dihentikan karena halaman tersembunyi");else if(secureMining&&!active&&el("online-start"))el("online-start").disabled=false;});
 window.addEventListener("pagehide",()=>stop("Halaman ditutup"));
