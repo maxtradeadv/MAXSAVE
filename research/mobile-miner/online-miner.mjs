@@ -206,8 +206,8 @@ async function run(state,address){
  if(state.cancelled||document.hidden){storage?.close();check();}
  state.cache=storage;
  if(!cacheDisabled)cache=storage;
- m.checkpointStatus=!storage?"IndexedDB tidak tersedia":!navigator.serviceWorker?.controller?"Service worker belum mengontrol halaman · buka ulang PWA setelah aktif":"Memeriksa checkpoint";
- if(storage&&navigator.serviceWorker?.controller){
+ m.checkpointStatus=!storage?"IndexedDB tidak tersedia":"Memeriksa checkpoint";
+ if(storage){
   try{
    const {PROOF_REVISION}=await import("./proof-revision.mjs");
    const key=await storage.proofSecret();
