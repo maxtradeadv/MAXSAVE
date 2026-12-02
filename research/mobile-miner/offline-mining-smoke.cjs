@@ -32,7 +32,7 @@ async function run(){
   fs.writeFileSync(path.join(root,"proof-worker.js"),
    "self.onmessage=({data})=>self.postMessage({id:data.id,digest:new Uint8Array(32)});");
   execFileSync("python3",[packager,root]);
-  let online=true,rows=[],allowServiceWorker=true;
+  let online=true,rows=[],allowServiceWorker=true,originUnavailable=false;
   server=http.createServer(async(req,res)=>{
    const url=new URL(req.url,"http://localhost");
    function json(data,status=200){res.writeHead(status,{"Content-Type":"application/json"}).end(JSON.stringify(data));}
@@ -52,6 +52,7 @@ async function run(){
     }
     return json({},404);
    }
+   if(originUnavailable){res.writeHead(503).end();return;}
    if(url.pathname==="/offline-sw.js"&&!allowServiceWorker){res.writeHead(404).end();return;}
    const filename=url.pathname==="/"?"/index.html":url.pathname;
    if(!/^\/[a-zA-Z0-9_.-]+$/.test(filename)){res.writeHead(404).end();return;}
@@ -64,7 +65,7 @@ async function run(){
   const engines=process.env.MAXSAVE_CHROMIUM_PATH?[chromium]:[chromium,webkit];
   for(const engine of engines){
    console.log(engine.name(),"starting offline mining and reconnect test");
-   online=true;rows=[];allowServiceWorker=true;
+   online=true;rows=[];allowServiceWorker=true;originUnavailable=false;
    const browser=await engine.launch({executablePath:process.env.MAXSAVE_CHROMIUM_PATH});
    try{
     const page=await browser.newPage();
@@ -89,14 +90,18 @@ async function run(){
     const offlineIds=await page.evaluate(pending,genesis);
     const offlineId=offlineIds.find(id=>!rows.some(row=>row.id===id));
     assert.ok(offlineId,"expected a locally queued block absent from relay");
-    await page.context().setOffline(true);
+    // Playwright WebKit can fail navigation in emulated offline mode before
+    // the service worker responds. Deny all origin assets for its cache test.
+    originUnavailable=true;
+    const browserOffline=engine.name()==="chromium";
+    if(browserOffline)await page.context().setOffline(true);
     await page.reload();
     await start();
     await page.waitForFunction(()=>document.querySelector("#online-status").textContent.includes("Mining lokal"),null,{timeout:20000});
     assert.ok((await page.evaluate(pending,genesis)).includes(offlineId));
     await page.waitForFunction(()=>Number(document.querySelector("#hashes").textContent)>0);
-    online=true;
-    await page.context().setOffline(false);
+    online=true;originUnavailable=false;
+    if(browserOffline)await page.context().setOffline(false);
     await waitFor(async()=> rows.some(row=>row.id===offlineId)&&!(await page.evaluate(pending,genesis)).includes(offlineId));
     assert.ok(rows.some(row=>row.id===offlineId));
     await page.locator("#online-stop").click();
