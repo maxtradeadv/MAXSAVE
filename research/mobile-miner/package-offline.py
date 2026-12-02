@@ -18,7 +18,8 @@ worker_digests = json.dumps({name: proof_digests[name].hex() for name in worker_
     f'export const PROOF_REVISION = "{proof_revision.hexdigest()}";\n'
     f"export const PROOF_WORKER_DIGESTS = {worker_digests};\n", encoding="utf-8",
 )
-revision = sha256()
+template = Path(__file__).with_name("offline-sw.js").read_text(encoding="utf-8")
+revision = sha256(template.encode("utf-8"))
 integrity = {}
 for asset in sorted(directory.iterdir()):
     if asset.is_file() and asset.name != "offline-sw.js":
@@ -26,7 +27,6 @@ for asset in sorted(directory.iterdir()):
         digest = sha256(asset.read_bytes()).digest()
         revision.update(digest)
         integrity[asset.name] = "sha256-" + b64encode(digest).decode("ascii")
-template = Path(__file__).with_name("offline-sw.js").read_text(encoding="utf-8")
 (directory / "offline-sw.js").write_text(
     template.replace("__MAXSAVE_ASSET_REVISION__", revision.hexdigest())
             .replace("__MAXSAVE_ASSET_INTEGRITY__", json.dumps(integrity, sort_keys=True)),
