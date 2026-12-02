@@ -88,14 +88,18 @@ async function run(){
     const offlineIds=await page.evaluate(pending,genesis);
     const offlineId=offlineIds.find(id=>!rows.some(row=>row.id===id));
     assert.ok(offlineId,"expected a locally queued block absent from relay");
+    await page.context().setOffline(true);
     await page.reload();
     await start();
     await page.waitForFunction(()=>document.querySelector("#online-status").textContent.includes("Mining lokal"),null,{timeout:20000});
     assert.ok((await page.evaluate(pending,genesis)).includes(offlineId));
+    await page.waitForFunction(()=>Number(document.querySelector("#hashes").textContent)>0);
     online=true;
+    await page.context().setOffline(false);
     await waitFor(async()=> rows.some(row=>row.id===offlineId)&&!(await page.evaluate(pending,genesis)).includes(offlineId));
     assert.ok(rows.some(row=>row.id===offlineId));
     await page.locator("#online-stop").click();
+    assert.match(await page.locator("#summary-text").textContent(),/Worker mode: 1 \(cache offline\)/);
     await page.reload();
     await start();
     await page.waitForFunction(()=>document.querySelector("#online-status").textContent.includes("Mining online"),null,{timeout:15000});

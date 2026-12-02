@@ -81,15 +81,29 @@ async function run(){
     assert.equal(cached.wasmBytes,fs.statSync(path.join(root,"mobile-probe.wasm")).size);
     assert.equal(await apiStatus(),503);
     if(proof){
-     const computed=await page.evaluate(({key,raw})=>new Promise((resolve,reject)=>{
-      const worker=new Worker("./proof-worker.js");
-      const finish=(callback,value)=>{clearTimeout(timer);worker.terminate();callback(value);};
-      const timer=setTimeout(()=>finish(reject,Error("Cached RandomX proof timed out")),60000);
-      worker.onmessage=({data})=>data.error?finish(reject,Error(data.error)):finish(resolve,data.digest);
-      worker.onerror=error=>finish(reject,Error(error.message));
-      worker.postMessage({id:1,key,raw});
-     }),{key:proof.key,raw:proof.rows[0].raw});
-     assert.equal(computed,proof.rows[0].digest);
+     const computed=await page.evaluate(async({key,raw})=>{
+      const {createProofWorker}=await import("./proof-worker-client.mjs");
+      const handle=await createProofWorker(true);
+      if(!handle.cached){handle.close();throw Error("Worker did not start from verified cached assets");}
+      const hash=id=>new Promise((resolve,reject)=>{
+       const finish=(callback,value)=>{clearTimeout(timer);callback(value);};
+       const timer=setTimeout(()=>finish(reject,Error("Cached RandomX proof timed out")),60000);
+       handle.worker.onmessage=({data})=>data.error?finish(reject,Error(data.error)):finish(resolve,data.digest);
+       handle.worker.onerror=error=>finish(reject,Error(error.message));
+       try{handle.post({id,key,raw});}catch(error){finish(reject,error);}
+      });
+      try{return [await hash(1),await hash(2)];}finally{handle.close();}
+     },{key:proof.key,raw:proof.rows[0].raw});
+     assert.deepEqual(computed,[proof.rows[0].digest,proof.rows[0].digest]);
+     await assert.rejects(page.evaluate(async()=>{
+      const {createProofWorker}=await import("./proof-worker-client.mjs");
+      const name=(await caches.keys()).find(key=>key.startsWith("maxsave-mobile-shell-"));
+      const cache=await caches.open(name);
+      const wasm=new URL("./mobile-probe.wasm",location.href);
+      const original=await cache.match(wasm);
+      await cache.put(wasm,new Response("invalid WASM"));
+      try{(await createProofWorker(true)).close();}finally{await cache.put(wasm,original);}
+     }),/Integritas aset RandomX gagal: mobile-probe\.wasm/);
     }
     page.on("dialog",dialog=>dialog.accept());
     await page.locator("#online-address").fill("a".repeat(64));

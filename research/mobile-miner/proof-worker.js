@@ -10,9 +10,9 @@ self.onmessage=async({data})=>{
   const starting=!engine;
   if(starting){
    progress("memuat skrip");
-   importScripts("./mobile-probe.js");
+   if(!data.wasmBinary)importScripts("./mobile-probe.js");
    progress("memulai WebAssembly");
-   engine=await createMobileProbe();
+   engine=await createMobileProbe(data.wasmBinary?{wasmBinary:data.wasmBinary}:undefined);
    ptr=engine._malloc(184);if(!ptr)throw Error("allocation failed");
   }
   if(!key||!key.every((v,i)=>v===k[i])){

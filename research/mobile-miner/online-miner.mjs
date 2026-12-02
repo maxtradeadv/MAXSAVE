@@ -7,6 +7,7 @@ import {replayPair} from "./parallel-replay.mjs";
 import {GATEWAY_BASES,createGatewayClient,readGatewayJSON} from "./gateways.mjs";
 import {chainstateCache} from "./chainstate-cache.mjs";
 import {cachedProofVerifier} from "./proof-cache.mjs";
+import {createProofWorker} from "./proof-worker-client.mjs";
 const enc=new TextEncoder(),now=()=>BigInt(Math.floor(Date.now()/1000));
 const b64=b=>btoa(Array.from(b,x=>String.fromCharCode(x)).join(""));
 const from64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
@@ -64,8 +65,8 @@ const timing=ms=>Number.isFinite(ms)?Math.round(ms)+" ms":"—";
 function stop(reason="Dihentikan"){
  if(typeof reason!=="string")reason="Dihentikan";
  if(!active)return;
- const s=active,m=s.metrics;s.cancelled=true;s.abort.abort();s.worker?.terminate();s.reject?.(Error("Stopped"));s.extraClose?.();clearInterval(s.clock);s.cache?.close();render(s);
- el("summary-text").textContent=["MAXSAVE Mobile · Mining Session Summary","Status: "+reason,"Durasi: "+el("duration").textContent,"Inisialisasi/sinkronisasi awal: "+(m.readyMs==null?"belum selesai":duration(m.readyMs)),"API ready: "+timing(m.apiMs),"Cache ready (overlap): "+timing(m.cacheReadyMs),"Checkpoint lokal: "+(m.checkpointStatus||"belum diperiksa"),"Replay: "+timing(m.replayMs)+" · "+(m.replayed||0)+" frame","Incremental sync: "+timing(m.syncMs),"RandomX request startup: "+timing(m.startupHashMs)+" · "+(m.startupHashes||0)+" hash","Hashrate rata-rata aktif: "+el("online-rate").textContent,"Hashrate maksimum: "+el("peak").textContent,"Worker mode: "+(m.workerMode||"1"),"Total hash: "+m.hashes,"Blok ditemukan: "+m.discovered,"Diterima relay: "+m.accepted,"Stale / ditolak: "+m.stale+" / "+m.rejected,"Retry koneksi / RandomX: "+m.reconnects+" / "+m.recoveries,"Height terverifikasi: "+el("online-height").textContent,"Reward sesi pada chain aktif lokal: "+el("session-reward").textContent,"Saldo terakhir: "+el("online-balance").textContent,"Error terakhir: "+(m.lastError||"—")].join("\n");
+ const s=active,m=s.metrics;s.cancelled=true;s.abort.abort();s.reject?.(Error("Stopped"));s.worker?.close();s.extraClose?.();clearInterval(s.clock);s.cache?.close();render(s);
+ el("summary-text").textContent=["MAXSAVE Mobile · Mining Session Summary","Status: "+reason,"Durasi: "+el("duration").textContent,"Inisialisasi/sinkronisasi awal: "+(m.readyMs==null?"belum selesai":duration(m.readyMs)),"API ready: "+timing(m.apiMs),"Cache ready (overlap): "+timing(m.cacheReadyMs),"Checkpoint lokal: "+(m.checkpointStatus||"belum diperiksa"),"Replay: "+timing(m.replayMs)+" · "+(m.replayed||0)+" frame","Incremental sync: "+timing(m.syncMs),"RandomX request startup: "+timing(m.startupHashMs)+" · "+(m.startupHashes||0)+" hash","Hashrate rata-rata aktif: "+el("online-rate").textContent,"Hashrate maksimum: "+el("peak").textContent,"Worker mode: "+(m.workerMode||"1")+(m.cachedWorker?" (cache offline)":""),"Total hash: "+m.hashes,"Blok ditemukan: "+m.discovered,"Diterima relay: "+m.accepted,"Stale / ditolak: "+m.stale+" / "+m.rejected,"Retry koneksi / RandomX: "+m.reconnects+" / "+m.recoveries,"Height terverifikasi: "+el("online-height").textContent,"Reward sesi pada chain aktif lokal: "+el("session-reward").textContent,"Saldo terakhir: "+el("online-balance").textContent,"Error terakhir: "+(m.lastError||"—")].join("\n");
  el("summary").hidden=false;active=null;el("online-start").disabled=!secureMining||document.hidden;el("online-stop").disabled=true;el("online-address").disabled=false;if(el("dual-worker"))el("dual-worker").disabled=!secureMining||!dualSupported;display(reason);
 }
 if(el("copy-summary"))el("copy-summary").onclick=async()=>{try{await navigator.clipboard.writeText(el("summary-text").textContent);el("copy-status").textContent="Disalin";}catch{el("copy-status").textContent="Pilih dan salin teks summary secara manual.";}};
@@ -87,23 +88,31 @@ async function run(state,address){
   },
  });
  const api=gateway.api;
- function hashOnce(key,raw){
+ async function openWorker(){
+  const offline=navigator.onLine===false||(m.readyMs!==null&&!online);
+  const handle=await createProofWorker(offline);
+  try{check();}catch(error){handle.close();throw error;}
+  return handle;
+ }
+ async function hashOnce(key,raw){
   check();
   if(!worker){
-   try{worker=new Worker(new URL("./proof-worker.js",import.meta.url));state.worker=worker;}
-   catch(e){return Promise.reject(Error("RandomX · membuka worker · "+e.message));}
+   try{
+    worker=await openWorker();state.worker=worker;
+    m.cachedWorker=worker.cached;
+   }catch(error){throw Error("RandomX · membuka worker · "+error.message);}
   }
   return new Promise((resolve,reject)=>{
    const id=++seq;
-   let phase="membuka worker";
+   let phase=worker.cached?"membuka worker dari cache":"membuka worker";
    const workerError=detail=>Error("RandomX · "+phase+" · "+(detail||"worker berhenti"));
    const timer=setTimeout(()=>fail(workerError("waktu habis")),120000);
-   function fail(e){clearTimeout(timer);state.reject=null;worker?.terminate();worker=null;state.worker=null;reject(e);}
+   function fail(e){clearTimeout(timer);state.reject=null;worker?.close();worker=null;state.worker=null;reject(e);}
    state.reject=fail;
-   worker.onmessage=e=>{if(e.data.id===id&&e.data.phase){phase=e.data.phase;return;}if(e.data.id!==id||e.data.error){fail(workerError(e.data.error||"Unexpected proof response"));return;}try{const d=e.data.digest instanceof Uint8Array?e.data.digest:unhex(e.data.digest);if(d.length!==32)throw Error("Digest size");clearTimeout(timer);state.reject=null;resolve(d);}catch(err){fail(err);}};
-   worker.onerror=e=>fail(workerError(e.message));
-   worker.onmessageerror=()=>fail(workerError("respons worker tidak dapat dibaca"));
-   try{worker.postMessage({id,key,raw,diagnostics:true});}catch(e){fail(workerError(e.message));}
+   worker.worker.onmessage=e=>{if(e.data.id===id&&e.data.phase){phase=e.data.phase;return;}if(e.data.id!==id||e.data.error){fail(workerError(e.data.error||"Unexpected proof response"));return;}try{const d=e.data.digest instanceof Uint8Array?e.data.digest:unhex(e.data.digest);if(d.length!==32)throw Error("Digest size");clearTimeout(timer);state.reject=null;resolve(d);}catch(err){fail(err);}};
+   worker.worker.onerror=e=>fail(workerError(e.message));
+   worker.worker.onmessageerror=()=>fail(workerError("respons worker tidak dapat dibaca"));
+   try{worker.post({id,key,raw,diagnostics:true});}catch(e){fail(workerError(e.message));}
   });
  }
  async function hash(key,raw){
@@ -113,19 +122,19 @@ async function run(state,address){
   }
  }
  let extra=null,extraReject=null,extraId=0;
- function closeExtra(){extra?.terminate();extra=null;const reject=extraReject;extraReject=null;reject?.(Error("Extra worker stopped"));}
+ function closeExtra(){extra?.close();extra=null;const reject=extraReject;extraReject=null;reject?.(Error("Extra worker stopped"));}
  state.extraClose=closeExtra;
- function extraHash(key,raw){
+ async function extraHash(key,raw){
   check();
-  if(!extra)extra=new Worker("./proof-worker.js");
+  if(!extra)extra=await openWorker();
   return new Promise((resolve,reject)=>{
    const id=++extraId;
    const timer=setTimeout(()=>fail(Error("Extra worker timeout")),30000);
    function fail(e){clearTimeout(timer);extraReject=null;closeExtra();reject(e);}
    extraReject=fail;
-   extra.onmessage=e=>{if(e.data.id!==id||e.data.error||!(e.data.digest instanceof Uint8Array)||e.data.digest.length!==32){fail(Error(e.data.error||"Extra worker invalid response"));return;}clearTimeout(timer);extraReject=null;resolve(e.data.digest);};
-   extra.onerror=e=>fail(Error(e.message||"Extra worker failed"));
-   try{extra.postMessage({id,key,raw});}catch(e){fail(e);}
+   extra.worker.onmessage=e=>{if(e.data.id!==id||e.data.error||!(e.data.digest instanceof Uint8Array)||e.data.digest.length!==32){fail(Error(e.data.error||"Extra worker invalid response"));return;}clearTimeout(timer);extraReject=null;resolve(e.data.digest);};
+   extra.worker.onerror=e=>fail(Error(e.message||"Extra worker failed"));
+   try{extra.post({id,key,raw});}catch(e){fail(e);}
   });
  }
  let lookupProof=null,checkpoint=null,savedCursor=0;
