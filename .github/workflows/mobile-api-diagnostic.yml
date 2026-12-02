@@ -37,7 +37,18 @@ jobs:
             get "$mobile/$name" "$results/$name"
             cmp "research/mobile-miner/$name" "$results/$name"
           done
-          (cd "$results" && sha256sum index.html online-miner.mjs chainstate-cache.mjs proof-cache.mjs)
+          for name in proof-worker.js mobile-probe.js mobile-probe.wasm; do
+            curl --fail --silent --show-error --max-time 15 --retry 2 \
+              --dump-header "$results/$name.headers" "$mobile/$name" -o "$results/$name"
+          done
+          cmp research/mobile-miner/proof-worker.js "$results/proof-worker.js"
+          for name in proof-worker.js mobile-probe.js; do
+            grep -iE '^content-type: *(application|text)/(java|ecma)script([;[:space:]]|$)' "$results/$name.headers"
+            node --check "$results/$name"
+          done
+          grep -iE '^content-type: *application/wasm([;[:space:]]|$)' "$results/mobile-probe.wasm.headers"
+          node -e 'new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))' "$results/mobile-probe.wasm"
+          (cd "$results" && sha256sum index.html online-miner.mjs chainstate-cache.mjs proof-cache.mjs proof-worker.js mobile-probe.js mobile-probe.wasm)
 
           for host in coin mobile; do
             base="https://$host.maxsave.workers.dev/api/v2"

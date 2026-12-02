@@ -89,15 +89,21 @@ async function run(state,address){
  const api=gateway.api;
  function hashOnce(key,raw){
   check();
-  if(!worker){worker=new Worker("./proof-worker.js");state.worker=worker;}
+  if(!worker){
+   try{worker=new Worker(new URL("./proof-worker.js",import.meta.url));state.worker=worker;}
+   catch(e){return Promise.reject(Error("RandomX · membuka worker · "+e.message));}
+  }
   return new Promise((resolve,reject)=>{
    const id=++seq;
-   const timer=setTimeout(()=>fail(Error("RandomX timeout")),120000);
+   let phase="membuka worker";
+   const workerError=detail=>Error("RandomX · "+phase+" · "+(detail||"worker berhenti"));
+   const timer=setTimeout(()=>fail(workerError("waktu habis")),120000);
    function fail(e){clearTimeout(timer);state.reject=null;worker?.terminate();worker=null;state.worker=null;reject(e);}
    state.reject=fail;
-   worker.onmessage=e=>{if(e.data.id!==id||e.data.error){fail(Error(e.data.error||"Unexpected proof response"));return;}try{const d=e.data.digest instanceof Uint8Array?e.data.digest:unhex(e.data.digest);if(d.length!==32)throw Error("Digest size");clearTimeout(timer);state.reject=null;resolve(d);}catch(err){fail(err);}};
-   worker.onerror=e=>fail(Error(e.message||"Worker failed"));
-   try{worker.postMessage({id,key,raw});}catch(e){fail(e);}
+   worker.onmessage=e=>{if(e.data.id===id&&e.data.phase){phase=e.data.phase;return;}if(e.data.id!==id||e.data.error){fail(workerError(e.data.error||"Unexpected proof response"));return;}try{const d=e.data.digest instanceof Uint8Array?e.data.digest:unhex(e.data.digest);if(d.length!==32)throw Error("Digest size");clearTimeout(timer);state.reject=null;resolve(d);}catch(err){fail(err);}};
+   worker.onerror=e=>fail(workerError(e.message));
+   worker.onmessageerror=()=>fail(workerError("respons worker tidak dapat dibaca"));
+   try{worker.postMessage({id,key,raw,diagnostics:true});}catch(e){fail(workerError(e.message));}
   });
  }
  async function hash(key,raw){
