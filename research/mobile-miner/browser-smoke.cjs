@@ -14,7 +14,9 @@ const server=http.createServer((req,res)=>{
  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
  try{
   for(const type of [chromium,webkit]){
+   console.log(type.name(),"starting browser smoke test");
    const browser=await type.launch({headless:true});
+   let releaseBlock;
    try{
     const page=await browser.newPage({viewport:{width:390,height:844}});
     await page.goto("http://127.0.0.1:"+server.address().port);
@@ -38,7 +40,7 @@ const server=http.createServer((req,res)=>{
     const dashboard=fs.readFileSync(path.join(root,"../research/mobile-miner/dashboard.html"),"utf8");
     await page.route("**/startup-dashboard.html",route=>route.fulfill({contentType:"text/html",body:dashboard}));
     const genesis=await page.evaluate(async()=> (await import("./header-chain.mjs")).genesis());
-    let mode="wrong",blockCalls=0,releaseBlock;
+    let mode="wrong",blockCalls=0;
     const held=new Promise(resolve=>{releaseBlock=resolve;});
     await page.route("**/api/v2/status",route=>route.fulfill({json:{genesis:mode==="wrong"?"wrong":genesis,emission_version:4,database_ok:true,token_required:false}}));
     await page.route("**/api/v2/blocks?*",async route=>{blockCalls++;await held;await route.abort().catch(()=>{});});
@@ -67,7 +69,7 @@ const server=http.createServer((req,res)=>{
     assert.equal(rows.length,0);
     console.log(type.name(),"PASS startup wrong-network rejection, corrupt cache fallback, stop during startup");
 
-   }finally{await browser.close();}
+   }finally{releaseBlock?.();await browser.close();}
   }
  }finally{server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
