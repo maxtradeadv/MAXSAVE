@@ -63,6 +63,7 @@ async function run(){
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
   const engines=process.env.MAXSAVE_CHROMIUM_PATH?[chromium]:[chromium,webkit];
   for(const engine of engines){
+   console.log(engine.name(),"starting offline mining and reconnect test");
    online=true;rows=[];allowServiceWorker=true;
    const browser=await engine.launch({executablePath:process.env.MAXSAVE_CHROMIUM_PATH});
    try{

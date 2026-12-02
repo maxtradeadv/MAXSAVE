@@ -117,9 +117,26 @@ jobs:
         run: |
           cp research/mobile-miner/offline-smoke.cjs research/mobile-miner/offline-mining-smoke.cjs /tmp/mobile-browser-test/
           cd /tmp/mobile-browser-test
-          node offline-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview" \
+          run_check() {
+            local log status message
+            log=$(mktemp)
+            if node "$@" > "$log" 2>&1; then
+              cat "$log"
+              return
+            else
+              status=$?
+            fi
+            cat "$log"
+            message=$(tail -30 "$log")
+            message=${message//\%/%25}
+            message=${message//$'\n'/%0A}
+            message=${message//$'\r'/%0D}
+            printf '::error title=%s::%s\n' "$1" "$message"
+            return "$status"
+          }
+          run_check offline-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview" \
             "$GITHUB_WORKSPACE/research/mobile-miner/package-offline.py" offline-proof-vectors.json
-          node offline-mining-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview" \
+          run_check offline-mining-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview" \
             "$GITHUB_WORKSPACE/research/mobile-miner/package-offline.py"
       - name: Validate isolated mobile Worker configuration
         run: npx --yes wrangler@4.166.0 deploy --config wrangler.mobile.jsonc --dry-run --outdir /tmp/mobile-worker

@@ -59,6 +59,7 @@ async function run(){
   execFileSync("python3",[packager,root]);
   const engines=process.env.MAXSAVE_CHROMIUM_PATH?[chromium]:[chromium,webkit];
   for(const engine of engines){
+   console.log(engine.name(),"starting cached dashboard outage test");
    outage=false;
    gatewayRequests.length=0;
    const browser=await engine.launch({executablePath:process.env.MAXSAVE_CHROMIUM_PATH});
