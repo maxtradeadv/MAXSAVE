@@ -19,6 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          ref: research/mobile-miner
           persist-credentials: false
       - name: Verify production assets and both relay APIs with read-only requests
         shell: bash
