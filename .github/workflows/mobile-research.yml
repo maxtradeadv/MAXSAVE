@@ -33,6 +33,7 @@ jobs:
           node /tmp/wasm-probe.js
   compile-light:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: mymindstorm/setup-emsdk@v14
@@ -83,13 +84,21 @@ jobs:
           node --check mobile-preview/browser-worker.js
           node --check mobile-preview/online-miner.mjs
           node --check research/mobile-miner/mobile-relay.mjs
-      - name: Browser smoke test with Chromium and WebKit
+      - name: Install Playwright test runner
+        timeout-minutes: 4
         run: |
           mkdir -p /tmp/mobile-browser-test
           cp research/mobile-miner/browser-smoke.cjs /tmp/mobile-browser-test/
           cd /tmp/mobile-browser-test
           npm install --no-save playwright@1.55.0
-          npx playwright install --with-deps chromium webkit
+      - name: Install Chromium and WebKit
+        timeout-minutes: 8
+        working-directory: /tmp/mobile-browser-test
+        run: npx playwright install --with-deps chromium webkit
+      - name: Browser smoke test with Chromium and WebKit
+        timeout-minutes: 7
+        working-directory: /tmp/mobile-browser-test
+        run: |
           node browser-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview"
       - name: Package public online dashboard (remove internal test fixtures)
         run: |
@@ -104,6 +113,7 @@ jobs:
           python3 research/mobile-miner/package-offline.py mobile-preview
           node --check mobile-preview/offline-sw.js
       - name: Verify mobile dashboard during origin outage
+        timeout-minutes: 8
         run: |
           cp research/mobile-miner/offline-smoke.cjs research/mobile-miner/offline-mining-smoke.cjs /tmp/mobile-browser-test/
           cd /tmp/mobile-browser-test
