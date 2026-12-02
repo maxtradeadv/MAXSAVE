@@ -20,6 +20,7 @@ const server=http.createServer((request,response)=>{
   return;
  }
  if(outage){response.writeHead(503).end();return;}
+ if(request.url==="/index.html"){response.writeHead(307,{Location:"/"}).end();return;}
  const filename=request.url==="/"?"/index.html":request.url;
  if(!/^\/[a-zA-Z0-9_.-]+$/.test(filename)){response.writeHead(404).end();return;}
  const asset=path.join(root,filename.slice(1));
@@ -71,7 +72,7 @@ async function run(){
     const apiStatus=()=>page.evaluate(async()=> (await fetch("/api/v2/status")).status);
     assert.equal(await apiStatus(),200);
     outage=true;
-    await page.reload();
+    await page.goto(origin+"/index.html");
     assert.equal(await page.locator("#online-start").isEnabled(),true);
     const cached=await page.evaluate(async()=>{
      const gateway=await import("./gateways.mjs");
