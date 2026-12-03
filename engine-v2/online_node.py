@@ -285,7 +285,7 @@ def main():
         from verified_proof_cache import VerifiedProofCache
         from chainstate_store import runtime_checkpoint
         checkpoint = None
-        use_checkpoint = independent if a.secure_resume is None else a.secure_resume
+        use_checkpoint = (cloud or independent) if a.secure_resume is None else a.secure_resume
         if use_checkpoint:
             try:
                 checkpoint = runtime_checkpoint(a.data_dir/"chainstate",a.native,True)
@@ -296,12 +296,13 @@ def main():
         with ExitStack() as stack:
             cache=VerifiedProofCache(a.data_dir/"verified-proof-cache",a.native) if a.verified_proof_cache else None
             verify=stack.enter_context(Verifier(a.native,cache))
-            log("net","loading local journal · verifying RandomX history")
+            log("net","loading local journal")
             last_replay_report=time.monotonic()
             with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=not cloud or checkpoint is not None,checkpoint=checkpoint,checkpoint_interval=32 if checkpoint is not None else 0,replay_progress=report_replay) as db, ExitStack() as services:
+                if db.restored_sequence or a.secure_resume:
+                    log("net","authenticated checkpoint sequence %d"%db.restored_sequence)
                 local_height=db.chain.entries[db.chain.tip].height
                 log("net",f"local journal ready · height {local_height} · checking network")
-                if a.secure_resume:log("net","authenticated checkpoint sequence %d"%db.restored_sequence)
                 if a.serve_peer is not None:
                     from peer_service import PeerService
                     listener=services.enter_context(PeerService(("127.0.0.1",a.serve_peer),db,GENESIS))

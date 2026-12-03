@@ -59,6 +59,36 @@ class DesktopOfflineMiningTest(unittest.TestCase):
     def test_default_miner_restarts_with_validated_legacy_journal_while_offline(self):
         self.run_outage_scenario(start_offline=True)
 
+    def test_default_cloud_checkpoint_skips_previously_verified_proofs_on_restart(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            native = root / "test-engine"
+            native.write_bytes(b"test fingerprint")
+            with ResearchJournal(root / "v2.sqlite3", online_node.GENESIS, online_node.GENESIS_TIME,
+                                 online_node.INITIAL_TARGET, digest, pow_limit=online_node.POW_LIMIT) as journal:
+                journal.accept(first_block().encode(), PAYLOAD, local_time=START)
+
+            args = ["miner", "--native", str(native), "--address", ADDRESS,
+                    "--data-dir", folder, "--wallet-data-dir", folder]
+            with patch.object(sys, "argv", args), \
+                    patch.object(online_node.CloudMinerRelay, "request", side_effect=TimeoutError), \
+                    patch.object(online_node, "Verifier") as verifier, \
+                    patch.object(online_node, "MiningScheduler") as scheduler:
+                proof = verifier.return_value.__enter__.return_value
+                proof.side_effect = digest
+                scheduler.return_value.__enter__.return_value.set_job.side_effect = KeyboardInterrupt
+                with redirect_stdout(StringIO()), self.assertRaises(KeyboardInterrupt):
+                    online_node.main()
+                proof.assert_called_once()
+                proof.reset_mock()
+
+                output = StringIO()
+                with redirect_stdout(output), self.assertRaises(KeyboardInterrupt):
+                    online_node.main()
+                proof.assert_not_called()
+                self.assertIn("authenticated checkpoint sequence 1", output.getvalue())
+                self.assertIn("local provisional · height 1", output.getvalue())
+
     def test_native_timeout_during_outage_keeps_journal_and_retries_mining(self):
         self.run_outage_scenario(start_offline=False, interrupt_mining=True)
 
@@ -144,7 +174,7 @@ class DesktopOfflineMiningTest(unittest.TestCase):
                     online_node.main()
 
             self.assertEqual(slices, [not start_offline, False, False, True])
-            self.assertIn("loading local journal · verifying RandomX history", output.getvalue())
+            self.assertIn("loading local journal", output.getvalue())
             self.assertIn("initializing RandomX mining session", output.getvalue())
             if start_offline:
                 self.assertIn("local journal replay · verified sequence 1", output.getvalue())
