@@ -27,23 +27,31 @@ jobs:
           results=$(mktemp -d)
           trap 'rm -rf "$results"' EXIT
           get() {
-            curl --fail --silent --show-error --max-time 15 --retry 2 --retry-max-time 40 "$1" -o "$2"
+            curl --fail --silent --show-error --location --proto-redir '=https' \
+              --max-time 15 --retry 2 --retry-max-time 40 "$1" -o "$2"
+          }
+          compare_asset() {
+            local source=$1 url=$2 live=$3
+            if ! get "$url" "$live"; then
+              echo "::error file=$source::Failed to download $url"
+              return 1
+            fi
+            if ! cmp -s "$source" "$live"; then
+              echo "::error file=$source::Live bytes differ at $url. $(sha256sum "$source" "$live" | awk '{print $1}' | paste -sd ' ' -)"
+              return 1
+            fi
           }
 
           coin=https://coin.maxsave.workers.dev
-          get "$coin/" "$results/coin-index.html"
-          cmp pwa/index.html "$results/coin-index.html"
+          compare_asset pwa/index.html "$coin/" "$results/coin-index.html"
           for name in wallet.html sw.js; do
-            get "$coin/$name" "$results/coin-$name"
-            cmp "pwa/$name" "$results/coin-$name"
+            compare_asset "pwa/$name" "$coin/$name" "$results/coin-$name"
           done
 
           mobile=https://mobile.maxsave.workers.dev
-          get "$mobile/" "$results/index.html"
-          cmp research/mobile-miner/dashboard.html "$results/index.html"
+          compare_asset research/mobile-miner/dashboard.html "$mobile/" "$results/index.html"
           for name in online-miner.mjs chainstate-cache.mjs proof-cache.mjs; do
-            get "$mobile/$name" "$results/$name"
-            cmp "research/mobile-miner/$name" "$results/$name"
+            compare_asset "research/mobile-miner/$name" "$mobile/$name" "$results/$name"
           done
           for name in proof-worker.js mobile-probe.js mobile-probe.wasm; do
             curl --fail --silent --show-error --max-time 15 --retry 2 \
