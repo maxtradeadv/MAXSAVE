@@ -2,10 +2,10 @@ name: MAXSAVE miner packages
 on:
   workflow_dispatch:
   push:
-    branches: [fix/online-readiness, research/decentralized-v2]
+    branches: [main, fix/online-readiness, research/decentralized-v2]
     paths: ['engine-v2/**', 'scripts/native-release-manifest.py', '.github/workflows/miner-packages.yml']
   pull_request:
-    branches: [research/decentralized-v2]
+    branches: [main, research/decentralized-v2]
     paths: ['engine-v2/**', 'scripts/native-release-manifest.py', '.github/workflows/miner-packages.yml']
 permissions:
   contents: read
@@ -66,7 +66,7 @@ jobs:
           if-no-files-found: error
 
   verify-preview:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/research/decentralized-v2'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/research/decentralized-v2'
     needs: build
     runs-on: ubuntu-24.04
     steps:

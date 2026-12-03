@@ -1,8 +1,8 @@
 # Mining perdana MAXSAVE di testnet lokal
 
-Gunakan Git dan Python 3.8 atau lebih baru. Untuk mengikuti panduan PWA v29,
-mulai dari branch `fix/online-readiness`. Untuk mencoba profil Discovery,
-ikuti [panduan Discovery](DISCOVERY_TESTNET.md).
+Gunakan Git dan Python 3.8 atau lebih baru. Panduan ini memakai checkout
+default repositori MAXSAVE. Untuk mencoba profil Discovery, ikuti
+[panduan Discovery](DISCOVERY_TESTNET.md).
 
 ## Persiapan komputer baru
 
@@ -35,7 +35,7 @@ Tidak perlu GPU khusus, ASIC, Node.js atau Xcode lengkap.
 ## Instal miner dan wallet
 
 ```bash
-git clone --branch fix/online-readiness https://github.com/maxtradeadv/MAXSAVE.git
+git clone https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
