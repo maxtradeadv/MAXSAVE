@@ -1,0 +1,94 @@
+name: Mobile live API diagnostic
+
+on:
+  push:
+    branches: [main, research/mobile-miner]
+    paths: ['.github/workflows/mobile-api-diagnostic.yml']
+  pull_request:
+    branches: [main, research/mobile-miner]
+    paths: ['.github/workflows/mobile-api-diagnostic.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify production assets and both relay APIs with read-only requests
+        shell: bash
+        run: |
+          set -euo pipefail
+          results=$(mktemp -d)
+          trap 'rm -rf "$results"' EXIT
+          get() {
+            curl --fail --silent --show-error --location --proto-redir '=https' \
+              --max-time 15 --retry 2 --retry-max-time 40 "$1" -o "$2"
+          }
+          compare_asset() {
+            local source=$1 url=$2 live=$3
+            if ! get "$url" "$live"; then
+              echo "::error file=$source::Failed to download $url"
+              return 1
+            fi
+            if ! cmp -s "$source" "$live"; then
+              echo "::error file=$source::Live bytes differ at $url. $(sha256sum "$source" "$live" | awk '{print $1}' | paste -sd ' ' -)"
+              return 1
+            fi
+          }
+
+          coin=https://coin.maxsave.workers.dev
+          compare_asset pwa/index.html "$coin/" "$results/coin-index.html"
+          for name in wallet.html sw.js; do
+            compare_asset "pwa/$name" "$coin/$name" "$results/coin-$name"
+          done
+
+          mobile=https://mobile.maxsave.workers.dev
+          compare_asset research/mobile-miner/dashboard.html "$mobile/" "$results/index.html"
+          for name in online-miner.mjs chainstate-cache.mjs proof-cache.mjs; do
+            compare_asset "research/mobile-miner/$name" "$mobile/$name" "$results/$name"
+          done
+          for name in proof-worker.js mobile-probe.js mobile-probe.wasm; do
+            curl --fail --silent --show-error --max-time 15 --retry 2 \
+              --dump-header "$results/$name.headers" "$mobile/$name" -o "$results/$name"
+          done
+          cmp research/mobile-miner/proof-worker.js "$results/proof-worker.js"
+          for name in proof-worker.js mobile-probe.js; do
+            grep -iE '^content-type: *(application|text)/(java|ecma)script([;[:space:]]|$)' "$results/$name.headers"
+            node --check "$results/$name"
+          done
+          grep -iE '^content-type: *application/wasm([;[:space:]]|$)' "$results/mobile-probe.wasm.headers"
+          node -e 'new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))' "$results/mobile-probe.wasm"
+          (cd "$results" && sha256sum index.html online-miner.mjs chainstate-cache.mjs proof-cache.mjs proof-worker.js mobile-probe.js mobile-probe.wasm)
+
+          for host in coin mobile; do
+            base="https://$host.maxsave.workers.dev/api/v2"
+            get "$base/status" "$results/$host-status.json"
+            get "$base/blocks?after=0" "$results/$host-blocks.json"
+          done
+          python3 - "$results" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+
+          results = Path(sys.argv[1])
+          status = {}
+          for host in ("coin", "mobile"):
+              status[host] = json.loads((results / f"{host}-status.json").read_text())
+              blocks = json.loads((results / f"{host}-blocks.json").read_text())
+              if status[host].get("database_ok") is not True or status[host].get("emission_version") != 4:
+                  raise SystemExit(f"{host}: relay not ready")
+              page = blocks.get("blocks")
+              if not isinstance(page, list):
+                  raise SystemExit(f"{host}: invalid block page")
+              print(f"{host}: API ready, {len(page)} blocks in first page")
+          genesis = status["coin"].get("genesis")
+          if not genesis or status["mobile"].get("genesis") != genesis:
+              raise SystemExit("Coin and mobile relay genesis differ")
+          print(f"Production assets matched and both relays report genesis {genesis}")
+          PY

@@ -1,0 +1,51 @@
+// The package build replaces this token with a digest of the dashboard assets.
+const CACHE_PREFIX = "maxsave-mobile-shell-";
+const CACHE = CACHE_PREFIX + "__MAXSAVE_ASSET_REVISION__";
+const INTEGRITY = __MAXSAVE_ASSET_INTEGRITY__;
+const root = new URL(self.registration.scope);
+const index = new URL("index.html", root);
+const ASSETS = [
+ "./", "browser.css", "manifest.webmanifest", "coin.png",
+ "icon-180.png", "icon-192.png", "icon-512.png", "online-miner.mjs",
+ "header-chain.mjs", "ledger.mjs", "emission.mjs", "block-cache.mjs",
+ "worker-policy.mjs", "parallel-replay.mjs", "gateways.mjs",
+ "chainstate-cache.mjs", "proof-cache.mjs", "proof-revision.mjs", "proof-worker-client.mjs",
+ "proof-worker.js", "mobile-probe.js", "mobile-probe.wasm",
+].map(path => new URL(path, root).href);
+
+function assetRequest(url, cache) {
+ // The origin redirects explicit index.html requests to the canonical scope URL.
+ const name = url === root.href ? "index.html" : url.slice(root.href.length);
+ const integrity = INTEGRITY[name];
+ if (!integrity) throw new Error("Missing offline asset digest");
+ return new Request(url, {cache,redirect:"error",integrity});
+}
+
+self.addEventListener("install", event => {
+ event.waitUntil(caches.open(CACHE).then(cache =>
+  cache.addAll(ASSETS.map(url => assetRequest(url, "reload")))
+ ));
+});
+
+self.addEventListener("activate", event => {
+ event.waitUntil((async()=>{
+  const names=await caches.keys();
+  await Promise.all(names.filter(name=>name.startsWith(CACHE_PREFIX)&&name!==CACHE)
+   .map(name=>caches.delete(name)));
+  await self.clients.claim();
+ })());
+});
+
+self.addEventListener("fetch", event => {
+ const request=event.request;
+ if(request.method!=="GET")return;
+ const url=new URL(request.url);
+ const home=request.mode==="navigate"&&(url.pathname===root.pathname||url.pathname===index.pathname);
+ if(url.origin!==root.origin||(!home&&!ASSETS.includes(url.href)))return;
+ event.respondWith(caches.open(CACHE).then(cache=>
+  cache.match(home?root.href:request).then(response=>{
+   if(response)return response;
+   return fetch(assetRequest(home?root.href:url.href));
+  })
+ ));
+});

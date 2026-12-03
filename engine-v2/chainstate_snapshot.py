@@ -1,0 +1,65 @@
+"""Local authenticated UTXO snapshot foundation; not a consensus checkpoint.
+
+Only export independently validated journal state. Import verifies against the
+local secret and explicit context; no startup replay bypass or network trust.
+"""
+import hashlib
+import hmac
+import json
+from maxsave.ledger import Coin, LedgerState
+from types import MappingProxyType
+
+MAX_SNAPSHOT_BYTES=16*1024*1024
+DOMAIN=b"MAXSAVE-local-chainstate-v1\x00"
+
+def _context(genesis,tip,rules):
+    if type(genesis) is not bytes or len(genesis)!=32 or type(tip) is not bytes or len(tip)!=32 or type(rules) is not bytes or len(rules)!=32:
+        raise ValueError("invalid chainstate context")
+    return DOMAIN+genesis+tip+rules
+
+def _tag(secret,context,raw):
+    if type(secret) is not bytes or len(secret)!=32:raise ValueError("invalid local secret")
+    return hmac.digest(secret,context+raw,"sha256")
+
+def encode_snapshot(entry,genesis,rules,secret):
+    if entry.state is None:raise ValueError("no ledger state")
+    state=entry.state
+    raw=json.dumps([entry.height,str(state.issued),state.pending_miner,[
+        [k,c.owner,str(c.atoms),c.unlock_height] for k,c in sorted(state.coins.items())
+    ]],separators=(",",":"),ensure_ascii=True).encode("ascii")
+    if len(raw)>MAX_SNAPSHOT_BYTES:raise ValueError("snapshot capacity")
+    return raw,_tag(secret,_context(genesis,entry.block_id,rules),raw)
+
+def decode_snapshot(raw,mac,*,genesis,tip,rules,secret,height):
+    from maxsave.annual_emission import CAP
+    from maxsave.signing import decode_hex
+    if type(raw) is not bytes or not 1<=len(raw)<=MAX_SNAPSHOT_BYTES or type(mac) is not bytes or len(mac)!=32:
+        raise ValueError("invalid snapshot frame")
+    if not hmac.compare_digest(mac,_tag(secret,_context(genesis,tip,rules),raw)):
+        raise ValueError("snapshot authentication failed")
+    saved_height,issued,miner,rows=json.loads(raw)
+    if type(saved_height) is not int or saved_height!=height or height<1:
+        raise ValueError("snapshot height mismatch")
+    def amount(value):
+        if not isinstance(value,str) or not 1<=len(value)<=18 or not value.isascii() or not value.isdecimal():
+            raise ValueError("invalid snapshot amount")
+        n=int(value)
+        if str(n)!=value or not 0<=n<=CAP:raise ValueError("invalid snapshot amount")
+        return n
+    issued=amount(issued)
+    decode_hex(miner,32)
+    coins={}
+    total=0
+    if not isinstance(rows,list):raise ValueError("invalid snapshot rows")
+    for ident,owner,atoms,unlock in rows:
+        if not isinstance(ident,str) or not 1<=len(ident)<=128 or ident in coins:
+            raise ValueError("invalid snapshot coin ID")
+        decode_hex(owner,32)
+        n=amount(atoms)
+        if not n or type(unlock) is not int or not 0<=unlock<=height+2:
+            raise ValueError("invalid snapshot coin")
+        coins[ident]=Coin(owner,n,unlock)
+        total+=n
+        if total>issued:raise ValueError("snapshot conservation")
+    if total!=issued:raise ValueError("snapshot conservation")
+    return LedgerState(issued,MappingProxyType(coins),miner)

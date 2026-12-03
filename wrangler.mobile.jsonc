@@ -1,0 +1,19 @@
+{
+  "name": "mobile",
+  "compatibility_date": "2026-11-23",
+  "workers_dev": true,
+  "assets": {
+    "directory": "./mobile-preview",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api/*"
+    ]
+  },
+  "main": "research/mobile-miner/mobile-relay.mjs",
+  "services": [
+    {
+      "binding": "COIN",
+      "service": "coin"
+    }
+  ]
+}

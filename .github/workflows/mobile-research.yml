@@ -1,0 +1,206 @@
+name: Mobile RandomX feasibility
+on:
+  push:
+    branches: [main, research/mobile-miner, research/mobile-dual-experiment]
+    paths: ['research/mobile-miner/**', '.github/workflows/mobile-research.yml', 'wrangler.mobile.jsonc']
+  pull_request:
+    branches: [main, research/mobile-miner, research/mobile-dual-experiment]
+    paths: ['research/mobile-miner/**', '.github/workflows/mobile-research.yml', 'wrangler.mobile.jsonc']
+  workflow_dispatch:
+    inputs:
+      deploy_mobile:
+        description: 'Publish tested benchmark to mobile Worker only'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  rounding:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Native rounding baseline
+        run: |
+          g++ -O2 -frounding-math research/mobile-miner/rounding_probe.cpp -o /tmp/native-probe
+          /tmp/native-probe
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: '3.1.64'
+      - name: Unmodified WASM rounding diagnostic (expected unsupported)
+        continue-on-error: true
+        run: |
+          em++ -O2 -frounding-math research/mobile-miner/rounding_probe.cpp -o /tmp/wasm-probe.js
+          node /tmp/wasm-probe.js
+  compile-light:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: '3.1.64'
+      - name: Fetch same RandomX revision as desktop
+        run: |
+          git clone https://github.com/tevador/RandomX.git upstream-randomx
+          git -C upstream-randomx checkout --detach aaafe71322df6602c21a5c72937ac284724ae561
+      - name: Build pinned Berkeley SoftFloat for WASM
+        run: |
+          git clone https://github.com/ucb-bar/berkeley-softfloat-3.git softfloat
+          git -C softfloat checkout --detach afdc157e71f0d97508301ac0965defead49c679b
+          make -C softfloat/build/Linux-x86_64-GCC -j2 COMPILE_C='emcc -c -DSOFTFLOAT_FAST_INT64 $(SOFTFLOAT_OPTS) $(C_INCLUDES) -O3 -flto -o $@' MAKELIB='emar crs $@'
+      - name: Build native reference before patching
+        run: |
+          cmake -S upstream-randomx -B build-native -DCMAKE_BUILD_TYPE=Release -DARCH=default
+          cmake --build build-native --target randomx --parallel 2
+          g++ -O2 -I upstream-randomx/src research/mobile-miner/parity_probe.cpp build-native/librandomx.a -pthread -o /tmp/native-parity
+          /tmp/native-parity > /tmp/native-hashes
+          g++ -O2 -I upstream-randomx/src research/mobile-miner/native-proof.cpp build-native/librandomx.a -pthread -o /tmp/native-proof
+      - name: Build SoftFloat-backed WASM RandomX
+        run: |
+          python3 research/mobile-miner/patch_softfloat.py upstream-randomx
+          emcmake cmake -S upstream-randomx -B build-wasm -DCMAKE_BUILD_TYPE=Release -DARCH=default -DCMAKE_C_FLAGS="-flto" -DCMAKE_CXX_FLAGS="-I$PWD/softfloat/source/include -flto"
+          cmake --build build-wasm --target randomx --parallel 2
+      - name: Link WASM diagnostic and compare exact V2 hashes
+        run: |
+          em++ -O3 -flto -I upstream-randomx/src research/mobile-miner/parity_probe.cpp build-wasm/librandomx.a softfloat/build/Linux-x86_64-GCC/softfloat.a -sINITIAL_MEMORY=335544320 -sALLOW_MEMORY_GROWTH=1 -o /tmp/wasm-parity.js
+          node /tmp/wasm-parity.js > /tmp/wasm-hashes
+          test "$(wc -l < /tmp/native-hashes)" -eq 8
+          test "$(wc -l < /tmp/wasm-hashes)" -eq 8
+          diff -u /tmp/native-hashes /tmp/wasm-hashes
+          echo "PASS: 8/8 exact RandomX v2 hashes"
+      - name: Build foreground browser benchmark
+        run: |
+          mkdir -p mobile-preview
+          cp research/mobile-miner/browser.html mobile-preview/index.html
+          cp research/mobile-miner/browser.css research/mobile-miner/browser-ui.js research/mobile-miner/browser-worker.js mobile-preview/
+          em++ -O3 -flto -I upstream-randomx/src research/mobile-miner/browser_probe.cpp build-wasm/librandomx.a softfloat/build/Linux-x86_64-GCC/softfloat.a --no-entry -sMODULARIZE=1 -sEXPORT_NAME=createMobileProbe -sENVIRONMENT=worker -sINITIAL_MEMORY=335544320 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=402653184 -sEXPORTED_FUNCTIONS='["_malloc","_free","_probe_init","_probe_hash","_probe_close"]' -o mobile-preview/mobile-probe.js
+          cp research/mobile-miner/{header-chain,ledger,emission,proof-integration,online-miner,block-cache,worker-policy,parallel-replay,gateways,proof-cache,chainstate-cache,proof-worker-client}.mjs research/mobile-miner/proof-worker.js mobile-preview/
+          python3 research/mobile-miner/proof-vectors.py /tmp/native-proof > mobile-preview/proof-vectors.json
+          python3 -m pip install -r requirements-local.txt
+          python3 research/mobile-miner/payment-vectors.py /tmp/native-proof > mobile-preview/payment-vectors.json
+          cp upstream-randomx/LICENSE mobile-preview/RandomX-LICENSE
+          cp softfloat/COPYING.txt mobile-preview/SoftFloat-LICENSE
+          node --check mobile-preview/browser-ui.js
+          node --check mobile-preview/browser-worker.js
+          node --check mobile-preview/online-miner.mjs
+          node --check research/mobile-miner/mobile-relay.mjs
+      - name: Install Playwright test runner
+        timeout-minutes: 4
+        run: |
+          mkdir -p /tmp/mobile-browser-test
+          cp research/mobile-miner/browser-smoke.cjs /tmp/mobile-browser-test/
+          cd /tmp/mobile-browser-test
+          npm install --no-save playwright@1.55.0
+      - name: Install Chromium and WebKit
+        timeout-minutes: 8
+        working-directory: /tmp/mobile-browser-test
+        run: npx playwright install --with-deps chromium webkit
+      - name: Browser smoke test with Chromium and WebKit
+        timeout-minutes: 7
+        working-directory: /tmp/mobile-browser-test
+        run: |
+          node browser-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview"
+      - name: Package public online dashboard (remove internal test fixtures)
+        run: |
+          cp research/mobile-miner/dashboard.html mobile-preview/index.html
+          cp research/mobile-miner/manifest.webmanifest mobile-preview/
+          cp pwa/{coin,icon-192,icon-512}.png mobile-preview/
+          python3 -m pip install Pillow
+          python3 -c 'from PIL import Image; Image.open("mobile-preview/icon-192.png").resize((180,180),Image.Resampling.LANCZOS).save("mobile-preview/icon-180.png")'
+          node --check mobile-preview/block-cache.mjs
+          cp mobile-preview/proof-vectors.json /tmp/mobile-browser-test/offline-proof-vectors.json
+          rm -f mobile-preview/browser-ui.js mobile-preview/browser-worker.js mobile-preview/proof-integration.mjs mobile-preview/proof-vectors.json mobile-preview/payment-vectors.json
+          python3 research/mobile-miner/package-offline.py mobile-preview
+          node --check mobile-preview/offline-sw.js
+      - name: Verify mobile dashboard during origin outage
+        timeout-minutes: 8
+        run: |
+          cp research/mobile-miner/offline-smoke.cjs research/mobile-miner/offline-mining-smoke.cjs /tmp/mobile-browser-test/
+          cd /tmp/mobile-browser-test
+          run_check() {
+            local log status message
+            log=$(mktemp)
+            if node "$@" > "$log" 2>&1; then
+              cat "$log"
+              return
+            else
+              status=$?
+            fi
+            cat "$log"
+            message=$(tail -30 "$log")
+            message=${message//\%/%25}
+            message=${message//$'\n'/%0A}
+            message=${message//$'\r'/%0D}
+            printf '::error title=%s::%s\n' "$1" "$message"
+            return "$status"
+          }
+          run_check offline-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview" \
+            "$GITHUB_WORKSPACE/research/mobile-miner/package-offline.py" offline-proof-vectors.json
+          run_check offline-mining-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview" \
+            "$GITHUB_WORKSPACE/research/mobile-miner/package-offline.py"
+      - name: Validate isolated mobile Worker configuration
+        run: npx --yes wrangler@4.166.0 deploy --config wrangler.mobile.jsonc --dry-run --outdir /tmp/mobile-worker
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maxsave-mobile-benchmark
+          path: mobile-preview/
+          if-no-files-found: error
+  header-parity:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install desktop reference dependencies
+        run: python -m pip install -r requirements-local.txt
+      - name: Test mobile gateway transport
+        run: node --test research/mobile-miner/gateways.test.mjs research/mobile-miner/proof-cache.test.mjs research/mobile-miner/chainstate-cache.test.mjs research/mobile-miner/proof-worker.test.mjs
+      - name: Compare browser and desktop header rules
+        run: |
+          python research/mobile-miner/header_vectors.py > /tmp/header-vectors.json
+          node research/mobile-miner/header-smoke.mjs /tmp/header-vectors.json
+      - name: Compare browser and desktop emission rules
+        run: |
+          python research/mobile-miner/emission_vectors.py > /tmp/emission-vectors.json
+          node research/mobile-miner/emission-smoke.mjs /tmp/emission-vectors.json
+      - name: Compare browser and desktop ledger accounting
+        run: node research/mobile-miner/ledger-smoke.mjs /tmp/header-vectors.json
+      - name: Compare signed transaction validation
+        run: |
+          python research/mobile-miner/transaction_vectors.py > /tmp/transaction-vectors.json
+          node research/mobile-miner/transaction-smoke.mjs /tmp/transaction-vectors.json
+  deploy-mobile:
+    concurrency:
+      group: maxsave-mobile-deployment
+      cancel-in-progress: false
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_mobile
+    needs: [rounding, compile-light, header-parity]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: maxsave-mobile-benchmark
+          path: mobile-preview
+      - name: Publish mobile frontend and restricted relay proxy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::CLOUDFLARE_API_TOKEN is missing"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::CLOUDFLARE_ACCOUNT_ID is missing"; exit 1; }
+          test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)" || { echo "::error::Stale build; refusing deployment"; exit 1; }
+          npx --yes wrangler@4.166.0 deploy --config wrangler.mobile.jsonc
+      - name: Verify live mobile API against coin network
+        run: |
+          curl --fail --retry 5 --retry-delay 3 --max-time 20 https://mobile.maxsave.workers.dev/api/v2/status -o /tmp/mobile-status.json
+          curl --fail --retry 3 --max-time 20 https://coin.maxsave.workers.dev/api/v2/status -o /tmp/coin-status.json
+          python3 -c 'import json; a=json.load(open("/tmp/mobile-status.json")); b=json.load(open("/tmp/coin-status.json")); assert a["genesis"]==b["genesis"] and a["database_ok"] is True and a["emission_version"]==4; print("Live mobile API OK")'
+          curl --fail --retry 3 --max-time 20 "https://mobile.maxsave.workers.dev/api/v2/blocks?after=0" -o /tmp/mobile-blocks.json
+          curl --fail --retry 3 --max-time 20 "https://mobile.maxsave.workers.dev/api/v2/mempool?after=0" -o /tmp/mobile-mempool.json
+          python -c 'import json; a=json.load(open("/tmp/mobile-mempool.json")); b=json.load(open("/tmp/coin-status.json")); assert a["genesis"]==b["genesis"] and a["validated_ledger"] is False and isinstance(a["packages"],list) and len(a["packages"])<=8'
+          python3 -c 'import json; assert isinstance(json.load(open("/tmp/mobile-blocks.json"))["blocks"],list)'

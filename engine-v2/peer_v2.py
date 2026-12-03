@@ -1,0 +1,351 @@
+"""Experimental v2 peer exchange. No remote ledger authority or consensus changes.
+
+Explicitly configured peers only. Transport uses existing v2 page format; peers
+must be independently validated. No automatic dialing of untrusted advertised URLs.
+"""
+import base64
+import binascii
+import json
+import socket
+from concurrent.futures import Future, wait
+from http.client import HTTPConnection, HTTPSConnection, HTTPException
+from threading import Lock, Thread
+from time import monotonic
+from hashlib import sha256
+from urllib.parse import urlsplit
+from urllib.error import HTTPError
+from pow_header_candidate import ResearchHeader
+from maxsave.public_mempool import package_bytes, package_id
+
+MAX_PAGE=8
+MAX_BODY=800000
+
+class PeerConnection:
+    """Bound the caller's wait and interrupt connected sockets on expiry."""
+
+    def __init__(self, url, timeout):
+        self.lock = Lock()
+        self.expired = False
+        self.socket = None
+        endpoint = urlsplit(url)
+        base = HTTPSConnection if endpoint.scheme == "https" else HTTPConnection
+        transport = self
+
+        class Connection(base):
+            def connect(self):
+                super().connect()
+                with transport.lock:
+                    if transport.expired:
+                        self.close()
+                        raise TimeoutError("peer request deadline exceeded")
+                    transport.socket = self.sock
+
+        self.connection = Connection(endpoint.hostname, endpoint.port, timeout=timeout)
+
+    def abort(self):
+        with self.lock:
+            self.expired = True
+            if self.socket is not None:
+                try:
+                    self.socket.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+    def fetch(self, url, path, data):
+        target = urlsplit(url + path)
+        request_path = target.path
+        if target.query:
+            request_path += "?" + target.query
+        try:
+            self.connection.request(
+                "GET" if data is None else "POST", request_path, body=data,
+                headers={"Content-Type": "application/json", "Accept": "application/json"},
+            )
+            with self.connection.getresponse() as response:
+                if 300 <= response.status < 400:
+                    raise ValueError("peer redirect rejected")
+                if not 200 <= response.status < 300:
+                    raise HTTPError(url + path, response.status, response.reason, response.headers, None)
+                raw = response.read(MAX_BODY + 1)
+            if len(raw) > MAX_BODY:
+                raise ValueError("peer response too large")
+            return raw
+        except ConnectionError:
+            # A forwarded port can still accept TCP when its receiver is down.
+            raise
+        except HTTPException as exc:
+            raise ValueError("invalid peer HTTP response") from exc
+        finally:
+            self.connection.close()
+
+
+def lan_address(value):
+    from ipaddress import IPv4Address, IPv4Network
+    try:addr=IPv4Address(value)
+    except (ValueError,TypeError):return False
+    return any(addr in IPv4Network(net) for net in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
+
+def peer_url(value,*,allow_lan=False):
+    u=urlsplit(value)
+    if u.scheme not in ("http","https") or not u.hostname or u.username or u.password or u.query or u.fragment or u.path.rstrip("/")!="/api/v2":
+        raise ValueError("invalid configured peer")
+    if u.scheme=="http" and u.hostname not in ("127.0.0.1","::1","localhost"):
+        if not (allow_lan and lan_address(u.hostname)):raise ValueError("non-loopback peer requires HTTPS or explicit research LAN mode")
+    return value.rstrip("/")+"/"
+
+class PeerClient:
+    def __init__(self,urls,genesis,timeout=5,*,allow_lan=False):
+        self.urls=tuple(dict.fromkeys(peer_url(u,allow_lan=allow_lan) for u in urls))
+        if not self.urls or len(self.urls)>8: raise ValueError("configure 1 to 8 peers")
+        self.genesis=genesis.hex()
+        self.timeout=timeout
+        self.requests = {}
+        self.retry_after = {}
+        self.request_lock = Lock()
+        self.cursors={u:0 for u in self.urls}
+        self.resumed=set()
+
+    def request(self,url,path,body=None):
+        data=None if body is None else json.dumps(body,separators=(",",":")).encode("ascii")
+        if url not in self.cursors:
+            raise ValueError("unconfigured peer")
+        with self.request_lock:
+            failures, retry_at = self.retry_after.get(url, (0, 0))
+            if monotonic() < retry_at:
+                raise TimeoutError("peer request cooldown")
+            previous = self.requests.get(url)
+            if previous is not None and not previous.done():
+                raise TimeoutError("previous peer request is still closing")
+            transport = PeerConnection(url, self.timeout)
+            result = Future()
+            self.requests[url] = result
+
+            def fetch():
+                try:
+                    result.set_result(transport.fetch(url, path, data))
+                except Exception as exc:
+                    result.set_exception(exc)
+
+            # System DNS can block beyond the socket timeout. Keep at most one
+            # outstanding request per configured peer, including during DNS.
+            Thread(target=fetch, daemon=True).start()
+        try:
+            # Python 3.8 futures raise a different TimeoutError from sockets.
+            done, _ = wait((result,), timeout=self.timeout)
+            if not done:
+                raise TimeoutError("peer request deadline exceeded")
+            raw = result.result()
+        except HTTPError:
+            # Application responses such as a missing block are not transport failures.
+            raise
+        except OSError as exc:
+            if isinstance(exc, TimeoutError):
+                transport.abort()
+            with self.request_lock:
+                failures = min(failures + 1, 6)
+                self.retry_after[url] = (failures, monotonic() + 2 ** (failures - 1))
+            raise
+        with self.request_lock:
+            self.retry_after.pop(url, None)
+        obj=json.loads(raw)
+        if not isinstance(obj,dict): raise ValueError("invalid peer response")
+        return obj
+
+    def _resume(self,journal,url):
+        # Only real journals opt into persistence; checkpoints are transport hints.
+        from pow_journal import ResearchJournal
+        if not isinstance(journal,ResearchJournal) or url in self.resumed:return
+        if self.cursors[url]==0:
+            saved=journal.load_peer_progress(url)
+            if saved is not None:
+                seq,ident,raw=saved
+                # A restarted/replaced peer can reuse its sequence numbers.
+                # Match the saved boundary against independently replayed local bytes.
+                rows=self.request(url,"blocks?after="+str(seq-1)).get("blocks")
+                if isinstance(rows,list) and 0<len(rows)<=MAX_PAGE:
+                    row=rows[0]
+                    if (isinstance(row,dict) and type(row.get("seq")) is int and row["seq"]==seq and row.get("id")==ident.hex() and row.get("parent")==ResearchHeader.decode(raw[:120]).parent.hex() and row.get("data")==base64.b64encode(raw).decode("ascii")):
+                        self.cursors[url]=seq
+        self.resumed.add(url)
+
+    def branch_locator(self,journal):
+        """Sparse recent-to-old local active IDs, always ending at genesis."""
+        chain=journal.chain
+        tip=chain._header_entry(chain.tip)
+        out=[]
+        height=tip.height
+        step=1
+        while height>0 and len(out)<11:
+            out.append(chain.ancestor(tip.block_id,height).block_id.hex())
+            if len(out) >= 6:
+                # Spend the remaining slots across older history, even when
+                # the chain is too long for fixed doubling to reach it.
+                height = max(0, height - max(step, (height + 1) // 2))
+            else:
+                height = max(0, height - step)
+            if 3 <= len(out) < 6:
+                step *= 2
+        out.append(self.genesis)
+        return out
+
+    def sync_branch(self,journal,url,now):
+        """One bounded active suffix page; never changes sequence cursor."""
+        from pow_journal import ResearchJournal
+        if not isinstance(journal,ResearchJournal):return
+        locator=self.branch_locator(journal)
+        try:
+            response=self.request(url,"branch?"+"&".join("id="+x for x in locator))
+        except HTTPError as exc:
+            if exc.code==404:return  # Legacy endpoint.
+            raise
+        if response.get("genesis")!=self.genesis or response.get("common") not in locator:
+            raise ValueError("invalid branch locator response")
+        parent=bytes.fromhex(response["common"])
+        rows=response.get("blocks")
+        if not isinstance(rows,list) or len(rows)>MAX_PAGE:raise ValueError("invalid branch page")
+        for row in rows:
+            data=row["data"]
+            if not isinstance(data,str) or len(data)>87600:raise ValueError("branch frame")
+            raw=base64.b64decode(data,validate=True)
+            if not 120<=len(raw)<=65656:raise ValueError("branch length")
+            header=ResearchHeader.decode(raw[:120])
+            if header.parent!=parent or header.block_id.hex()!=row["id"]:raise ValueError("branch linkage")
+            journal.accept(raw[:120],raw[120:],local_time=now)
+            parent=header.block_id
+
+    def recover_ancestors(self,journal,parent,now,budget):
+        """Bounded hash-addressed backfill from configured sources only."""
+        from pow_journal import ResearchJournal
+        if not isinstance(journal,ResearchJournal):return
+        pending=[]
+        seen=set()
+        while parent not in journal.chain.entries:
+            if parent in seen or len(pending)>=8:raise ValueError("ancestor depth limit")
+            seen.add(parent)
+            found=None
+            for url in self.urls:
+                if budget[0]<=0:raise ValueError("ancestor request budget")
+                budget[0]-=1
+                try:
+                    row=self.request(url,"block?id="+parent.hex())
+                    if row.get("genesis")!=self.genesis or row.get("id")!=parent.hex():raise ValueError("ancestor identity")
+                    data=row["data"]
+                    if not isinstance(data,str) or len(data)>87600:raise ValueError("ancestor frame")
+                    raw=base64.b64decode(data,validate=True)
+                    if not 120<=len(raw)<=65656:raise ValueError("ancestor length")
+                    header=ResearchHeader.decode(raw[:120])
+                    if header.block_id!=parent or sha256(raw[120:]).digest()!=header.payload_hash:raise ValueError("ancestor content")
+                    if header.timestamp>now+60:raise ValueError("ancestor future timestamp")
+                    found=(header,raw)
+                    break
+                except (OSError,ValueError,KeyError,TypeError,AttributeError,RecursionError):
+                    continue
+            if found is None:raise ValueError("missing ancestor")
+            header,raw=found
+            pending.append(raw)
+            parent=header.parent
+        for raw in reversed(pending):
+            journal.accept(raw[:120],raw[120:],local_time=now)
+
+    def _verified_peer_tip(self, journal, status):
+        # Legacy gateways can serve journal pages without a native tip attestation.
+        if status.get("branch_locator") is not True and not {"local_tip", "local_height"} <= status.keys():
+            return True
+        tip, height = status.get("local_tip"), status.get("local_height")
+        if not isinstance(tip, str) or len(tip) != 64 or type(height) is not int or height < 0:
+            return False
+        block_id = bytes.fromhex(tip)
+        if len(block_id) != 32:
+            return False
+        # A valid peer can be behind or on another validated branch.
+        return journal.chain._header_entry(block_id).height == height
+
+    def sync(self,journal,now,max_pages=8):
+        """Independent cursors; only advance after validation. Other peers survive failure."""
+        reachable=0
+        ancestor_budget=[16]
+        for url in self.urls:
+            try:
+                status=self.request(url,"status")
+                if status.get("genesis")!=self.genesis or status.get("emission_version")!=4 or status.get("database_ok") is not True:
+                    raise ValueError("wrong peer network")
+                if status.get("branch_locator") is True:
+                    self.sync_branch(journal,url,now)
+                self._resume(journal,url)
+                advertised=status.get("journal_sequence")
+                if type(advertised) is int and 0<=advertised<self.cursors[url]:
+                    # A peer whose local archive shrank must not appear caught up.
+                    # Sequence is untrusted transport metadata; replay validates every block.
+                    self.cursors[url]=0
+                caught_up=False
+                for _ in range(max_pages):
+                    rows=self.request(url,"blocks?after="+str(self.cursors[url])).get("blocks")
+                    if not isinstance(rows,list) or len(rows)>MAX_PAGE: raise ValueError("invalid peer page")
+                    # Cursor is transport metadata, never a statement of chain validity.
+                    if not rows:
+                        caught_up=not (type(advertised) is int and advertised>self.cursors[url])
+                        break
+                    for row in rows:
+                        seq=row["seq"]
+                        if type(seq) is not int or seq!=self.cursors[url]+1: raise ValueError("invalid cursor")
+                        data=row["data"]
+                        if not isinstance(data,str) or len(data)>87600: raise ValueError("invalid frame")
+                        raw=base64.b64decode(data,validate=True)
+                        if not 120<=len(raw)<=65656: raise ValueError("invalid frame length")
+                        header=ResearchHeader.decode(raw[:120])
+                        if header.block_id.hex()!=row["id"] or header.parent.hex()!=row["parent"]: raise ValueError("peer identity mismatch")
+                        self.recover_ancestors(journal,header.parent,now,ancestor_budget)
+                        journal.accept(raw[:120],raw[120:],local_time=now)
+                        from pow_journal import ResearchJournal
+                        if isinstance(journal,ResearchJournal):journal.save_peer_progress(url,seq,header.block_id)
+                        self.cursors[url]=seq
+                if caught_up and self._verified_peer_tip(journal, status):
+                    reachable += 1
+            except (OSError,ValueError,KeyError,TypeError,AttributeError,RecursionError):
+                # Do not skip failed row. Other peers can supply missing ancestors.
+                continue
+        return reachable
+
+    def publish(self,raw,payload,*,only=None):
+        ident=ResearchHeader.decode(raw).block_id.hex()
+        body={"genesis":self.genesis,"emission_version":4,"type":"block","data":base64.b64encode(raw+payload).decode("ascii")}
+        accepted=0
+        urls=self.urls if only is None else (only,)
+        if only is not None and only not in self.urls:raise ValueError("unconfigured delivery peer")
+        for url in urls:
+            try:
+                result=self.request(url,"blocks",body)
+                if result.get("cached") is True and result.get("id")==ident: accepted+=1
+            except (OSError,ValueError,KeyError,TypeError): continue
+        return accepted
+
+    def flush_deliveries(self,journal):
+        """Bounded per-peer retry; one failed endpoint cannot block another."""
+        for url in self.urls:
+            for ident,raw,payload in journal.pending_peer_delivery(url):
+                if not self.publish(raw,payload,only=url):break
+                journal.acknowledge_peer_delivery(url,ident)
+        journal.finish_peer_deliveries(self.urls)
+
+    def publish_package(self,package):
+        from maxsave.public_mempool import broadcast
+        accepted=0
+        for url in self.urls:
+            try:
+                broadcast(lambda path,body:self.request(url,path,body),package,bytes.fromhex(self.genesis))
+                accepted+=1
+            except (OSError,ValueError,KeyError,TypeError,AttributeError,RecursionError):continue
+        return accepted
+
+    def packages(self):
+        from maxsave.public_mempool import fetch_packages
+        seen=set(); out=[]
+        for url in self.urls:
+            try:
+                packages=fetch_packages(lambda path:self.request(url,path),bytes.fromhex(self.genesis))
+                for package in packages:
+                    ident=package_id(package)
+                    if ident not in seen and len(out)<64:
+                        seen.add(ident);out.append(package)
+            except (OSError,ValueError,KeyError,TypeError,RecursionError): continue
+        return out

@@ -1,0 +1,139 @@
+name: MAXSAVE miner packages
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, fix/online-readiness, research/decentralized-v2]
+    paths: ['engine-v2/**', 'scripts/native-release-manifest.py', '.github/workflows/miner-packages.yml']
+  pull_request:
+    branches: [main, research/decentralized-v2]
+    paths: ['engine-v2/**', 'scripts/native-release-manifest.py', '.github/workflows/miner-packages.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            platform: linux-x64
+          - os: windows-2025
+            platform: windows-x64
+          - os: macos-15-intel
+            platform: macos-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch pinned RandomX dependency
+        run: |
+          git clone https://github.com/tevador/RandomX.git upstream-randomx
+          git -C upstream-randomx checkout --detach aaafe71322df6602c21a5c72937ac284724ae561
+      - name: Build native engine
+        shell: bash
+        run: |
+          if [ "${RUNNER_OS}" = macOS ]; then
+            cmake -S engine-v2/native -B build-randomx -DRANDOMX_SOURCE="$PWD/upstream-randomx" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15
+          else
+            cmake -S engine-v2/native -B build-randomx -DRANDOMX_SOURCE="$PWD/upstream-randomx" -DCMAKE_BUILD_TYPE=Release
+          fi
+          cmake --build build-randomx --config Release --target maxsave-rx-light
+      - name: Package native engine and license
+        shell: bash
+        run: |
+          mkdir -p package
+          if [ "${RUNNER_OS}" = Windows ]; then
+            cp build-randomx/Release/maxsave-rx-light.exe package/
+          else
+            cp build-randomx/maxsave-rx-light package/
+          fi
+          cp upstream-randomx/LICENSE package/RandomX-LICENSE
+          git -C upstream-randomx rev-parse HEAD > package/randomx-revision.txt
+      - name: Smoke-test the packaged RandomX engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          engine=./package/maxsave-rx-light
+          if [ "$RUNNER_OS" = Windows ]; then engine="$engine.exe"; fi
+          digest=$("$engine" "$(printf '%064d' 0)" "$(printf '%0240d' 0)" | tr -d '\r')
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          printf 'RandomX V2 smoke digest: %s\n' "$digest"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maxsave-engine-${{ matrix.platform }}
+          path: package/
+          if-no-files-found: error
+
+  verify-preview:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/research/decentralized-v2'
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: maxsave-engine-*
+          path: packages
+      - name: Rehearse native signing and verify all platform archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --only-binary=:all: -r requirements-local.txt
+          mkdir dist
+          key_dir=$(mktemp -d)
+          trap 'rm -rf "$key_dir"' EXIT
+          openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$key_dir/private.pem"
+          openssl pkey -in "$key_dir/private.pem" -pubout -out "$key_dir/public.pem"
+          chmod 0755 packages/maxsave-engine-{linux-x64,macos-x64}/maxsave-rx-light
+          for platform in linux-x64 macos-x64 windows-x64; do
+            name="maxsave-engine-$platform"
+            (cd "packages/$name" && zip -q -r "../../dist/$name.zip" .)
+          done
+          python scripts/native-release-manifest.py sign "$GITHUB_SHA" dist "$key_dir/private.pem"
+          for platform in linux-x64 macos-x64 windows-x64; do
+            python scripts/native-release-manifest.py verify "$GITHUB_SHA" dist "$key_dir/public.pem" "$platform"
+          done
+          (cd dist && sha256sum *.zip > SHA256SUMS)
+          printf '%s\n' "$GITHUB_SHA" > dist/SOURCE-COMMIT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maxsave-native-preview-${{ github.sha }}
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS
+            dist/SOURCE-COMMIT
+          if-no-files-found: error
+
+  publish:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/research/decentralized-v2') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/fix/online-readiness')
+    permissions:
+      contents: write
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+      - name: Publish versioned public MAXSAVE engine packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for dir in packages/maxsave-engine-*; do
+            name=$(basename "$dir")
+            (cd "$dir" && zip -q -r "../../dist/$name.zip" .)
+          done
+          (cd dist && sha256sum *.zip > SHA256SUMS)
+          tag="miner-${GITHUB_SHA:0:12}"
+          gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "MAXSAVE miner engine $tag" --notes "Native MAXSAVE engine packages for macOS Intel, Linux x64 and Windows x64. RandomX license included." --latest

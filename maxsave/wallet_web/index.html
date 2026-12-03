@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="maxsave-session" content="__SESSION_TOKEN__">
+  <meta name="author" content="Satoshi Sakurata">
+  <title>MAXSAVE Wallet</title>
+  <link rel="icon" href="/coin.png">
+  <link rel="stylesheet" href="/wallet.css">
+  <script src="/languages.js" defer></script>
+  <script src="/wallet.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wallet-brand">
+      <img src="/coin.png" alt="" width="64" height="64">
+      <div>
+        <h1>MAXSAVE Wallet</h1>
+        <p class="creator-credit" data-en="Created by Satoshi Sakurata">Dibuat oleh Satoshi Sakurata</p>
+      </div>
+    </div>
+    <div class="wallet-meta">
+      <span id="network-label">MAXSAVE · MSV</span>
+      <label for="language" data-en="Language">Bahasa</label>
+      <select id="language">
+        <option value="id" lang="id">Indonesia</option>
+        <option value="en" lang="en">English</option>
+        <option value="ru" lang="ru">Русский</option>
+        <option value="zh-CN" lang="zh-CN">简体中文</option>
+        <option value="ja" lang="ja">日本語</option>
+        <option value="ko" lang="ko">한국어</option>
+        <option value="th" lang="th">ไทย</option>
+        <option value="ar" lang="ar" dir="rtl">العربية</option>
+        <option value="es" lang="es">Español</option>
+        <option value="fr" lang="fr">Français</option>
+        <option value="it" lang="it">Italiano</option>
+      </select>
+    </div>
+  </header>
+  <main>
+    <div id="notices">
+      <p id="receiver-mode" hidden data-en="Receive mode. Balances update as blocks arrive.">Mode penerima. Saldo diperbarui saat blok masuk.</p>
+      <p id="relay-status" role="status" hidden></p>
+      <p id="online-sync-progress" role="status" hidden></p>
+      <p id="status" role="status">Membaca wallet…</p>
+      <p id="session-recovery" hidden><a href="/" data-en="Reload wallet">Muat ulang wallet</a></p>
+      <p id="send-progress" role="status" aria-atomic="true" hidden></p>
+      <p id="password-status" role="status" aria-atomic="true" hidden></p>
+      <p id="receipt" hidden></p>
+      <p id="block" hidden></p>
+      <div id="pending" hidden>
+        <p id="pending-text"></p>
+        <button id="cancel-transfer" type="button" data-en="Cancel queued transfer">Batalkan antrean</button>
+      </div>
+    </div>
+    <section id="setup" hidden>
+      <h2 data-en="Create an encrypted wallet">Buat wallet terenkripsi</h2>
+      <form id="create">
+        <label data-en="Password">Kata sandi <input name="password" type="password" autocomplete="new-password" required></label>
+        <label data-en="Repeat password">Ulangi kata sandi <input name="confirmation" type="password" autocomplete="new-password" required></label>
+        <button data-en="Create wallet">Buat wallet</button>
+      </form>
+      <p data-en="Back up &lt;code&gt;wallet.pem&lt;/code&gt; and remember your password.">Simpan cadangan <code>wallet.pem</code> dan ingat kata sandinya.</p>
+    </section>
+    <section id="restore" hidden>
+      <h2 data-en="Open an existing wallet">Buka wallet yang sudah ada</h2>
+      <form id="open">
+        <label data-en="Password">Kata sandi <input name="password" type="password" autocomplete="current-password" required></label>
+        <button data-en="Open wallet">Buka wallet</button>
+      </form>
+    </section>
+    <div id="account" hidden>
+      <section>
+        <h2 data-en="Balance">Saldo</h2>
+        <p data-en="Address and balance are public. The password authorizes sending and changing the key encryption.">Alamat dan saldo bersifat publik. Kata sandi diperlukan untuk mengirim atau mengganti enkripsi kunci.</p>
+        <dl>
+          <div><dt data-en="Available balance">Saldo reward</dt><dd id="spendable">0 MSV</dd></div>
+          <div id="transfer-reserve-row" hidden><dt data-en="Reserved for transfer">Dicadangkan untuk transfer</dt><dd id="transfer-reserve">0 MSV</dd></div>
+          <div><dt data-en="Pending mining rewards">Reward mining menunggu konfirmasi</dt><dd id="immature">0 MSV</dd></div>
+          <div><dt data-en="Block height">Tinggi blok</dt><dd id="height">0</dd></div>
+        </dl>
+        <p data-en="You can send available funds. Pending rewards become available when enough blocks have been mined.">Saldo reward bisa dikirim. Reward yang menunggu konfirmasi masuk ke saldo ini setelah miner menambah blok dan reward memenuhi syarat kematangan.</p>
+        <p class="label" data-en="Wallet address">Alamat wallet</p>
+        <div class="copy-row">
+          <code id="address" dir="ltr" translate="no"></code>
+          <button id="copy" type="button" data-en="Copy address">Salin alamat</button>
+        </div>
+      </section>
+      <section data-local-writer>
+        <h2 data-en="Send to another wallet">Kirim ke wallet lain</h2>
+        <div id="transfer-entry">
+          <form id="send" novalidate aria-describedby="send-progress">
+            <label data-en="Recipient address">Alamat penerima <input name="recipient" dir="ltr" spellcheck="false" required></label>
+            <label data-en="Amount in MSV">Jumlah MSV <input name="msv" inputmode="decimal" dir="ltr" placeholder="0,00000001" maxlength="19" aria-describedby="amount-format" required></label>
+            <button data-en="Review transfer">Periksa transfer</button>
+          </form>
+          <p id="amount-format" data-en="Use a period for decimals and commas for thousands. Example 5,900.25 MSV.">Gunakan koma untuk desimal dan titik untuk ribuan. Contoh 5.900,25 MSV.</p>
+        </div>
+        <form id="confirm-send" novalidate hidden aria-labelledby="confirm-send-title" aria-describedby="send-progress">
+          <div class="transfer-review">
+            <h3 id="confirm-send-title" data-en="Review transfer">Periksa transfer</h3>
+            <dl>
+              <div><dt data-en="Amount">Nominal</dt><dd id="confirm-amount"></dd></div>
+              <div><dt data-en="Network">Jaringan</dt><dd id="confirm-network"></dd></div>
+              <div class="transfer-recipient"><dt data-en="Recipient address">Alamat penerima</dt><dd><code id="confirm-recipient" dir="ltr" translate="no"></code></dd></div>
+            </dl>
+          </div>
+          <label data-en="Sender password">Kata sandi pengirim <input name="password" type="password" autocomplete="current-password" required></label>
+          <button type="submit" data-en="Sign and send">Tandatangani dan kirim</button>
+          <button id="edit-transfer" type="button" data-en="Edit transfer">Ubah transfer</button>
+        </form>
+        <p data-en="The signed transfer waits in the queue until a miner includes it in a block.">Transfer yang sudah ditandatangani menunggu di antrean sampai miner memasukkannya ke blok.</p>
+      </section>
+      <section class="secondary">
+        <h2 data-en="Transaction history">Riwayat transaksi</h2>
+        <p data-en="Incoming dates are when this wallet first saved the block. Older dates may be unavailable.">Tanggal masuk adalah waktu blok pertama kali tersimpan di perangkat ini. Tanggal transaksi lama mungkin tidak tersedia.</p>
+        <p id="no-transactions" data-en="No transactions yet.">Belum ada transaksi.</p>
+        <div id="history-table" class="history-scroll" tabindex="0" hidden>
+          <table aria-label="Riwayat transaksi">
+            <thead><tr>
+              <th scope="col" data-en="Date">Tanggal</th>
+              <th scope="col" data-en="Direction">Arah</th>
+              <th scope="col" data-en="Destination">Tujuan</th>
+              <th scope="col" data-en="Amount">Nominal</th>
+              <th scope="col">Status</th>
+              <th scope="col" data-en="Block / hash">Blok / hash</th>
+            </tr></thead>
+            <tbody id="transactions"></tbody>
+          </table>
+        </div>
+      </section>
+      <section>
+        <h2 data-en="Change password">Ganti kata sandi</h2>
+        <p data-en="Your address and balance stay the same. Back up &lt;code&gt;wallet.pem&lt;/code&gt; again after changing your password. Old backups keep their original password.">Alamat dan saldo tetap sama. Setelah berhasil, buat cadangan baru dari <code>wallet.pem</code>. Cadangan lama masih memakai kata sandi lamanya.</p>
+        <form id="password">
+          <label data-en="Current password">Kata sandi lama <input name="password" type="password" autocomplete="current-password" required></label>
+          <label data-en="New password">Kata sandi baru <input name="replacement" type="password" autocomplete="new-password" required></label>
+          <label data-en="Repeat new password">Ulangi kata sandi baru <input name="confirmation" type="password" autocomplete="new-password" required></label>
+          <button data-en="Change password">Ganti kata sandi</button>
+        </form>
+      </section>
+      <section class="secondary" data-local-writer>
+        <h2 data-en="CPU mining instructions">Petunjuk mining CPU</h2>
+        <p data-en="Copy the command with this wallet address and paste it into Terminal from the MAXSAVE folder. Press Ctrl+C to stop.">Salin perintah yang sudah berisi alamat wallet ini. Tempel di Terminal dari folder MAXSAVE. Tekan Ctrl+C untuk berhenti.</p>
+        <p><code id="miner-command" dir="ltr" translate="no"></code></p>
+        <button id="copy-miner" type="button" data-en="Copy miner command">Salin perintah miner</button>
+        <p id="miner-powershell" hidden data-en="On Windows, run this command in PowerShell.">Di Windows, jalankan perintah ini di PowerShell.</p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

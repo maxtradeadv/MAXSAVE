@@ -25,15 +25,17 @@ Continue the existing MAXSAVE research project rather than generating a new coin
 8. `reward_withholding_simulation.py`: Rare-only publication versus always-publish in a one-tip race.
 9. `reward_reorg_simulation.py`: branch-local delayed payouts, rollback and replay.
 10. `capped_issuance.py`: atom rounding, capped settlement and near-cap reorg replay.
+11. `research/pow-benchmark/cpu_pow_benchmark.py`: SHA-256d and scrypt cost baseline on cloud x86-64.
+12. `research/pow-benchmark/randomx_benchmark.py`: native RandomX v2 benchmark with digest checks.
 
 Check scripts instead of copying these observations as authoritative test data. Do not claim the lottery is fair or secured.
 
-## Next job: CPU PoW candidate research
+## Next jobs
 
-Use `docs/CONSENSUS_DRAFT_v0.1.md` as the current draft. Compare established
-PoW candidates with reproducible CPU benchmarks and verification costs.
-Keep candidate selection, readiness and hardware-resistance claims tied
-to available evidence.
+Use `docs/SINGLE_MINER_RECOVERY.md` to compare local difficulty recovery
+rules under hash-rate shifts, clock disagreement and competing branches.
+Keep production activation open. Continue measuring branch-aware state
+deltas against `docs/TESTNET_RECONNECT_BENCHMARK.md`.
 
 ## Rules
 
