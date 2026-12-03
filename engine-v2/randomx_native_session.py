@@ -14,6 +14,13 @@ from pow_header_candidate import FORMAT
 from memory_budget import DEFAULT_BUDGET, MemoryBudget
 
 
+class NativeSessionEnded(RuntimeError):
+    """The native subprocess can no longer answer requests."""
+
+
+RECOVERABLE_NATIVE_ERRORS = (TimeoutError, BrokenPipeError, ConnectionResetError, NativeSessionEnded)
+
+
 class NativeSession:
     def __init__(self, executable, key, *, fast=False, secure_jit=False, threads=1, budget=DEFAULT_BUDGET, startup_timeout=600, hash_timeout=30):
         if type(key) is not bytes or len(key) != 32:
@@ -71,7 +78,7 @@ class NativeSession:
         except Empty:
             raise TimeoutError("native response timeout")
         if value is None:
-            raise RuntimeError("native session ended")
+            raise NativeSessionEnded("native session ended")
         return value
 
     def batch(self, key, headers):
@@ -85,7 +92,7 @@ class NativeSession:
         with self._lock:
             try:
                 if self._process.poll() is not None:
-                    raise RuntimeError("native session closed")
+                    raise NativeSessionEnded("native session closed")
                 # At most 15361 bytes. Only trusted local callers may use this pipe.
                 frame = bytes([len(headers)]) + b"".join(raw.hex().encode("ascii") for raw in headers)
                 # Reader thread drains output while native reads the complete request.

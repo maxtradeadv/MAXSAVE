@@ -42,7 +42,7 @@ def frame(header, payload, sequence):
 class DesktopOfflineMiningTest(unittest.TestCase):
     def test_launcher_starts_miner_without_cloud_preflight(self):
         with TemporaryDirectory() as folder:
-            args = ["maxsave.online", "--mine", ADDRESS, "--data-dir", folder]
+            args = ["maxsave.online", "--mine", ADDRESS, "--data-dir", folder, "--light", "--threads", "1"]
             with patch.object(sys, "argv", args), \
                     patch.object(online_wallet.node, "api", side_effect=TimeoutError) as api, \
                     patch.object(online_wallet, "ensure_native") as ensure_native, \
@@ -51,6 +51,7 @@ class DesktopOfflineMiningTest(unittest.TestCase):
             api.assert_not_called()
             ensure_native.assert_called_once_with()
             self.assertIn(ADDRESS, spawn.call_args.args[0])
+            self.assertEqual(spawn.call_args.args[0][-3:], ["--light", "--threads", "1"])
 
     def test_default_miner_continues_during_outage_and_delivers_after_recovery(self):
         self.run_outage_scenario(start_offline=False)
@@ -58,7 +59,10 @@ class DesktopOfflineMiningTest(unittest.TestCase):
     def test_default_miner_restarts_with_validated_legacy_journal_while_offline(self):
         self.run_outage_scenario(start_offline=True)
 
-    def run_outage_scenario(self, *, start_offline):
+    def test_native_timeout_during_outage_keeps_journal_and_retries_mining(self):
+        self.run_outage_scenario(start_offline=False, interrupt_mining=True)
+
+    def run_outage_scenario(self, *, start_offline, interrupt_mining=False):
         with TemporaryDirectory() as folder:
             journal_path = Path(folder) / "v2.sqlite3"
             header = first_block()
@@ -66,6 +70,7 @@ class DesktopOfflineMiningTest(unittest.TestCase):
             delivered = []
             slices = []
             online = not start_offline
+            interrupted = False
             job = None
             wall_clock = count(START + 120)
             monotonic_clock = count(0, 6)
@@ -101,9 +106,14 @@ class DesktopOfflineMiningTest(unittest.TestCase):
             def set_job(header, key):
                 nonlocal job
                 job = header
+                miner.next_nonce = header.nonce
 
             def run_slice(budget):
-                nonlocal online
+                nonlocal online, interrupted
+                if interrupt_mining and not online and not interrupted:
+                    interrupted = True
+                    miner.next_nonce += 2
+                    raise TimeoutError("native response timeout")
                 slices.append(online)
                 if len(slices) == 1:
                     online = False
@@ -124,7 +134,8 @@ class DesktopOfflineMiningTest(unittest.TestCase):
                     patch.object(online_node, "Verifier") as verifier, \
                     patch.object(online_node, "MiningScheduler") as scheduler, \
                     patch.object(online_node.time, "time", side_effect=wall_clock), \
-                    patch.object(online_node.time, "monotonic", side_effect=monotonic_clock):
+                    patch.object(online_node.time, "monotonic", side_effect=monotonic_clock), \
+                    patch.object(online_node.time, "sleep") as sleep:
                 verifier.return_value.__enter__.return_value = digest
                 miner = scheduler.return_value.__enter__.return_value
                 miner.set_job.side_effect = set_job
@@ -141,6 +152,10 @@ class DesktopOfflineMiningTest(unittest.TestCase):
                 self.assertIn("relay replay · processed sequence 1", output.getvalue())
             self.assertIn("mining verified local branch; rewards provisional", output.getvalue())
             self.assertIn("peer recovered · reconciled local branch", output.getvalue())
+            if interrupt_mining:
+                self.assertIn("RandomX mining interrupted · native response timeout · retry in 2s", output.getvalue())
+                self.assertIn("130 hashes", output.getvalue())
+                sleep.assert_called_once_with(2)
             with open_journal() as journal:
                 active = journal.chain.active_path()
                 self.assertEqual(len(active), 2)

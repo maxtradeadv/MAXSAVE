@@ -9,7 +9,7 @@ from pow_header_candidate import ResearchHeader
 from pow_journal import ResearchJournal
 from peer_v2 import PeerClient
 from peer_discovery import bootstrap_peers
-from randomx_native_session import NativeSession
+from randomx_native_session import NativeSession, RECOVERABLE_NATIVE_ERRORS
 from mining_scheduler import MiningScheduler
 from maxsave.ledger import encode_payload
 from maxsave.local import wallet_writer, MINER_LOGO, MINER_INTRO, _format_msv
@@ -224,6 +224,12 @@ def main():
         codes={"net":"97;44","miner":"97;45","cpu":"30;42","error":"97;41"}
         timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
         print(f"[{timestamp}] {paint(kind.ljust(5),codes[kind])} {message}",flush=True)
+    mining_retry_delay=2
+    def retry_mining(error):
+        nonlocal mining_retry_delay
+        log("cpu",f"RandomX mining interrupted · {error} · retry in {mining_retry_delay}s")
+        time.sleep(mining_retry_delay)
+        mining_retry_delay=min(mining_retry_delay*2,60)
     last_replay_report=0.0
     def report_replay(sequence):
         nonlocal last_replay_report
@@ -332,11 +338,24 @@ def main():
                         header=ResearchHeader(parent.block_id,sha256(payload).digest(),target,now,0)
                         if miner.key!=key:
                             log("cpu","initializing RandomX mining session")
-                        miner.set_job(header,key)
+                        try:
+                            miner.set_job(header,key)
+                        except RECOVERABLE_NATIVE_ERRORS as exc:
+                            retry_mining(exc)
+                            continue
                         log("net",paint("new job","35")+f" · height {parent.height+1} · diff {(1<<256)//(target+1):,} · {parent.block_id.hex()[:12]}")
                         while True:
                             slice_start=time.monotonic()
-                            result=miner.run_slice(32 if listener is not None else 256)
+                            slice_nonce=miner.next_nonce
+                            try:
+                                result=miner.run_slice(32 if listener is not None else 256)
+                            except RECOVERABLE_NATIVE_ERRORS as exc:
+                                # Keep completed batches. The interrupted batch returned no usable digests.
+                                if miner.next_nonce>slice_nonce:
+                                    speed_report(miner.next_nonce-slice_nonce,time.monotonic()-slice_start)
+                                retry_mining(exc)
+                                break
+                            mining_retry_delay=2
                             speed_report(result.attempts,time.monotonic()-slice_start)
                             if result.header is not None:
                                 raw=result.header.encode()
