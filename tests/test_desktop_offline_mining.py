@@ -1,0 +1,154 @@
+import base64
+from contextlib import redirect_stdout
+from hashlib import sha256
+from io import StringIO
+from itertools import count
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "engine-v2"))
+import online_node
+from maxsave import online, online_wallet
+from maxsave.ledger import encode_payload
+from pow_header_candidate import ResearchHeader
+from pow_journal import ResearchJournal
+
+
+ADDRESS = "a" * 64
+PAYLOAD = encode_payload(ADDRESS, 0, [])
+START = online_node.GENESIS_TIME + 60
+STATUS = {"genesis": online_node.GENESIS.hex(), "database_ok": True,
+          "token_required": False, "emission_version": 4}
+
+
+def digest(key, raw):
+    return bytes(32)
+
+
+def first_block():
+    return ResearchHeader(online_node.GENESIS, sha256(PAYLOAD).digest(),
+                          online_node.INITIAL_TARGET, START, 0)
+
+
+def frame(header, payload, sequence):
+    return {"seq": sequence, "id": header.block_id.hex(),
+            "data": base64.b64encode(header.encode() + payload).decode("ascii")}
+
+
+class DesktopOfflineMiningTest(unittest.TestCase):
+    def test_launcher_starts_miner_without_cloud_preflight(self):
+        with TemporaryDirectory() as folder:
+            args = ["maxsave.online", "--mine", ADDRESS, "--data-dir", folder]
+            with patch.object(sys, "argv", args), \
+                    patch.object(online_wallet.node, "api", side_effect=TimeoutError) as api, \
+                    patch.object(online_wallet, "ensure_native") as ensure_native, \
+                    patch.object(online.subprocess, "call", return_value=0) as spawn:
+                self.assertEqual(online.main(), 0)
+            api.assert_not_called()
+            ensure_native.assert_called_once_with()
+            self.assertIn(ADDRESS, spawn.call_args.args[0])
+
+    def test_default_miner_continues_during_outage_and_delivers_after_recovery(self):
+        self.run_outage_scenario(start_offline=False)
+
+    def test_default_miner_restarts_with_validated_legacy_journal_while_offline(self):
+        self.run_outage_scenario(start_offline=True)
+
+    def run_outage_scenario(self, *, start_offline):
+        with TemporaryDirectory() as folder:
+            journal_path = Path(folder) / "v2.sqlite3"
+            header = first_block()
+            relay_frames = [] if start_offline else [frame(header, PAYLOAD, 1)]
+            delivered = []
+            slices = []
+            online = not start_offline
+            job = None
+            wall_clock = count(START + 120)
+            monotonic_clock = count(0, 6)
+
+            def open_journal():
+                return ResearchJournal(journal_path, online_node.GENESIS, online_node.GENESIS_TIME,
+                                       online_node.INITIAL_TARGET, digest, pow_limit=online_node.POW_LIMIT)
+
+            if start_offline:
+                with open_journal() as journal:
+                    # A previous desktop version persisted this block before its POST.
+                    journal.accept(header.encode(), PAYLOAD, local_time=START)
+
+            def request(url, path, body=None):
+                if not online:
+                    raise TimeoutError("relay unavailable")
+                if path == "status":
+                    return STATUS
+                if path.startswith("blocks?after="):
+                    return {"blocks": relay_frames[int(path.split("=")[1]):]}
+                if path.startswith("mempool"):
+                    return {"genesis": STATUS["genesis"], "packages": []}
+                if path == "blocks":
+                    raw = base64.b64decode(body["data"])
+                    block = ResearchHeader.decode(raw[:120])
+                    expected_parent = relay_frames[-1]["id"] if relay_frames else STATUS["genesis"]
+                    self.assertEqual(block.parent.hex(), expected_parent)
+                    delivered.append(block.block_id)
+                    relay_frames.append(frame(block, raw[120:], len(relay_frames) + 1))
+                    return {"id": block.block_id.hex(), "cached": True}
+                self.fail("unexpected request " + path)
+
+            def set_job(header, key):
+                nonlocal job
+                job = header
+
+            def run_slice(budget):
+                nonlocal online
+                slices.append(online)
+                if len(slices) == 1:
+                    online = False
+                if len(slices) == 2:
+                    return SimpleNamespace(attempts=128, header=job)
+                if len(slices) == 3:
+                    self.assertEqual(delivered, [])
+                    online = True
+                if len(slices) == 4:
+                    raise KeyboardInterrupt
+                return SimpleNamespace(attempts=128, header=None, next_nonce=128)
+
+            args = ["miner", "--native", "test-engine", "--address", ADDRESS,
+                    "--data-dir", folder, "--wallet-data-dir", folder]
+            output = StringIO()
+            with patch.object(sys, "argv", args), redirect_stdout(output), \
+                    patch.object(online_node.CloudMinerRelay, "request", side_effect=request), \
+                    patch.object(online_node, "Verifier") as verifier, \
+                    patch.object(online_node, "MiningScheduler") as scheduler, \
+                    patch.object(online_node.time, "time", side_effect=wall_clock), \
+                    patch.object(online_node.time, "monotonic", side_effect=monotonic_clock):
+                verifier.return_value.__enter__.return_value = digest
+                miner = scheduler.return_value.__enter__.return_value
+                miner.set_job.side_effect = set_job
+                miner.run_slice.side_effect = run_slice
+                with self.assertRaises(KeyboardInterrupt):
+                    online_node.main()
+
+            self.assertEqual(slices, [not start_offline, False, False, True])
+            self.assertIn("mining verified local branch; rewards provisional", output.getvalue())
+            self.assertIn("peer recovered · reconciled local branch", output.getvalue())
+            with open_journal() as journal:
+                active = journal.chain.active_path()
+                self.assertEqual(len(active), 2)
+                self.assertEqual(delivered, list(active if start_offline else active[1:]))
+                self.assertEqual(journal.pending_delivery(), [])
+
+    def test_default_miner_with_empty_journal_waits_for_bootstrap_while_offline(self):
+        with TemporaryDirectory() as folder, redirect_stdout(StringIO()):
+            args = ["miner", "--native", "test-engine", "--address", ADDRESS,
+                    "--data-dir", folder, "--wallet-data-dir", folder]
+            with patch.object(sys, "argv", args), \
+                    patch.object(online_node.CloudMinerRelay, "request", side_effect=TimeoutError), \
+                    patch.object(online_node, "MiningScheduler") as scheduler, \
+                    patch.object(online_node.time, "sleep", side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    online_node.main()
+                scheduler.assert_not_called()

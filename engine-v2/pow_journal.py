@@ -122,6 +122,11 @@ class ResearchJournal:
     def pending_delivery(self,limit=8):
         return self.db.execute("SELECT b.block_id,b.raw,b.payload FROM peer_outbox o JOIN lab_blocks b ON b.block_id=o.block_id ORDER BY b.seq LIMIT ?",(limit,)).fetchall()
 
+    def enqueue_deliveries(self, block_ids):
+        with self.db:
+            self.db.executemany("INSERT OR IGNORE INTO peer_outbox VALUES (?)",
+                                ((block_id,) for block_id in block_ids))
+
     def pending_peer_delivery(self,url,limit=8):
         return self.db.execute("SELECT b.block_id,b.raw,b.payload FROM peer_outbox o JOIN lab_blocks b ON b.block_id=o.block_id WHERE NOT EXISTS (SELECT 1 FROM peer_delivery_ack a WHERE a.url=? AND a.block_id=b.block_id) ORDER BY b.seq LIMIT ?",(url,limit)).fetchall()
 

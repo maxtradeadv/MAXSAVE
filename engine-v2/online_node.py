@@ -8,14 +8,14 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from pow_header_candidate import ResearchHeader
 from pow_journal import ResearchJournal
 from peer_v2 import PeerClient
-from peer_discovery import configured_peers,bootstrap_peers
+from peer_discovery import bootstrap_peers
 from randomx_native_session import NativeSession
 from mining_scheduler import MiningScheduler
 from maxsave.ledger import encode_payload
 from maxsave.local import wallet_writer, MINER_LOGO, MINER_INTRO, _format_msv
 from maxsave.wallet import balance_for
 from maxsave.online_payments import Basket
-from maxsave.public_mempool import fetch_packages, validated_packages
+from maxsave.public_mempool import validated_packages
 from maxsave.network import default_data_dir
 from maxsave.annual_emission import annual_progress, CAP, HORIZON_SECONDS
 from maxsave.signing import decode_hex
@@ -25,6 +25,7 @@ GENESIS_TIME=1795564800
 INITIAL_TARGET=(1<<242)-1
 POW_LIMIT=(1<<248)-1
 URL="https://coin.maxsave.workers.dev/api/v2/"
+RETRYABLE_HTTP_ERRORS=(408,429,500,502,503,504)
 
 def api(path,body=None,*,retry=False):
     data=None if body is None else json.dumps(body,separators=(",",":")).encode()
@@ -37,7 +38,7 @@ def api(path,body=None,*,retry=False):
             if delay!=2:print("[net] connected again",flush=True)
             return result
         except urllib.error.HTTPError as exc:
-            if not retry or exc.code not in (408,429,500,502,503,504):raise
+            if not retry or exc.code not in RETRYABLE_HTTP_ERRORS:raise
             error=str(exc)
         except (OSError,urllib.error.URLError) as exc:
             if not retry:raise
@@ -84,22 +85,61 @@ class Verifier:
         self.close()
         if self.proof_cache is not None:self.proof_cache.close()
 
-def sync(db,cursor,*,retry=False):
-    while True:
-        rows=api("blocks?after="+str(cursor),retry=retry)["blocks"]
-        if not rows:return cursor
-        for row in rows:
-            raw=base64.b64decode(row["data"],validate=True)
-            try:
-                db.accept(raw[:120],raw[120:],local_time=int(time.time()))
-            except ValueError:
-                print("Rejected cloud candidate",row["id"],flush=True)
-            cursor=row["seq"]
+class CloudMinerRelay(PeerClient):
+    """Use bounded requests and the durable outbox with the legacy relay's page format."""
 
-def publish(raw,payload):
-    result=api("blocks",{"type":"block","genesis":GENESIS.hex(),"emission_version":4,"data":base64.b64encode(raw+payload).decode()},retry=True)
-    if result.get("cached") is not True or result.get("id")!=ResearchHeader.decode(raw).block_id.hex():
-        raise RuntimeError("cloud did not acknowledge block")
+    def __init__(self, url):
+        super().__init__((url,), GENESIS, timeout=3)
+        self.url = self.urls[0]
+        self.cached_blocks = set()
+
+    def get(self, path):
+        try:
+            return self.request(self.url, path)
+        except urllib.error.HTTPError as exc:
+            if exc.code not in RETRYABLE_HTTP_ERRORS:
+                raise
+            return None
+        except OSError:
+            return None
+
+    def sync(self, journal, now):
+        status = self.get("status")
+        if status is None:
+            return False
+        if (status.get("genesis") != GENESIS.hex() or status.get("database_ok") is not True
+                or status.get("token_required") is not False or status.get("emission_version") != 4):
+            raise ValueError("MAXSAVE Online cloud unavailable or wrong network")
+        while True:
+            page = self.get("blocks?after=" + str(self.cursors[self.url]))
+            if page is None:
+                return False
+            rows = page["blocks"]
+            if not rows:
+                break
+            for row in rows:
+                if type(row["seq"]) is not int or row["seq"] <= self.cursors[self.url]:
+                    raise ValueError("invalid cloud cursor")
+                raw = base64.b64decode(row["data"], validate=True)
+                try:
+                    entry = journal.accept(raw[:120], raw[120:], local_time=int(time.time()))
+                except ValueError:
+                    # This relay can cache candidates that fail local consensus checks.
+                    print("Rejected cloud candidate", row["id"], flush=True)
+                else:
+                    if self.cached_blocks is not None:
+                        self.cached_blocks.add(entry.block_id)
+                self.cursors[self.url] = row["seq"]
+
+        if self.cached_blocks is not None:
+            # Older miners wrote the block before posting it, without an outbox.
+            # Queue missing active blocks once, after reading the relay archive.
+            journal.enqueue_deliveries(
+                block_id for block_id in journal.chain.active_path()
+                if block_id not in self.cached_blocks
+            )
+            self.cached_blocks = None
+        return True
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -131,31 +171,28 @@ def main():
     if a.serve_peer is not None:
         from urllib.parse import urlsplit
         if any(urlsplit(u).hostname in ("127.0.0.1","localhost","::1") and urlsplit(u).port==a.serve_peer for u in urls):p.error("cannot configure own listener as peer")
-    peers=PeerClient(urls,GENESIS) if urls else None
+    cloud=not urls
+    peers=CloudMinerRelay(URL) if cloud else PeerClient(urls,GENESIS)
     decode_hex(a.address,32)
-    if peers is None:
-        status=api("status",retry=True)
-        if status.get("genesis")!=GENESIS.hex() or not status.get("database_ok") or status.get("token_required") is not False or status.get("emission_version")!=4:
-            raise SystemExit("MAXSAVE Online cloud unavailable or wrong network")
     synchronized_once=False
     offline=False
     next_peer_poll=0.0
     listener=None
     def service_peer():
         if listener is not None:listener.handle_request()
-    def sync_network(db,cursor):
-        nonlocal synchronized_once,offline,next_peer_poll
-        if peers is None:return sync(db,cursor,retry=True)
+    def sync_network(db):
+        nonlocal synchronized_once,offline,next_peer_poll,remote_packages
         service_peer()
-        if synchronized_once and time.monotonic()<next_peer_poll:return cursor
+        if synchronized_once and time.monotonic()<next_peer_poll:return
         # Initial bootstrap must complete. After that, keep mining the validated
         # local tip during partitions; the normal cumulative-work rule resolves forks.
         while not peers.sync(db,int(time.time())):
             if synchronized_once:
                 if not offline:print("[net] peer unavailable · mining verified local branch; rewards provisional",flush=True)
                 offline=True
+                remote_packages=[]
                 next_peer_poll=time.monotonic()+5
-                return cursor
+                return
             print("[net] initial peer synchronization pending",flush=True)
             for _ in range(50):
                 service_peer()
@@ -165,9 +202,7 @@ def main():
         offline=False
         next_peer_poll=time.monotonic()+5
         peers.flush_deliveries(db)
-        return cursor
-    def publish_network(db,raw,payload):
-        if peers is None:return publish(raw,payload)
+    def publish_network(db):
         if offline:return
         # Oldest pending ancestor first; durable journal preserves unacknowledged blocks.
         peers.flush_deliveries(db)
@@ -184,7 +219,7 @@ def main():
         codes={"net":"97;44","miner":"97;45","cpu":"30;42","error":"97;41"}
         timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
         print(f"[{timestamp}] {paint(kind.ljust(5),codes[kind])} {message}",flush=True)
-    log("net",("configured peer mode" if peers else "connected "+paint("coin.maxsave.workers.dev","36"))+" · MAXSAVE Online")
+    log("net",("gateway "+paint("coin.maxsave.workers.dev","36") if cloud else "configured peer mode")+" · MAXSAVE Online")
     log("cpu",f"threads {a.threads} · "+("light" if a.light else "fast")+" · RandomX")
     samples=deque()
     peak=0.0
@@ -214,10 +249,10 @@ def main():
     def payment_transactions(parent):
         nonlocal remote_packages,next_mempool_poll
         now=time.monotonic()
-        if now>=next_mempool_poll:
+        if not offline and now>=next_mempool_poll:
             next_mempool_poll=now+10
             try:
-                remote_packages=peers.packages() if peers else fetch_packages(api,GENESIS)
+                remote_packages=peers.packages()
                 if listener is not None:listener.import_packages(remote_packages)
             except (OSError,ValueError,TypeError,KeyError):
                 # Old relay or transient failure: local mining still works.
@@ -243,7 +278,7 @@ def main():
         with ExitStack() as stack:
             cache=VerifiedProofCache(a.data_dir/"verified-proof-cache",a.native) if a.verified_proof_cache else None
             verify=stack.enter_context(Verifier(a.native,cache))
-            with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=peers is not None or checkpoint is not None,checkpoint=checkpoint,checkpoint_interval=32 if checkpoint is not None else 0) as db, ExitStack() as services:
+            with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=not cloud or checkpoint is not None,checkpoint=checkpoint,checkpoint_interval=32 if checkpoint is not None else 0) as db, ExitStack() as services:
                 if a.secure_resume:log("net","authenticated checkpoint sequence %d"%db.restored_sequence)
                 if a.serve_peer is not None:
                     from peer_service import PeerService
@@ -258,7 +293,9 @@ def main():
                     synchronized_once=True
                     offline=True
                     log("net","validated local history restored · peer reconciliation pending")
-                cursor=sync_network(db,0)
+                if cloud and db.chain.tip!=GENESIS:
+                    synchronized_once=True
+                sync_network(db)
                 log("net",f"{'local provisional' if offline else 'synchronized'} · height {db.chain.entries[db.chain.tip].height}")
                 def show_annual(entry):
                     elapsed=db.chain.emission_elapsed(entry)
@@ -267,14 +304,9 @@ def main():
                     average=progress["average_atoms_per_remaining_target_block"]
                     log("miner",f"tahun {progress['year']}/99 · kuota tersisa {_format_msv(progress['remaining_to_year_end_atoms'])} MSV · target blok tersisa {progress['target_blocks_to_year_end']:,} · rata-rata anggaran/blok "+(_format_msv(average)+" MSV" if average is not None else "target terlampaui"))
                 show_annual(db.chain.entries[db.chain.tip])
-                # Re-publish durable active history on restart; idempotent cloud inserts.
-                if peers is None:
-                    for block_id in db.chain.active_path():
-                        raw,payload=db.db.execute("SELECT raw,payload FROM lab_blocks WHERE block_id=?",(block_id,)).fetchone()
-                        publish(raw,payload)
                 with MiningScheduler(a.native,fast=not a.light,secure_jit=not a.light,threads=a.threads) as miner:
                     while True:
-                        cursor=sync_network(db,cursor)
+                        sync_network(db)
                         parent=db.chain.entries[db.chain.tip]
                         now=int(time.time())
                         if now<=parent.timestamp:time.sleep(1);continue
@@ -290,8 +322,8 @@ def main():
                             speed_report(result.attempts,time.monotonic()-slice_start)
                             if result.header is not None:
                                 raw=result.header.encode()
-                                e=db.accept(raw,payload,local_time=int(time.time()),enqueue=peers is not None)
-                                publish_network(db,raw,payload)
+                                e=db.accept(raw,payload,local_time=int(time.time()),enqueue=True)
+                                publish_network(db)
                                 coin=e.state.coins.get(e.block_id.hex()+":reward")
                                 tier,_,paid=db.chain.settled_reward(parent,e.block_id)
                                 # Reward settles the previous miner; report only this wallet's payout.
@@ -305,7 +337,7 @@ def main():
                                 break
                             if result.next_nonce>=1<<64:raise RuntimeError("nonce exhausted")
                             old=db.chain.tip
-                            cursor=sync_network(db,cursor)
+                            sync_network(db)
                             if int(time.time())-header.timestamp>=60:break
                             if db.chain.tip==old and transactions!=payment_transactions(db.chain.entries[db.chain.tip]):
                                 log("net","payment basket changed · refreshing job")
