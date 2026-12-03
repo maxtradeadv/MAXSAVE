@@ -45,7 +45,10 @@ const server=http.createServer((req,res)=>{
     await page.route("**/api/v2/status",route=>route.fulfill({json:{genesis:mode==="wrong"?"wrong":genesis,emission_version:4,database_ok:true,token_required:false}}));
     await page.route("**/api/v2/blocks?*",async route=>{blockCalls++;await held;await route.abort().catch(()=>{});});
     page.on("dialog",dialog=>dialog.accept());
+    await page.addInitScript(()=>Object.defineProperty(navigator,"deviceMemory",{value:undefined}));
     await page.goto("http://127.0.0.1:"+server.address().port+"/startup-dashboard.html");
+    await page.waitForFunction(()=>document.querySelector("#dual-worker").disabled);
+    assert.equal(await page.locator("#dual-worker").evaluate(control=>getComputedStyle(control).opacity),"0.45");
     await page.locator("#online-address").fill("a".repeat(64));
     await page.click("#online-start");
     await page.waitForFunction(()=>document.querySelector("#online-status").textContent.includes("Wrong network"));
