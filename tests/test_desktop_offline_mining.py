@@ -133,6 +133,12 @@ class DesktopOfflineMiningTest(unittest.TestCase):
                     online_node.main()
 
             self.assertEqual(slices, [not start_offline, False, False, True])
+            self.assertIn("loading local journal · verifying RandomX history", output.getvalue())
+            self.assertIn("initializing RandomX mining session", output.getvalue())
+            if start_offline:
+                self.assertIn("local journal replay · verified sequence 1", output.getvalue())
+            else:
+                self.assertIn("relay replay · processed sequence 1", output.getvalue())
             self.assertIn("mining verified local branch; rewards provisional", output.getvalue())
             self.assertIn("peer recovered · reconciled local branch", output.getvalue())
             with open_journal() as journal:

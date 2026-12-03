@@ -110,6 +110,7 @@ class CloudMinerRelay(PeerClient):
         if (status.get("genesis") != GENESIS.hex() or status.get("database_ok") is not True
                 or status.get("token_required") is not False or status.get("emission_version") != 4):
             raise ValueError("MAXSAVE Online cloud unavailable or wrong network")
+        next_report = time.monotonic() + 5
         while True:
             page = self.get("blocks?after=" + str(self.cursors[self.url]))
             if page is None:
@@ -130,6 +131,10 @@ class CloudMinerRelay(PeerClient):
                     if self.cached_blocks is not None:
                         self.cached_blocks.add(entry.block_id)
                 self.cursors[self.url] = row["seq"]
+            now = time.monotonic()
+            if self.cached_blocks is not None and now >= next_report:
+                print(f"[net] relay replay · processed sequence {self.cursors[self.url]:,}", flush=True)
+                next_report = now + 5
 
         if self.cached_blocks is not None:
             # Older miners wrote the block before posting it, without an outbox.
@@ -219,6 +224,13 @@ def main():
         codes={"net":"97;44","miner":"97;45","cpu":"30;42","error":"97;41"}
         timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
         print(f"[{timestamp}] {paint(kind.ljust(5),codes[kind])} {message}",flush=True)
+    last_replay_report=0.0
+    def report_replay(sequence):
+        nonlocal last_replay_report
+        now=time.monotonic()
+        if now-last_replay_report>=5:
+            log("net",f"local journal replay · verified sequence {sequence:,}")
+            last_replay_report=now
     log("net",("gateway "+paint("coin.maxsave.workers.dev","36") if cloud else "configured peer mode")+" · MAXSAVE Online")
     log("cpu",f"threads {a.threads} · "+("light" if a.light else "fast")+" · RandomX")
     samples=deque()
@@ -278,7 +290,11 @@ def main():
         with ExitStack() as stack:
             cache=VerifiedProofCache(a.data_dir/"verified-proof-cache",a.native) if a.verified_proof_cache else None
             verify=stack.enter_context(Verifier(a.native,cache))
-            with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=not cloud or checkpoint is not None,checkpoint=checkpoint,checkpoint_interval=32 if checkpoint is not None else 0) as db, ExitStack() as services:
+            log("net","loading local journal · verifying RandomX history")
+            last_replay_report=time.monotonic()
+            with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=not cloud or checkpoint is not None,checkpoint=checkpoint,checkpoint_interval=32 if checkpoint is not None else 0,replay_progress=report_replay) as db, ExitStack() as services:
+                local_height=db.chain.entries[db.chain.tip].height
+                log("net",f"local journal ready · height {local_height} · checking network")
                 if a.secure_resume:log("net","authenticated checkpoint sequence %d"%db.restored_sequence)
                 if a.serve_peer is not None:
                     from peer_service import PeerService
@@ -314,6 +330,8 @@ def main():
                         transactions=payment_transactions(parent)
                         payload=encode_payload(a.address,0,transactions)
                         header=ResearchHeader(parent.block_id,sha256(payload).digest(),target,now,0)
+                        if miner.key!=key:
+                            log("cpu","initializing RandomX mining session")
                         miner.set_job(header,key)
                         log("net",paint("new job","35")+f" · height {parent.height+1} · diff {(1<<256)//(target+1):,} · {parent.block_id.hex()[:12]}")
                         while True:
