@@ -37,7 +37,7 @@ class IndexedConsensusChain(ConsensusChain):
         return max(0,times[(len(times)-1)//2]-self._header_entry(self.anchor_id).timestamp)
 
 class ResearchJournal:
-    def __init__(self,path,anchor_id,anchor_time,initial_target,backend,*,pow_limit,max_entries=10000,check_same_thread=True,disk_index=False,checkpoint=None,checkpoint_interval=0):
+    def __init__(self,path,anchor_id,anchor_time,initial_target,backend,*,pow_limit,max_entries=10000,check_same_thread=True,disk_index=False,checkpoint=None,checkpoint_interval=0,replay_progress=None):
         self.chain=IndexedConsensusChain(anchor_id,anchor_time,initial_target,backend,
                                  pow_limit=pow_limit,max_entries=max_entries)
         self.db=sqlite3.connect(str(Path(path)),timeout=5,check_same_thread=check_same_thread)
@@ -67,7 +67,7 @@ class ResearchJournal:
                 self.checkpoint=BranchCheckpoint(self.db,*checkpoint)
                 after=self.checkpoint.restore(self.chain)
             self.restored_sequence=after
-            self._replay(after)
+            self._replay(after,replay_progress)
             self.checkpoint_interval=checkpoint_interval
             self.last_checkpoint_sequence=after
             self.maybe_checkpoint()
@@ -75,14 +75,16 @@ class ResearchJournal:
             self.db.close()
             raise
 
-    def _replay(self,after=0):
+    def _replay(self,after=0,progress=None):
         # Historical reception time is not trusted storage metadata.
         # Replay checks proof and branch rules; caller supplies no wall-clock gate.
-        for block_id,raw,payload in self.db.execute("SELECT block_id,raw,payload FROM lab_blocks WHERE seq>? ORDER BY seq",(after,)):
+        for seq,block_id,raw,payload in self.db.execute("SELECT seq,block_id,raw,payload FROM lab_blocks WHERE seq>? ORDER BY seq",(after,)):
             header=ResearchHeader.decode(raw)
             if header.block_id!=block_id:
                 raise ValueError("journal block identity mismatch")
             self.chain.accept(raw,payload,local_time=header.timestamp)
+            if progress is not None:
+                progress(seq)
 
     def accept(self,raw,payload,*,local_time,enqueue=False):
         header=ResearchHeader.decode(raw)
@@ -121,6 +123,11 @@ class ResearchJournal:
 
     def pending_delivery(self,limit=8):
         return self.db.execute("SELECT b.block_id,b.raw,b.payload FROM peer_outbox o JOIN lab_blocks b ON b.block_id=o.block_id ORDER BY b.seq LIMIT ?",(limit,)).fetchall()
+
+    def enqueue_deliveries(self, block_ids):
+        with self.db:
+            self.db.executemany("INSERT OR IGNORE INTO peer_outbox VALUES (?)",
+                                ((block_id,) for block_id in block_ids))
 
     def pending_peer_delivery(self,url,limit=8):
         return self.db.execute("SELECT b.block_id,b.raw,b.payload FROM peer_outbox o JOIN lab_blocks b ON b.block_id=o.block_id WHERE NOT EXISTS (SELECT 1 FROM peer_delivery_ack a WHERE a.url=? AND a.block_id=b.block_id) ORDER BY b.seq LIMIT ?",(url,limit)).fetchall()

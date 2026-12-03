@@ -43,6 +43,8 @@ def main():
     p.add_argument("--data-dir",type=Path,default=default_data_dir("discovery"))
     p.add_argument("--port",type=int,default=0)
     p.add_argument("--mine",metavar="ADDRESS")
+    p.add_argument("--light",action="store_true",help="Mine with the smaller RandomX cache instead of the full dataset")
+    p.add_argument("--threads",type=int,choices=range(1,5),help="Number of RandomX mining threads (default: 2)")
     p.add_argument("--open", action="store_true", help="Buka wallet di tab browser baru (default untuk wallet).")
     p.add_argument("--peer",action="append",default=[])
     p.add_argument("--peer-seeds",type=Path)
@@ -56,20 +58,22 @@ def main():
     resume.add_argument("--no-secure-resume",dest="secure_resume",action="store_false",help="Replay local history without the authenticated checkpoint cache")
     a=p.parse_args()
     if a.cloud_gateway and a.no_cloudflare:p.error("conflicting gateway options")
-    if (a.resume_offline or a.serve_peer is not None or a.miner_data_dir is not None) and not a.mine:p.error("miner options require --mine")
+    if (a.light or a.threads is not None or a.resume_offline or a.serve_peer is not None or a.miner_data_dir is not None) and not a.mine:p.error("miner options require --mine")
     if (a.resume_offline or a.serve_peer is not None) and not a.no_cloudflare:p.error("offline resume and integrated peer service require --no-cloudflare")
     try:
         from .online_wallet import serve, native_path, ensure_native, node
         from peer_discovery import bootstrap_peers
         urls=bootstrap_peers(a.peer,a.peer_seeds,data_dir=a.data_dir,cloud_gateway=node.URL,include_gateway=a.cloud_gateway)
         if a.no_cloudflare and not urls:p.error("--no-cloudflare requires configured peers")
-        if not urls:
-            status=node.api("status",retry=bool(a.mine))
+        if not urls and not a.mine:
+            status=node.api("status")
             if status.get("genesis")!=node.GENESIS.hex() or not status.get("database_ok") or status.get("emission_version")!=4:
                 raise RuntimeError("MAXSAVE Online belum siap untuk versi terbaru.")
         ensure_native()
         if a.mine:
             flags=[flag for url in urls for flag in ("--peer",url)]
+            if a.light:flags.append("--light")
+            if a.threads is not None:flags.extend(["--threads",str(a.threads)])
             if a.no_cloudflare:flags.append("--no-cloudflare")
             if a.secure_resume is True:flags.append("--secure-resume")
             if a.secure_resume is False:flags.append("--no-secure-resume")
