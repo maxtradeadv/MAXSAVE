@@ -91,6 +91,7 @@ function minerCommand(data) {
 
 let receiveOnly = false;
 let walletOpen = false;
+let transferReady = false;
 let spendableAtoms = null;
 let relaying = false;
 let legacyPending = false;
@@ -214,13 +215,15 @@ function show(data) {
     data.network === "isolated-testnet" ? t("Testnet terpisah · MSV uji", "Isolated testnet · Test MSV") : t("Jaringan lokal · MSV uji", "Local network · Test MSV");
   receiveOnly = data.receive_only === true;
   walletOpen = Boolean(data.address);
+  transferReady = walletOpen && data.transfer_available !== false;
+  document.querySelector("#transfer-wait").hidden = data.network !== "online" || transferReady;
+  updateTransferButtons();
   spendableAtoms = data.address ?
     (data.available_after_reservation_atoms ?? data.spendable_next_block_atoms) : null;
   document.querySelector("#receiver-mode").hidden = !receiveOnly;
   for (const section of document.querySelectorAll("[data-local-writer]")) {
     section.hidden = receiveOnly;
   }
-  document.querySelector("#send").closest("section").hidden = data.transfer_available === false || receiveOnly;
   document.querySelector("#setup").hidden = data.wallet_exists;
   document.querySelector("#restore").hidden = !data.needs_open;
   document.querySelector("#account").hidden = !data.address;
@@ -281,6 +284,7 @@ let sessionExpired = false;
 
 function showExpiredSession() {
   sessionExpired = true;
+  updateTransferButtons();
   closeTransferReview();
   if (sendProgress.dataset.state === "checking") sendProgress.hidden = true;
   status.textContent = t("Sesi wallet sudah berakhir. Muat ulang halaman sebelum mengirim.",
@@ -323,6 +327,10 @@ const confirmationPassword = confirmationForm.elements.namedItem("password");
 const sendProgress = document.querySelector("#send-progress");
 const passwordStatus = document.querySelector("#password-status");
 
+function updateTransferButtons() {
+  sendButton.disabled = confirmationButton.disabled = !transferReady || sendQueued || busy || sessionExpired;
+}
+
 function renderTransferReview() {
   transferEntry.hidden = legacyPending || Boolean(reviewedTransfer);
   confirmationForm.hidden = !reviewedTransfer;
@@ -363,7 +371,7 @@ function showSendJob(job, force = false) {
   const reviewWasAccepted = reviewedRequest && reviewedRequest === job?.request_id;
   if (reviewWasAccepted) sendForm.reset();
   if (reviewedTransfer && (sendQueued || reviewWasAccepted)) closeTransferReview();
-  sendButton.disabled = confirmationButton.disabled = sendQueued || busy || sessionExpired;
+  updateTransferButtons();
   sendProgress.hidden = !job;
   if (!job) return;
 
@@ -397,7 +405,7 @@ async function submitTransfer(body) {
 }
 
 async function call(action, body) {
-  if (busy || sessionExpired || (action === "send" && sendQueued)) return;
+  if (busy || sessionExpired || (action === "send" && (sendQueued || !transferReady))) return;
   busy = true;
   revision++;
   language.disabled = true;
@@ -422,6 +430,7 @@ async function call(action, body) {
       show(data);
     }
     if (action === "send") {
+      if (data.wallet_status) show(data.wallet_status);
       sendForm.reset();
       closeTransferReview();
     }
@@ -454,6 +463,7 @@ async function call(action, body) {
       try {
         const snapshot = await request("send-status", {request_id: body.request_id});
         if (snapshot.send_job?.request_id === body.request_id) {
+          if (snapshot.wallet_status) show(snapshot.wallet_status);
           sendForm.reset();
           closeTransferReview();
           showSendJob(snapshot.send_job);
@@ -476,7 +486,7 @@ async function call(action, body) {
     busy = false;
     language.disabled = false;
     for (const button of document.querySelectorAll("button")) button.disabled = sessionExpired;
-    if (sendQueued) sendButton.disabled = confirmationButton.disabled = true;
+    updateTransferButtons();
   }
 }
 
@@ -488,7 +498,7 @@ function checkAmount(value) {
 
 sendForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  if (sessionExpired || busy || sendQueued || legacyPending || receiveOnly || !walletOpen) return;
+  if (sessionExpired || busy || sendQueued || legacyPending || receiveOnly || !transferReady) return;
   const data = new FormData(sendForm);
   try {
     const recipient = data.get("recipient").trim().toLowerCase();
@@ -510,7 +520,7 @@ sendForm.addEventListener("submit", (event) => {
 
 confirmationForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  if (sessionExpired || busy || sendQueued || !reviewedTransfer) return;
+  if (sessionExpired || busy || sendQueued || !transferReady || !reviewedTransfer) return;
   const {recipient, atoms} = reviewedTransfer;
   const password = confirmationPassword.value;
   confirmationPassword.value = "";
@@ -583,12 +593,15 @@ setInterval(async () => {
     const data = await request("send-status", requestAtStart ? {request_id: requestAtStart} : {});
     if (requestAtStart !== activeRequestId) return;
     if (data.send_job && (!requestAtStart || data.send_job.request_id === requestAtStart)) {
-      if (data.send_job.state !== "queued") revision++;
+      if (data.send_job.state !== "queued") {
+        revision++;
+        if (data.wallet_status) show(data.wallet_status);
+      }
       showSendJob(data.send_job);
     } else {
       sendQueued = false;
       activeRequestId = undefined;
-      sendButton.disabled = confirmationButton.disabled = sessionExpired;
+      updateTransferButtons();
       sendProgress.dataset.state = "failed";
       sendProgress.textContent = t("Status antrean hilang. Periksa riwayat sebelum mengirim ulang.",
                                   "Queue status is unavailable. Check history before sending again.");

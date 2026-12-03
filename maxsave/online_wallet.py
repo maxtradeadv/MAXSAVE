@@ -267,6 +267,18 @@ class OnlineSession(WalletSession):
                     failed_payments=[j for j in jobs if j["state"]=="failed"],
                     reorged_payments=[j for j in jobs if j["state"]=="reorged"])
 
+    def _wallet_status(self,address):
+        # The caller holds payment_lock so the balance and reservation share a snapshot.
+        with self.snapshot_lock:
+            snapshot=dict(self.snapshot)
+        if not self._ready(address):
+            snapshot["balance_verified"]=False
+            snapshot["balance_cached"]=bool(snapshot.get("spendable_next_block_atoms") is not None)
+        if snapshot.get("reserved_transfer_atoms") and snapshot.get("spendable_next_block_atoms") is not None:
+            snapshot["available_after_reservation_atoms"]=str(max(0,int(snapshot["spendable_next_block_atoms"])-int(snapshot["reserved_transfer_atoms"])))
+        return dict(snapshot,wallet_exists=True,address=address,network="online",transfer_available=bool(snapshot.get("balance_verified")),
+                    miner_platform="windows" if os.name=="nt" else "posix")
+
     def call(self,action,data,**kwargs):
         from threading import Thread
         if action in ("create","open","password"):
@@ -300,7 +312,11 @@ class OnlineSession(WalletSession):
                 if action=="send-status":
                     rows=self.basket.rows(address)
                     rid=data.get("request_id")
-                    return {"send_job":next((j for j,_ in reversed(rows) if rid is None or j["request_id"]==rid),None)}
+                    job=next((j for j,_ in reversed(rows) if rid is None or j["request_id"]==rid),None)
+                    result={"send_job":job}
+                    if job is not None and job["state"]!="queued":
+                        result["wallet_status"]=self._wallet_status(address)
+                    return result
                 if not self._ready(address):raise ValueError("Tunggu saldo selesai diverifikasi.")
                 amount=data.get("atoms")
                 if not isinstance(amount,str) or not 1<=len(amount)<=16 or not amount.isascii() or not amount.isdecimal() or not 0<int(amount)<=node.CAP:
@@ -320,7 +336,7 @@ class OnlineSession(WalletSession):
                     job=self.basket.submit(wallet,self.tip,data.get("recipient"),atoms,data.get("request_id"),node.GENESIS)
                     del wallet
                 self._update(**self._payment_fields(self.basket.rows(address)))
-                return {"send_job":job}
+                return {"send_job":job,"wallet_status":self._wallet_status(address)}
         if action!="status":
             raise ValueError("Operasi Online belum tersedia.")
         if not self.wallet_path.is_file():
@@ -336,15 +352,7 @@ class OnlineSession(WalletSession):
             self.worker=Thread(target=self._sync_worker,args=(address,),daemon=True)
             self.worker.start()
         with self.payment_lock:
-            with self.snapshot_lock:
-                snapshot=dict(self.snapshot)
-            if not self._ready(address):
-                snapshot["balance_verified"]=False
-                snapshot["balance_cached"]=bool(snapshot.get("spendable_next_block_atoms") is not None)
-        if snapshot.get("reserved_transfer_atoms") and snapshot.get("spendable_next_block_atoms") is not None:
-            snapshot["available_after_reservation_atoms"]=str(max(0,int(snapshot["spendable_next_block_atoms"])-int(snapshot["reserved_transfer_atoms"])))
-        return dict(snapshot,wallet_exists=True,address=address,network="online",transfer_available=bool(snapshot.get("balance_verified")),
-                    miner_platform="windows" if os.name=="nt" else "posix")
+            return self._wallet_status(address)
 
 class OnlineHandler(Handler):
     def do_POST(self):
