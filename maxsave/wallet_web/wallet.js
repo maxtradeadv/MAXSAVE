@@ -293,13 +293,20 @@ function showExpiredSession() {
 }
 
 async function request(action, body, signal) {
-  const response = await fetch("/api/" + action, {
-    method: "POST",
-    signal,
-    headers: {"Content-Type": "application/json", "X-MAXSAVE-Session": token},
-    body: JSON.stringify(body)
-  });
-  const data = await response.json();
+  let response, data;
+  try {
+    response = await fetch("/api/" + action, {
+      method: "POST",
+      signal,
+      headers: {"Content-Type": "application/json", "X-MAXSAVE-Session": token},
+      body: JSON.stringify(body)
+    });
+    data = await response.json();
+  } catch (cause) {
+    const error = new Error(cause.message);
+    error.responseUnavailable = true;
+    throw error;
+  }
   if (!response.ok) {
     const error = new Error(data.error || t("Operasi gagal.", "Operation failed."));
     if (data.code === "insufficient_spendable_balance") {
@@ -394,11 +401,11 @@ function showSendJob(job, force = false) {
   showSendNotice(job.state, details ? details + " · " + message : message);
 }
 
-async function submitTransfer(body) {
+async function requestWithDeadline(action, body, timeout) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
+  const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    return await request("send-queue", body, controller.signal);
+    return await request(action, body, controller.signal);
   } finally {
     clearTimeout(timer);
   }
@@ -421,7 +428,7 @@ async function call(action, body) {
   }
   status.textContent = action === "send" ? "" : t("Memproses…", "Working…");
   try {
-    const data = action === "send" ? await submitTransfer(body) : await request(action, body);
+    const data = action === "send" ? await requestWithDeadline("send-queue", body, 12000) : await request(action, body);
     if (action === "password") {
       passwordStatus.textContent = t(
         "Kata sandi berhasil diganti. Gunakan kata sandi baru untuk transfer berikutnya.",
@@ -447,11 +454,11 @@ async function call(action, body) {
         error.invalidPassword ?
         t("Kata sandi salah. Transfer tidak masuk antrean.",
           "Incorrect password. The transfer was not queued.") :
-        error.name === "AbortError" ?
-        t("Wallet belum menjawab. Periksa status atau riwayat sebelum mengirim ulang.",
-          "The wallet has not answered. Check the status or history before sending again.") :
+        error.responseUnavailable ?
+        t("Respons wallet terputus. Memeriksa antrean transfer…",
+          "The wallet response was interrupted. Checking the transfer queue…") :
         t("Permintaan transfer gagal. ", "Transfer request failed. ") + error.message;
-      showSendNotice("failed", message);
+      showSendNotice(error.responseUnavailable ? "checking" : "failed", message);
     }
     if (error.sessionExpired) {
       showExpiredSession();
@@ -461,15 +468,20 @@ async function call(action, body) {
     else if (action !== "send") status.textContent = error.message;
     if (action === "send" && !error.invalidPassword && !error.insufficientBalance) {
       try {
-        const snapshot = await request("send-status", {request_id: body.request_id});
+        const snapshot = await requestWithDeadline("send-status", {request_id: body.request_id}, 4000);
         if (snapshot.send_job?.request_id === body.request_id) {
           if (snapshot.wallet_status) show(snapshot.wallet_status);
           sendForm.reset();
           closeTransferReview();
-          showSendJob(snapshot.send_job);
+          showSendJob(snapshot.send_job, true);
+          return;
         }
       } catch (statusError) {
         if (statusError.sessionExpired) showExpiredSession();
+      }
+      if (error.responseUnavailable && !sessionExpired) {
+        showSendNotice("unknown", t("Status transfer belum terkonfirmasi. Periksa antrean dan riwayat sebelum mencoba lagi.",
+                                    "Transfer status is unconfirmed. Check the queue and history before trying again."));
       }
     } else if (action !== "status" && action !== "send") {
       // A multi-block mining request may have committed a prefix before failing.
