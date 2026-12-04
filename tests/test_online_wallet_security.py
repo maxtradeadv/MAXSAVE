@@ -78,6 +78,7 @@ class OnlineWalletSecurity(unittest.TestCase):
 
             with patch("maxsave.online_wallet._default_address", return_value=sender.address):
                 queued = session.call("send-queue", request)
+                self.assertEqual(queued["wallet_status"]["miner_data_dir"], str(Path(folder).resolve()))
                 self.assertEqual(queued["send_job"]["state"], "queued")
                 self.assertEqual(queued["wallet_status"]["spendable_next_block_atoms"], "10")
                 self.assertEqual(queued["wallet_status"]["reserved_transfer_atoms"], "3")

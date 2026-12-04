@@ -6,4 +6,4 @@ if [ ! -x .venv/bin/python ]; then
     exit 1
 fi
 
-exec .venv/bin/python -m maxsave.wallet_ui --open-browser "$@"
+exec .venv/bin/python -m maxsave.online --open "$@"

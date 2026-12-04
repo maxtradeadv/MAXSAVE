@@ -2,10 +2,10 @@
 
 const scope = self.registration.scope;
 const prefix = "maxsave-guide:" + scope + ":";
-const cacheName = prefix + "v37";
+const cacheName = prefix + "v38";
 const navigationTimeout = 2500;
 const cachedHome = new URL("./", scope).href;
-const files = ["./", "./styles.css", "./guide-v34.js", "./languages-v32.js",
+const files = ["./", "./styles.css", "./guide-v35.js", "./languages-v32.js",
   "./connection-v29.js", "./manifest.webmanifest",
   "./icon-192.png", "./icon-512.png", "./coin.png"];
 

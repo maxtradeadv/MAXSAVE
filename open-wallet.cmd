@@ -8,7 +8,7 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
 )
 
-".venv\Scripts\python.exe" -m maxsave.wallet_ui --open-browser %*
+".venv\Scripts\python.exe" -m maxsave.online --open %*
 if errorlevel 1 (
     pause
     exit /b 1

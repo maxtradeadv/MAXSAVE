@@ -49,18 +49,20 @@ function render() {
   const python = platform === "windows" ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
   const create = platform === "windows" ? "py -3" : "python3";
   document.querySelector("#install-command").textContent = [
-    "git clone --branch fix/online-readiness https://github.com/maxtradeadv/MAXSAVE.git",
+    "git clone https://github.com/maxtradeadv/MAXSAVE.git",
     "cd MAXSAVE",
     create + " -m venv .venv",
     python + " -m pip install --upgrade pip",
     python + " -m pip install --only-binary=:all: -r requirements-local.txt"
   ].join("\n");
   document.querySelector("#update-command").textContent = [
-    "git pull --ff-only origin fix/online-readiness",
+    "git fetch origin",
+    "git switch main",
+    "git pull --ff-only origin main",
     python + " -m pip install --upgrade pip",
     python + " -m pip install --only-binary=:all: -r requirements-local.txt"
   ].join("\n");
-  document.querySelector("#wallet-app-command").textContent = "git pull --ff-only origin fix/online-readiness\n" + python + " -m maxsave.online --open";
+  document.querySelector("#wallet-app-command").textContent = python + " -m maxsave.online --open";
   document.querySelector("#wallet-command").textContent = python + " -m maxsave.online --open";
   document.querySelector("#mine-command").textContent = python + " -m maxsave.online --mine ALAMAT_WALLET";
   document.querySelector("#send-command").textContent = "";
