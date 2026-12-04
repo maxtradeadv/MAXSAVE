@@ -59,7 +59,8 @@ class TransferProofTests(unittest.TestCase):
             self.assertEqual(receipts[0]["confirmations"], 1)
             self.assertEqual(len(receipts[0]["outputs"]), 1)
             self.assertEqual(recent_wallet_outputs(receiver, payee.address),
-                             [{"height": 4, "block": block_id, "atoms": "1000000"}])
+                             [{"height": 4, "block": block_id, "atoms": "1000000",
+                               "senders": [owner.address]}])
             self.assertEqual(recent_wallet_outputs(receiver, Wallet.generate().address), [])
             self.assertEqual(payee.balance(receiver.tip).spendable_next_block, 1_000_000)
             with self.assertRaisesRegex(ValueError, "tidak cocok"):

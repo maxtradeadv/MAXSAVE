@@ -53,17 +53,18 @@ def recent_wallet_outputs(peer, address, limit=10):
         incoming = []
         for inputs, outputs, _ in transactions:
             input_ids = (inputs,) if isinstance(inputs, str) else inputs
-            if not any(created_owners.get(input_id) == address
-                       or (input_id in previous and previous[input_id].owner == address)
-                       for input_id in input_ids):
-                incoming.append([atoms for owner, atoms in outputs if owner == address])
+            owners = {created_owners[input_id] if input_id in created_owners else previous[input_id].owner
+                      for input_id in input_ids}
+            if address not in owners:
+                incoming.append(([atoms for owner, atoms in outputs if owner == address], sorted(owners)))
             if len(transactions) > 1:
                 tx_id = sha256d(spend_message(inputs, outputs, peer.genesis_id)).hex()
                 created_owners.update((f"{tx_id}:{index}", owner)
                                       for index, (owner, _) in enumerate(outputs))
-        for amounts in reversed(incoming):
+        for amounts, senders in reversed(incoming):
             for atoms in amounts:
-                results.append({"height": height, "block": block.header.block_id.hex(), "atoms": str(atoms)})
+                results.append({"height": height, "block": block.header.block_id.hex(),
+                                "atoms": str(atoms), "senders": senders})
                 if len(results) == limit:
                     return results
     return results

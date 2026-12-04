@@ -24,6 +24,7 @@ const translations = {
   "Submission time unavailable": ["Время отправки не записано","未记录提交时间","送信時刻の記録なし","제출 시각 기록 없음","ไม่มีบันทึกเวลาส่ง","وقت الإرسال غير مسجل","Hora de envío no registrada","Heure d’envoi non enregistrée","Ora di invio non registrata"],
   "Waiting for the miner to include it in a block.": ["Ожидает включения в блок майнером.","等待矿工将其打包进区块。","マイナーによるブロックへの取り込みを待っています。","채굴자가 블록에 포함하기를 기다리는 중입니다.","กำลังรอให้ผู้ขุดรวมรายการนี้ในบล็อก","في انتظار إدراج المعاملة في كتلة من قِبل المعدّن.","En espera de que el minero incluya la transacción en un bloque.","En attente de l’inclusion dans un bloc par le mineur.","In attesa che il miner includa la transazione in un blocco."],
   "Direction": ["Направление","方向","方向","방향","ทิศทาง","الاتجاه","Dirección","Sens","Direzione"],
+  "From / To": ["От / Кому","来自 / 发往","送信元 / 送信先","보낸 주소 / 받는 주소","จาก / ถึง","من / إلى","De / Para","De / À","Da / A"],
   "Destination": ["Получатель","收款地址","宛先","받는 주소","ปลายทาง","الوجهة","Destino","Destinataire","Destinazione"],
   "Amount": ["Сумма","金额","金額","금액","จำนวน","المبلغ","Importe","Montant","Importo"],
   "Block / hash": ["Блок / хеш","区块 / 哈希","ブロック / ハッシュ","블록 / 해시","บล็อก / แฮช","الكتلة / التجزئة","Bloque / hash","Bloc / hash","Blocco / hash"],

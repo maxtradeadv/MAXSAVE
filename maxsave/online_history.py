@@ -23,6 +23,7 @@ def _incoming_blocks(address,chain,journal,genesis,blocks,limit):
             net = own_received - own_spent
             if net > 0:
                 block_rows.append(dict(atoms=str(net), txid=txid(tx, genesis),
+                    senders=sorted({coins[i].owner for i in inputs} - {address}),
                     height=entry.height, block=bid.hex(),
                     received_at=datetime.fromtimestamp(entry.timestamp, timezone.utc).isoformat()))
             _apply_transaction(coins, tx, entry.height, genesis)
