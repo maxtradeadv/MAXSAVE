@@ -151,9 +151,8 @@ function transferDetails(job) {
 }
 
 function showHistory(data) {
-  const own = data.address;
   const rows = [
-    ...(data.recent_outputs || []).map(row => ({ ...row, recipient: own, state: "succeeded", incoming: true })),
+    ...(data.recent_outputs || []).map(row => ({ ...row, state: "succeeded", incoming: true })),
     ...(data.payment_receipts || []),
     ...(data.reorged_payments || []),
     ...(data.failed_payments || [])
@@ -179,8 +178,9 @@ function showHistory(data) {
     const address = row.insertCell();
     address.dir = "ltr";
     address.translate = false;
-    address.title = entry.recipient;
-    address.textContent = entry.recipient.slice(0, 10) + "…" + entry.recipient.slice(-8);
+    const counterparties = entry.incoming ? (entry.senders || []) : [entry.recipient];
+    address.title = counterparties.join("\n");
+    address.textContent = counterparties.map(value => value.slice(0, 10) + "…" + value.slice(-8)).join(", ") || "—";
     row.insertCell().textContent = formatMsv(entry.atoms);
     const state = row.insertCell();
     state.dataset.state = entry.state;

@@ -100,7 +100,9 @@ class PublicMempoolTests(unittest.TestCase):
                 journal=SimpleNamespace(db=db)
                 self.assertEqual(basket.reconcile(sender.address,chain,journal,genesis)[0][0]["state"],"succeeded")
                 self.assertEqual(incoming_history(sender.address,chain,journal,genesis),[])
-                self.assertEqual(incoming_history(receiver.address,chain,journal,genesis)[0]["atoms"],"3")
+                incoming=incoming_history(receiver.address,chain,journal,genesis)[0]
+                self.assertEqual(incoming["atoms"],"3")
+                self.assertEqual(incoming["senders"],[sender.address])
                 chain.tip=root
                 self.assertEqual(incoming_history(receiver.address,chain,journal,genesis),[])
                 recovered=basket.reconcile(sender.address,chain,journal,genesis)[0][0]

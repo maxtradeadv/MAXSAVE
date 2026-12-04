@@ -105,6 +105,7 @@ class WalletUiTests(unittest.TestCase):
             restored = store.restore()
             self.assertEqual(recent_wallet_outputs(restored, recipient), [{
                 "height": outcome["height"], "block": outcome["block"], "atoms": available,
+                "senders": [address],
             }])
             restarted._job = {**accepted, "state": "failed", "error": "simulated stale worker error"}
             self.assertEqual(restarted.status(), outcome)
