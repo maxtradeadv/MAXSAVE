@@ -33,6 +33,7 @@ jobs:
           for script in pwa/*.js; do node --check "$script"; done
           node --test relay/worker.test.mjs
           npm install --no-save --package-lock=false --ignore-scripts miniflare@4
+          python -m pip install --only-binary=:all: -r requirements-local.txt
           node --test relay/worker.integration.test.mjs
       - name: Validate Worker bundle without publishing
         env:
