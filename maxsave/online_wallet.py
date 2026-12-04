@@ -12,6 +12,7 @@ from .online_payments import Basket
 from .public_mempool import broadcast
 from .online_history import incoming_history, IncrementalHistory
 from .local import _default_address, wallet_writer
+from .network import default_data_dir
 from .wallet import balance_for
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -276,6 +277,9 @@ class OnlineSession(WalletSession):
             snapshot["balance_cached"]=bool(snapshot.get("spendable_next_block_atoms") is not None)
         if snapshot.get("reserved_transfer_atoms") and snapshot.get("spendable_next_block_atoms") is not None:
             snapshot["available_after_reservation_atoms"]=str(max(0,int(snapshot["spendable_next_block_atoms"])-int(snapshot["reserved_transfer_atoms"])))
+        directory=self.directory.resolve()
+        if directory!=default_data_dir("discovery").resolve():
+            snapshot["miner_data_dir"]=str(directory)
         return dict(snapshot,wallet_exists=True,address=address,network="online",transfer_available=bool(snapshot.get("balance_verified")),
                     miner_platform="windows" if os.name=="nt" else "posix")
 

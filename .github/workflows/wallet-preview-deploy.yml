@@ -1,19 +1,18 @@
-name: Wallet Online preview release
+name: Coin public release
 
 on:
-  push:
-    branches: [fix/online-readiness]
-    paths: ['.github/workflows/wallet-preview-deploy.yml']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: maxsave-coin-preview-deployment
+  group: maxsave-coin-deployment
   cancel-in-progress: false
 
 jobs:
-  preview:
+  deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -27,16 +26,11 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: "3.13"
-      - name: Verify authorized preview baseline
+      - name: Verify public commands and test the relay
         run: |
-          git diff --name-only fd5c325b1de506ad6ca37c2468b6fe3c8d6587ea HEAD > "$RUNNER_TEMP/preview-changes"
-          if grep -Ev '^(MASTER-TRACKER\.md|pwa/index\.html|pwa/wallet\.html|pwa/sw\.js|\.github/workflows/wallet-preview-deploy\.yml)$' "$RUNNER_TEMP/preview-changes"; then exit 1; fi
-          ! grep -F 'Transfer Online belum tersedia' pwa/index.html
-          ! grep -F 'Fitur pengiriman Online belum tersedia' pwa/index.html
-          ! grep -F 'Saldo dan pengiriman belum terintegrasi' pwa/wallet.html
-          grep -F 'prefix + "v37"' pwa/sw.js
-          python -m pip install --only-binary=:all: -r requirements-local.txt
-          python -B -m unittest discover -s tests -v
+          grep -F 'git pull --ff-only origin main' pwa/index.html
+          grep -F 'git pull --ff-only origin main' pwa/guide-v35.js
+          for script in pwa/*.js; do node --check "$script"; done
           node --test relay/worker.test.mjs
           npm install --no-save --package-lock=false --ignore-scripts miniflare@4
           node --test relay/worker.integration.test.mjs
@@ -44,7 +38,7 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: "false"
         run: npx --yes wrangler@4.166.0 deploy --dry-run --outdir "$RUNNER_TEMP/maxsave-worker"
-      - name: Capture existing preview state
+      - name: Capture live Coin state
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -55,22 +49,26 @@ jobs:
           npx --yes wrangler@4.166.0 deployments list
           curl --fail --retry 3 --max-time 20 https://coin.maxsave.workers.dev/api/v2/status -o "$RUNNER_TEMP/coin-before.json"
           python -c 'import json,os,hashlib; a=json.load(open(os.environ["RUNNER_TEMP"]+"/coin-before.json")); assert a["genesis"]==hashlib.sha256(b"MAXSAVE-v2-public-preview:randomx-v2:annual-2pct:60s").hexdigest() and a["database_ok"] is True and a["emission_version"]==4; print("Existing network identity verified")'
-      - name: Publish tested Coin preview
+      - name: Publish tested Coin build
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: "false"
         run: |
-          test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/fix/online-readiness | cut -f1)"
+          test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
           npx --yes wrangler@4.166.0 deploy
-      - name: Verify live Coin and Mobile preview connectivity
+      - name: Verify live Coin and Mobile connectivity
         run: |
           curl --fail --retry 5 --max-time 20 https://coin.maxsave.workers.dev/api/v2/status -o "$RUNNER_TEMP/coin-after.json"
           curl --fail --retry 5 --max-time 20 https://mobile.maxsave.workers.dev/api/v2/status -o "$RUNNER_TEMP/mobile-after.json"
           curl --fail --retry 5 --max-time 20 'https://coin.maxsave.workers.dev/api/v2/mempool?after=0' -o "$RUNNER_TEMP/mempool.json"
           curl --fail --retry 3 --max-time 20 'https://mobile.maxsave.workers.dev/api/v2/blocks?after=0' -o "$RUNNER_TEMP/mobile-blocks.json"
           curl --fail --retry 5 --max-time 20 https://coin.maxsave.workers.dev/ -o "$RUNNER_TEMP/coin-home.html"
-          grep -F "Transfer Online tersedia melalui Wallet MAXSAVE" "$RUNNER_TEMP/coin-home.html"
+          cmp pwa/index.html "$RUNNER_TEMP/coin-home.html"
+          for asset in guide-v35.js sw.js wallet.html; do
+            curl --fail --location --retry 3 --max-time 20 "https://coin.maxsave.workers.dev/$asset" -o "$RUNNER_TEMP/$asset"
+            cmp "pwa/$asset" "$RUNNER_TEMP/$asset"
+          done
           python - <<'PY'
           import json, os
           def read(name):

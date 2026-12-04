@@ -75,7 +75,6 @@ function msvToAtoms(value, locale = language.value) {
 function minerCommand(data) {
   const windows = data.miner_platform ? data.miner_platform === "windows" : navigator.platform.startsWith("Win");
   const python = windows ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
-  if (data.network === "online") return python + " -m maxsave.online --mine " + data.address;
   const network = {"isolated-testnet": " --network testnet",
                    "discovery-testnet": " --network discovery"}[data.network] || "";
   let directory = "";
@@ -86,6 +85,7 @@ function minerCommand(data) {
     directory = " --data-dir '" + quoted + "'";
   }
   document.querySelector("#miner-powershell").hidden = !windows;
+  if (data.network === "online") return python + " -m maxsave.online" + directory + " --mine " + data.address;
   return python + " -m maxsave.local" + network + directory + " mine-cpu " + data.address;
 }
 

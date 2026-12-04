@@ -6,21 +6,21 @@ MAXSAVE is an experimental independent Layer-1 cryptocurrency research project e
 
 [Public preview and test evidence](docs/PUBLIC_PREVIEW.md)
 
-## Coba MAXSAVE
+## Gunakan MAXSAVE Online
 
 - [PWA desktop dan wallet](https://coin.maxsave.workers.dev/)
 - [Mining mobile untuk Safari dan Home Screen](https://mobile.maxsave.workers.dev/)
-- [Panduan instalasi wallet lokal dan terminal](docs/FIRST_MINING.md)
+- [Panduan instalasi dan Wallet Online](https://coin.maxsave.workers.dev/#install)
 
 Untuk mining RandomX melalui terminal, gunakan checkout default repositori ini.
-Ganti `ALAMAT_WALLET_PUBLIK` dengan alamat wallet MAXSAVE Anda.
+Wallet dibuka di browser lokal. Setelah wallet terbuka, salin perintah miner yang memuat alamat publik kamu dan jalankan di Terminal lain.
 
 ```bash
 git clone https://github.com/maxtradeadv/MAXSAVE.git
 cd MAXSAVE
 python3 -m venv .venv
 .venv/bin/python -m pip install --only-binary=:all: -r requirements-local.txt
-.venv/bin/python -m maxsave.online --mine ALAMAT_WALLET_PUBLIK
+.venv/bin/python -m maxsave.online --open
 ```
 
 ## Research principles
