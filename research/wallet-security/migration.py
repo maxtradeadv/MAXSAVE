@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from maxsave.ledger import _apply_authenticated_transaction, _apply_transaction, _encode
 from maxsave.signing import decode_hex
 
-from hashed_address import ED25519, HRP, PUBLIC_KEY_SIZES, decode_address
+from maxsave.hashed_address import ED25519, HRP, PUBLIC_KEY_SIZES, decode_address
 from spend_proof import SIGNATURE_SIZES, signing_message, verify_spend
 
 

@@ -185,6 +185,33 @@ candidate keeps version 2 disabled for online history. The test of an
 actual Ed25519-to-ML-DSA-65 transition remains on the isolated staging
 genesis.
 
+## Desktop preparation and client compatibility
+
+The desktop entry point can prepare and reopen a candidate ML-DSA-65
+wallet without contacting a relay. The new key file is
+`wallet-mldsa65.key`; the legacy `wallet.pem` stays in place. The
+command prints the public address and `online_receive_enabled: false`.
+
+```sh
+MAXSAVE_PQ_TEST="$(mktemp -d "${TMPDIR:-/tmp}/maxsave-pq-client.XXXXXX")"
+.venv-security/bin/python -m maxsave.online --prepare-pq-wallet create --data-dir "$MAXSAVE_PQ_TEST"
+.venv-security/bin/python -m maxsave.online --prepare-pq-wallet open --data-dir "$MAXSAVE_PQ_TEST"
+```
+
+To test recovery, copy only `wallet-mldsa65.key` into a new private
+directory and run the open command against that directory. A fresh
+staging peer can then run the normal exercise with
+`--prepared-wallet-dir "$MAXSAVE_PQ_TEST"` (or the recovery directory).
+Use a disposable test key for the staging exercise.
+
+The compatibility test sends Python-generated version 2 data through
+the relay's bounded shape check and the mobile ledger's transaction
+validator. It compares destination and change UTXOs, and checks that
+version 2 cannot enter the regular public relay or mobile ledger with
+their default settings. Mobile support is explicit and scoped to the
+genesis and activation height in a supplied policy. The public wallet
+and mobile dashboard have no activation configured.
+
 ## Work before activation
 
 1. Finalize versioned outputs and transactions with canonical cross-platform

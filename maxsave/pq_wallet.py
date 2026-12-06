@@ -1,0 +1,59 @@
+"""Prepare a local ML-DSA-65 wallet before the address protocol activates."""
+
+from getpass import getpass
+
+from cryptography.exceptions import UnsupportedAlgorithm
+
+from .hashed_address import ML_DSA_65, encode_address
+from .local import _write_private
+from .wallet_file import _decrypt_seed, _encrypt_seed
+
+
+WALLET_FILENAME = "wallet-mldsa65.key"
+# The wallet format and key type are authenticated along with the salt and nonce.
+PREFIX = b"MAXSAVE WALLET\x00\x02" + bytes([ML_DSA_65])
+
+
+def _key_type():
+    try:
+        from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
+    except ImportError as exc:
+        raise ValueError("ML-DSA-65 memerlukan paket cryptography yang mendukungnya.") from exc
+    return MLDSA65PrivateKey
+
+
+def create_wallet(directory, password):
+    try:
+        key = _key_type().generate()
+    except UnsupportedAlgorithm as exc:
+        raise ValueError("Backend cryptography ini belum mendukung ML-DSA-65.") from exc
+    encrypted = _encrypt_seed(PREFIX, key.private_bytes_raw(), password)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _write_private(directory / WALLET_FILENAME, encrypted)
+    return key
+
+
+def open_wallet(directory, password):
+    path = directory / WALLET_FILENAME
+    seed = _decrypt_seed(PREFIX, path.read_bytes(), password)
+    try:
+        return _key_type().from_seed_bytes(seed)
+    except UnsupportedAlgorithm as exc:
+        raise ValueError("Backend cryptography ini belum mendukung ML-DSA-65.") from exc
+
+
+def address_for(key):
+    return encode_address(ML_DSA_65, key.public_key().public_bytes_raw())
+
+
+def prepare_wallet(directory, action):
+    if action == "create" and (directory / WALLET_FILENAME).exists():
+        raise ValueError(f"{WALLET_FILENAME} sudah ada. Gunakan opsi open untuk membukanya.")
+    password = getpass("Kata sandi wallet ML-DSA-65: ")
+    if action == "create":
+        if password != getpass("Ulangi kata sandi: "):
+            raise ValueError("Kedua kata sandi berbeda.")
+        key = create_wallet(directory, password.encode("utf-8"))
+    else:
+        key = open_wallet(directory, password.encode("utf-8"))
+    return {"address": address_for(key), "wallet_file": WALLET_FILENAME, "online_receive_enabled": False}

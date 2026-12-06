@@ -3,7 +3,7 @@
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from hashed_address import ED25519, ML_DSA_65, check_public_key
+from maxsave.hashed_address import ED25519, ML_DSA_65, check_public_key
 
 DOMAIN = b"MAXSAVE-RESEARCH-HASHED-SPEND-v1\x00"
 SIGNATURE_SIZES = {ED25519: 64, ML_DSA_65: 3309}

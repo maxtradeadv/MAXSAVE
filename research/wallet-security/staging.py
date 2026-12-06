@@ -27,7 +27,7 @@ from peer_v2 import PeerClient, peer_url
 from pow_header_candidate import MAX_TARGET, ResearchHeader
 from pow_journal import IndexedConsensusChain, ResearchJournal
 
-from hashed_address import ED25519, ML_DSA_65, encode_address
+from maxsave.hashed_address import ED25519, ML_DSA_65, encode_address
 from migration import VERSION, apply_versioned_transaction, encode_unsigned
 from spend_proof import signing_message
 
@@ -252,7 +252,9 @@ def main():
     server.add_argument("--browser-dir", type=Path, help="Serve built Safari probe assets at /staging/")
     runner = commands.add_parser("exercise", help="Send the migration test to a fresh staging peer")
     runner.add_argument("endpoint")
-    runner.add_argument("--wallet-dir", type=Path, help="Unlock a staging wallet for the migration")
+    wallets = runner.add_mutually_exclusive_group()
+    wallets.add_argument("--wallet-dir", type=Path, help="Unlock a staging wallet for the migration")
+    wallets.add_argument("--prepared-wallet-dir", type=Path, help="Use a disposable wallet from the desktop preparation CLI")
     args = parser.parse_args()
     if args.command == "serve":
         # Detect platform/backend incompatibility before accepting blocks.
@@ -275,11 +277,15 @@ def main():
                         pass
         else:
             migration_key = None
-            if args.wallet_dir is not None:
-                from staging_wallet import open_wallet
+            wallet_directory = args.prepared_wallet_dir or args.wallet_dir
+            if wallet_directory is not None:
+                if args.prepared_wallet_dir is not None:
+                    from maxsave.pq_wallet import open_wallet
+                else:
+                    from staging_wallet import open_wallet
                 try:
                     migration_key = open_wallet(
-                        args.wallet_dir, getpass("Kata sandi wallet staging: ").encode("utf-8"),
+                        wallet_directory, getpass("Kata sandi wallet uji: ").encode("utf-8"),
                     )
                 except (OSError, ValueError) as exc:
                     parser.exit(1, f"Wallet staging: {exc}\n")

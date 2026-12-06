@@ -4,7 +4,7 @@ import unittest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 
-from hashed_address import (
+from maxsave.hashed_address import (
     BECH32M, CHARSET, ED25519, HRP, ML_DSA_65, _expand_hrp, _polymod,
     check_public_key, decode_address, encode_address,
 )

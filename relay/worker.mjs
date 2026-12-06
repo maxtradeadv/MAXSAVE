@@ -43,18 +43,43 @@ export async function inspectOnline(encoded){
  return {id:hex(await digest(raw.slice(0,120))),parent:hex(raw.slice(8,40))};
 }
 // Relay admission policy only; consensus validation remains on independent nodes.
-export function validPackageShape(pack){
+export function validPackageShape(pack,{allowVersion2=false}={}){
  const input=x=>typeof x==="string"&&/^[a-f0-9]{64}:(reward|0|[1-9][0-9]{0,5})$/.test(x);
  const sig=x=>typeof x==="string"&&/^[a-f0-9]{128}$/.test(x);
+ const owner=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
+ const hashedOwner=x=>typeof x==="string"&&/^msv1[pz][qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$/.test(x);
  return Array.isArray(pack)&&pack.length>=1&&pack.length<=256&&pack.every(t=>{
+  const versioned=Array.isArray(t)&&t.length===2&&t[0]===2;
+  if(versioned){
+   if(!allowVersion2)return false;
+   t=t[1];
+  }
   if(!Array.isArray(t)||t.length!==3)return false;
   const [ins,outs,sigs]=t;
   const ids=typeof ins==="string"?[ins]:ins;
+  const validWitness=versioned?value=>sig(value)||validHashedWitness(value):sig;
   if(!Array.isArray(ids)||!ids.length||ids.length>128||!ids.every(input)||new Set(ids).size!==ids.length)return false;
-  if(typeof ins==="string"?!sig(sigs):ids.length<2||!Array.isArray(sigs)||sigs.length!==ids.length||!sigs.every(sig))return false;
-  return Array.isArray(outs)&&outs.length>0&&outs.length<=512&&outs.every(o=>Array.isArray(o)&&o.length===2&&typeof o[0]==="string"&&/^[a-f0-9]{64}$/.test(o[0])&&Number.isSafeInteger(o[1])&&o[1]>0&&o[1]<=9900000000000000);
+  if(typeof ins==="string"?!validWitness(sigs):ids.length<2||!Array.isArray(sigs)||sigs.length!==ids.length||!sigs.every(validWitness))return false;
+  return Array.isArray(outs)&&outs.length>0&&outs.length<=512&&outs.every(o=>Array.isArray(o)&&o.length===2&&
+    (owner(o[0])||(versioned&&hashedOwner(o[0])))&&Number.isSafeInteger(o[1])&&o[1]>0&&o[1]<=9900000000000000);
  });
 }
+
+function validHashedWitness(witness){
+ if(!Array.isArray(witness)||witness.length!==2)return false;
+ const [key,signature]=witness;
+ return (validBase64Field(key,32)&&validBase64Field(signature,64))||
+        (validBase64Field(key,1952)&&validBase64Field(signature,3309));
+}
+
+function validBase64Field(value,bytes){
+ if(typeof value!=="string"||value.length!==4*Math.ceil(bytes/3)||!/^[A-Za-z0-9+/]+={0,2}$/.test(value))return false;
+ try{
+  const raw=atob(value);
+  return raw.length===bytes&&btoa(raw)===value;
+ }catch{return false;}
+}
+
 export default {
   async fetch(request, env) {
     const path=new URL(request.url).pathname;

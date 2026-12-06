@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 from maxsave.local import _write_private
 from maxsave.wallet_file import _decrypt_seed, _encrypt_seed
 
-from hashed_address import ML_DSA_65, encode_address
+from maxsave.hashed_address import ML_DSA_65, encode_address
 
 
 PREFIX = b"MAXSAVE ML-DSA-65 STAGING WALLET\x00\x01"

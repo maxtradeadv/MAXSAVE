@@ -2,10 +2,14 @@
 
 from base64 import b64encode
 import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 
-from hashed_address import ML_DSA_65, encode_address
+from maxsave.hashed_address import ML_DSA_65, encode_address
 from spend_proof import signing_message
 
 PAYLOAD_BUDGET = 65_536

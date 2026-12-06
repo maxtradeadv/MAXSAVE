@@ -1,4 +1,4 @@
-"""Research address codec. The active ledger still uses legacy hex addresses."""
+"""Versioned public-key-hash address codec for the wallet upgrade candidate."""
 
 from hashlib import sha256
 

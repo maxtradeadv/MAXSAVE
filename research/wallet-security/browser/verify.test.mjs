@@ -9,7 +9,7 @@ test("browser verifier accepts a Python ML-DSA-65 witness and rejects modified i
 from hashlib import sha256
 import json
 from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
-from hashed_address import ML_DSA_65, encode_address
+from maxsave.hashed_address import ML_DSA_65, encode_address
 from spend_proof import signing_message
 key = MLDSA65PrivateKey.generate()
 public = key.public_key().public_bytes_raw()
@@ -21,7 +21,8 @@ print(json.dumps(dict(address=encode_address(ML_DSA_65, public), public=public.h
 `], {
     cwd: fileURLToPath(new URL("../", import.meta.url)),
     encoding: "utf8",
-    env: {...process.env, PYTHONDONTWRITEBYTECODE: "1"},
+    env: {...process.env, PYTHONPATH: fileURLToPath(new URL("../../../", import.meta.url)),
+      PYTHONDONTWRITEBYTECODE: "1"},
   }));
 
   const {address} = fixture;

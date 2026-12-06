@@ -37,7 +37,12 @@ export function payload(data){
  if(!Array.isArray(v)||v.length!==3||!canonicalHex(v[0],32)||v[1]!==0n||!Array.isArray(v[2]))throw Error("invalid ledger payload");
  return v;
 }
-async function apply(coins,tx,height,genesis){
+async function apply(coins,tx,height,genesis,policy){
+ const versioned=Array.isArray(tx)&&tx.length===2&&tx[0]===2n;
+ if(versioned){
+  if(!policy||genesis!==policy.genesis||height<policy.activationHeight)throw Error("version 2 inactive");
+  tx=tx[1];
+ }
  if(!Array.isArray(tx)||tx.length!==3)throw Error("invalid transaction");
  const [inputs,outputs,sigs]=tx;
  let ids,signatures;
@@ -48,15 +53,20 @@ async function apply(coins,tx,height,genesis){
  const sources=ids.map(id=>{const c=coins.get(id);if(!c||height<c.unlock)throw Error("unknown, spent or immature input");return c;});
  if(!Array.isArray(outputs)||!outputs.length)throw Error("invalid outputs");
  const unsigned=enc.encode(encode([inputs,outputs]));
- const msg=concat(enc.encode("MSVLOCAL-SIGNED-SPEND-v1\0"),unhex(genesis),unsigned);
+ const domain=versioned?"MAXSAVE-RESEARCH-TX-v2\0":"MSVLOCAL-SIGNED-SPEND-v1\0";
+ const msg=concat(enc.encode(domain),unhex(genesis),unsigned);
  const txid=hex(await sha(await sha(msg))),created=new Map();let total=0n;
  for(const [i,out] of outputs.entries()){
-  if(!Array.isArray(out)||out.length!==2||!canonicalHex(out[0],32)||typeof out[1]!=="bigint"||out[1]<=0n||out[1]>CAP)throw Error("invalid output");
+  if(!Array.isArray(out)||out.length!==2||!(versioned?policy.validOwner(out[0]):canonicalHex(out[0],32))||typeof out[1]!=="bigint"||out[1]<=0n||out[1]>CAP)throw Error("invalid output");
   const id=txid+":"+i;if(coins.has(id))throw Error("output collision");
   created.set(id,{owner:out[0],atoms:out[1],unlock:height});total+=out[1];
  }
  if(total!==sources.reduce((a,c)=>a+c.atoms,0n))throw Error("unbalanced transaction");
  for(let i=0;i<sources.length;i++){
+  if(versioned){
+   if(!await policy.verify(sources[i].owner,signatures[i],unsigned))throw Error("invalid version 2 witness");
+   continue;
+  }
   if(!canonicalHex(signatures[i],64))throw Error("invalid signature");
   const key=await crypto.subtle.importKey("raw",unhex(sources[i].owner),{name:"Ed25519"},false,["verify"]);
   if(!await crypto.subtle.verify({name:"Ed25519"},key,unhex(signatures[i]),msg))throw Error("invalid signature");
@@ -64,11 +74,11 @@ async function apply(coins,tx,height,genesis){
  for(const id of ids)coins.delete(id);
  for(const [id,c] of created)coins.set(id,c);
 }
-export async function nextLedger(chain,parent,data,id){
+export async function nextLedger(chain,parent,data,id,policy){
  const [miner,,transactions]=payload(data);
  const previous=parent.state,coins=new Map(previous?previous.coins:[]),height=parent.height+1;
  let issued=previous?previous.issued:0n;
- for(const tx of transactions)await apply(coins,tx,height,chain.id);
+ for(const tx of transactions)await apply(coins,tx,height,chain.id,policy);
  if(previous){
   const digest=await sha(concat(enc.encode("MSV-V2-REWARD\0"),unhex(id)));
   const bucket=Number(integer(digest)*100n>>256n);
@@ -80,22 +90,22 @@ export async function nextLedger(chain,parent,data,id){
  }
  return {issued,coins,pendingMiner:miner};
 }
-export function balance(entry,address){
- if(!canonicalHex(address,32))throw Error("invalid address");
+export function balance(entry,address,policy){
+ if(!(policy?policy.validOwner(address):canonicalHex(address,32)))throw Error("invalid address");
  let total=0n,spendable=0n;
  for(const c of entry.state?.coins.values()||[]){if(c.owner===address){total+=c.atoms;if(c.unlock<=entry.height+1)spendable+=c.atoms;}}
  return {total,spendable};
 }
 
 // Advisory packages only. Reuse the exact existing ledger validator; commit whole packages.
-export async function selectPackages(parent,candidates,genesis,miner){
+export async function selectPackages(parent,candidates,genesis,miner,policy){
  let coins=new Map(parent.state?.coins||[]),selected=[];
  for(const raw of candidates.slice(0,64)){
   try{
    if(!(raw instanceof Uint8Array)||raw.length>65536)continue;
    const pack=parse(raw);if(!Array.isArray(pack)||!pack.length||pack.length>256)continue;
    const trial=new Map(coins);
-   for(const tx of pack)await apply(trial,tx,parent.height+1,genesis);
+   for(const tx of pack)await apply(trial,tx,parent.height+1,genesis,policy);
    if(enc.encode(encode([miner,0n,selected.concat(pack)])).length>65536)continue;
    coins=trial;selected=selected.concat(pack);
   }catch{ /* invalid or conflicting package: never mutate the verified parent */ }
