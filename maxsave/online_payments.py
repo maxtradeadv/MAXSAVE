@@ -3,15 +3,12 @@ import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from hashlib import sha256
-from maxsave.ledger import _apply_transaction, encode_payload, spend_message
+from maxsave.ledger import _apply_transaction, encode_payload
+from maxsave.versioned_spend import transaction_id as txid
 from maxsave.signing import decode_hex
 from maxsave.wallet import balance_for, FragmentedBalance
 from dataclasses import replace
 from maxsave.wallet_ui import InsufficientSpendableBalance
-
-def txid(tx, genesis):
-    return sha256(sha256(spend_message(tx[0],tx[1],genesis)).digest()).hexdigest()
 
 def prepare_package(wallet,parent,recipient,atoms,genesis):
     working=replace(parent,state=replace(parent.state,coins=dict(parent.state.coins)))
@@ -31,7 +28,7 @@ def prepare_package(wallet,parent,recipient,atoms,genesis):
         if len(encode_payload(wallet.address,0,[tx]))>65536 or len(package)>=4096:
             raise ValueError("Konsolidasi melebihi batas basket.")
 
-def next_package(parent, transactions, genesis, miner, included=()):
+def next_package(parent, transactions, genesis, miner, included=(), *, apply_transaction=_apply_transaction):
     """Return next valid ordered prefix, never skip an unconfirmed dependency."""
     from maxsave.public_mempool import package_bytes
     remaining=[tx for tx in transactions if txid(tx,genesis) not in included]
@@ -40,7 +37,7 @@ def next_package(parent, transactions, genesis, miner, included=()):
     for tx in remaining:
         trial=dict(coins)
         try:
-            _apply_transaction(trial,tx,parent.height+1,genesis)
+            apply_transaction(trial,tx,parent.height+1,genesis)
             package_bytes(selected+[tx])
             if len(encode_payload(miner,0,selected+[tx]))>65536:break
         except (ValueError,TypeError,IndexError,OverflowError):break
@@ -127,6 +124,7 @@ class Basket:
         included.update(additions)
         self._receipt_chain,self._receipt_tip,self._receipt_genesis,self._included=chain,chain.tip,genesis,included
         tip=chain.entries[chain.tip]
+        apply_transaction=getattr(chain,"validate_mempool_transaction",_apply_transaction)
         jobs=[]
         # Revalidate pending payments in durable submission order against a shared view.
         # A reorg can revive multiple payments spending the same input.
@@ -143,7 +141,7 @@ class Basket:
                 coins=dict(available_coins)
                 try:
                     for item in tx:
-                        if txid(item,genesis) not in included:_apply_transaction(coins,item,tip.height+1,genesis)
+                        if txid(item,genesis) not in included:apply_transaction(coins,item,tip.height+1,genesis)
                 except ValueError:
                     job.update(state="reorged" if was_confirmed else "failed",error="Input tidak lagi tersedia pada rantai aktif")
                 else:
@@ -151,7 +149,7 @@ class Basket:
                     job.update(state="queued",stage="miner",confirmed_steps=sum(txid(item,genesis) in included for item in tx),total_steps=len(tx))
                     job.pop("error",None)
             if persist:self.update(job)
-            jobs.append((job,next_package(tip,tx,genesis,address,included) if job["state"]=="queued" else tx))
+            jobs.append((job,next_package(tip,tx,genesis,address,included,apply_transaction=apply_transaction) if job["state"]=="queued" else tx))
         return jobs
 
     def mining_packages(self,parent,chain,journal,genesis,miner):

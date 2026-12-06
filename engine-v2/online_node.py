@@ -278,7 +278,10 @@ def main():
         pending=basket.mining_packages(parent,db.chain,db,GENESIS,a.address)
         if listener is not None:listener.import_packages(pending)
         local_packages=listener.pending_packages() if listener is not None else []
-        return validated_packages(parent,pending+local_packages+remote_packages,GENESIS,a.address)
+        return validated_packages(
+            parent, pending + local_packages + remote_packages, GENESIS, a.address,
+            apply_transaction=db.chain.validate_mempool_transaction,
+        )
 
     with wallet_writer(a.data_dir):
         from contextlib import ExitStack

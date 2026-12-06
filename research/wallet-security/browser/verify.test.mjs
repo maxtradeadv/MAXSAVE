@@ -10,7 +10,7 @@ from hashlib import sha256
 import json
 from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 from maxsave.hashed_address import ML_DSA_65, encode_address
-from spend_proof import signing_message
+from maxsave.hashed_spend import signing_message
 key = MLDSA65PrivateKey.generate()
 public = key.public_key().public_bytes_raw()
 genesis = sha256(b"browser interoperability staging").digest()

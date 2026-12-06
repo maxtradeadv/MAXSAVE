@@ -1,4 +1,4 @@
-"""Isolated application of candidate transactions to the MAXSAVE UTXO rules."""
+"""Version 2 transaction authorization for a height-gated wallet upgrade."""
 
 from base64 import b64decode, b64encode
 from binascii import Error as Base64Error
@@ -6,11 +6,12 @@ from binascii import Error as Base64Error
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from maxsave.ledger import _apply_authenticated_transaction, _apply_transaction, _encode
+from maxsave.core import sha256d
+from maxsave.ledger import _apply_authenticated_transaction, _apply_transaction, _encode, spend_message
 from maxsave.signing import decode_hex
 
 from maxsave.hashed_address import ED25519, HRP, PUBLIC_KEY_SIZES, decode_address
-from spend_proof import SIGNATURE_SIZES, signing_message, verify_spend
+from maxsave.hashed_spend import SIGNATURE_SIZES, signing_message, verify_spend
 
 
 VERSION = 2
@@ -21,7 +22,24 @@ def _transaction_message(unsigned, genesis):
     return TX_DOMAIN + genesis + unsigned
 
 
-def _validate_owner(owner):
+def transaction_fields(transaction):
+    if (isinstance(transaction, list) and len(transaction) == 2
+            and type(transaction[0]) is int and transaction[0] == VERSION):
+        return transaction[1]
+    return transaction
+
+
+def transaction_id(transaction, genesis):
+    fields = transaction_fields(transaction)
+    inputs, outputs, _ = fields
+    if fields is not transaction:
+        message = _transaction_message(encode_unsigned(inputs, outputs), genesis)
+    else:
+        message = spend_message(inputs, outputs, genesis)
+    return sha256d(message).hex()
+
+
+def validate_owner(owner):
     if isinstance(owner, str) and owner.startswith(HRP + "1"):
         decode_address(owner)
     else:
@@ -73,7 +91,7 @@ def apply_v2(coins, transaction, height, genesis):
         raise ValueError("expected a version 2 transaction")
     _apply_authenticated_transaction(
         coins, transaction[1], height, genesis,
-        validate_owner=_validate_owner, transaction_message=_transaction_message,
+        validate_owner=validate_owner, transaction_message=_transaction_message,
         verify_input=_verify_input,
     )
 

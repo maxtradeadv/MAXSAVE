@@ -41,6 +41,12 @@ class Wallet:
     def transfer(self, tip, recipient, atoms, *, reward_cutoff=None, genesis_id=LOCAL_GENESIS_ID):
         """Build a signed transfer using spendable outputs from the snapshot."""
         decode_hex(recipient, 32)
+        inputs, outputs = self._payment(tip, recipient, atoms, reward_cutoff, MAX_INPUTS)
+        signature = self._private_key.sign(spend_message(inputs, outputs, genesis_id)).hex()
+        signatures = [signature] * len(inputs) if isinstance(inputs, list) else signature
+        return [inputs, outputs, signatures]
+
+    def _payment(self, tip, recipient, atoms, reward_cutoff, max_inputs):
         if type(atoms) is not int or not 0 < atoms <= CAP:
             raise ValueError("invalid transfer amount")
 
@@ -55,7 +61,7 @@ class Wallet:
                 raise ValueError("Saldo reward yang bisa dikirim tidak cukup.")
             available = 0
             inputs = []
-            for value, coin_id in nsmallest(MAX_INPUTS, eligible, key=lambda entry: (-entry[0], entry[1])):
+            for value, coin_id in nsmallest(max_inputs, eligible, key=lambda entry: (-entry[0], entry[1])):
                 inputs.append(coin_id)
                 available += value
                 if available >= atoms:
@@ -65,9 +71,18 @@ class Wallet:
         outputs = [[recipient, atoms]]
         if available > atoms:
             outputs.append([self.address, available - atoms])
-        signature = self._private_key.sign(spend_message(inputs, outputs, genesis_id)).hex()
-        signatures = [signature] * len(inputs) if isinstance(inputs, list) else signature
-        return [inputs, outputs, signatures]
+        return inputs, outputs
+
+    def transfer_versioned(self, tip, recipient, atoms, *, genesis_id, reward_cutoff=None):
+        from .hashed_address import ED25519
+        from .hashed_spend import signing_message
+        from .versioned_spend import VERSION, encode_unsigned, validate_owner
+
+        validate_owner(recipient)
+        inputs, outputs = self._payment(tip, recipient, atoms, reward_cutoff, MAX_INPUTS)
+        proof = self._private_key.sign(signing_message(genesis_id, ED25519, encode_unsigned(inputs, outputs))).hex()
+        witnesses = [proof] * len(inputs) if isinstance(inputs, list) else proof
+        return [VERSION, [inputs, outputs, witnesses]]
 
 
 def _spendable(coin_id, coin, next_height, reward_cutoff):
@@ -76,8 +91,11 @@ def _spendable(coin_id, coin, next_height, reward_cutoff):
     return coin.unlock_height <= next_height
 
 
-def balance_for(address, tip, *, reward_cutoff=None):
-    decode_hex(address, 32)
+def balance_for(address, tip, *, reward_cutoff=None, validate_address=None):
+    if validate_address is None:
+        decode_hex(address, 32)
+    else:
+        validate_address(address)
     spendable = immature = 0
     if tip.state is not None:
         for coin_id, coin in tip.state.coins.items():

@@ -20,7 +20,7 @@ from pow_header_candidate import FORMAT, ResearchHeader
 from pow_journal import IndexedConsensusChain, ResearchJournal
 from verify_archive_bootstrap import https_archive_url
 
-from migration import apply_versioned_transaction
+from maxsave.versioned_spend import apply_versioned_transaction
 
 
 class InactiveUpgradeChain(IndexedConsensusChain):

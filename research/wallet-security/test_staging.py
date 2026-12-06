@@ -5,6 +5,7 @@ import unittest
 
 from staging import GENESIS, StagingChain, StagingPeerService, exercise, open_journal
 from staging_wallet import address_for, create_wallet, open_wallet
+from maxsave.online_history import incoming_history
 
 
 def synthetic_proof(key, header):
@@ -46,3 +47,7 @@ class StagingTests(unittest.TestCase):
             with open_journal(path, synthetic_proof) as restarted:
                 self.assertEqual(restarted.chain.tip.hex(), report["tip"])
                 self.assertEqual(restarted.chain.entries[restarted.chain.tip].height, 17)
+                history = incoming_history(address, restarted.chain, restarted, GENESIS)
+                self.assertEqual(len(history), 1)
+                self.assertEqual(history[0]["height"], 16)
+                self.assertGreater(int(history[0]["atoms"]), int(report["recipient_atoms"]))
