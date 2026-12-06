@@ -71,7 +71,8 @@ jobs:
             cmp "pwa/$asset" "$RUNNER_TEMP/$asset"
           done
           python - <<'PY'
-          import json, os
+          import json, os, re
+          from pathlib import Path
           def read(name):
               with open(os.environ["RUNNER_TEMP"]+"/"+name+".json") as f:
                   return json.load(f)
@@ -80,6 +81,9 @@ jobs:
           assert coin["database_ok"] is True and mobile["database_ok"] is True
           assert coin["emission_version"]==mobile["emission_version"]==4
           assert coin["cached_blocks"]>=before["cached_blocks"]
+          expected_limit=int(re.search(r"const MAX_ONLINE_CACHE = (\d+);", Path("relay/worker.mjs").read_text()).group(1))
+          assert coin["cache_limit"]==expected_limit
+          print(f"Live Coin cache: {coin['cached_blocks']}/{coin['cache_limit']} frames")
           assert pool["validated_ledger"] is False and isinstance(pool["packages"],list)
           assert isinstance(blocks["blocks"],list)
           print("PASS: existing network identity, retained cache, live public mempool and mobile block proxy")
