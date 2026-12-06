@@ -164,6 +164,27 @@ verifikasi**. Expect `result: PASS`, `height: 17`, and
 `altered_signature_rejected: true`. Compare the tip with the completed
 desktop exercise.
 
+## Read-only compatibility check against online history
+
+Use an archive already synchronized to the MAXSAVE online chain. The
+comparison tool opens the source SQLite file read-only and replays frames
+into two disposable journals. The baseline and the inactive candidate
+compare block identity, tip, cumulative work, supply and all UTXOs after
+every frame. Both independently derive proof parameters and share a
+cached native RandomX digest when those parameters match.
+
+On a MacBook with an existing community archive, run:
+
+```sh
+.venv-security/bin/python research/wallet-security/replay_online.py   --journal "$HOME/.maxsave-community-relay/v2.sqlite3" --min-height 750
+```
+
+The CLI also accepts `--endpoint` for a live HTTPS archive or `--frames`
+with a JSON array of existing `/api/v2/blocks` rows. Each mode is read-only. The
+candidate keeps version 2 disabled for online history. The test of an
+actual Ed25519-to-ML-DSA-65 transition remains on the isolated staging
+genesis.
+
 ## Work before activation
 
 1. Finalize versioned outputs and transactions with canonical cross-platform

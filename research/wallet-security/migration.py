@@ -6,7 +6,7 @@ from binascii import Error as Base64Error
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from maxsave.ledger import _apply_authenticated_transaction, _encode
+from maxsave.ledger import _apply_authenticated_transaction, _apply_transaction, _encode
 from maxsave.signing import decode_hex
 
 from hashed_address import ED25519, HRP, PUBLIC_KEY_SIZES, decode_address
@@ -56,6 +56,15 @@ def _verify_input(owner, witness, unsigned, genesis):
     public_key = _base64_field(witness[0], PUBLIC_KEY_SIZES[version])
     signature = _base64_field(witness[1], SIGNATURE_SIZES[version])
     verify_spend(owner, public_key, signature, genesis, unsigned)
+
+
+def apply_versioned_transaction(coins, transaction, height, genesis, activation_height):
+    if isinstance(transaction, list) and len(transaction) == 2:
+        if activation_height is None or height < activation_height:
+            raise ValueError("hashed spends are inactive at this height")
+        apply_v2(coins, transaction, height, genesis)
+    else:
+        _apply_transaction(coins, transaction, height, genesis)
 
 
 def apply_v2(coins, transaction, height, genesis):

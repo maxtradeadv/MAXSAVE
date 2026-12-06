@@ -28,7 +28,7 @@ from pow_header_candidate import MAX_TARGET, ResearchHeader
 from pow_journal import IndexedConsensusChain, ResearchJournal
 
 from hashed_address import ED25519, ML_DSA_65, encode_address
-from migration import VERSION, apply_v2, encode_unsigned
+from migration import VERSION, apply_versioned_transaction, encode_unsigned
 from spend_proof import signing_message
 
 
@@ -46,12 +46,7 @@ class StagingChain(IndexedConsensusChain):
         super().__init__(anchor_id, *args, **kwargs)
 
     def apply_transaction(self, coins, transaction, height):
-        if isinstance(transaction, list) and len(transaction) == 2:
-            if height < ACTIVATION_HEIGHT:
-                raise ValueError("hashed spends are inactive before the staging activation height")
-            apply_v2(coins, transaction, height, self.anchor_id)
-        else:
-            super().apply_transaction(coins, transaction, height)
+        apply_versioned_transaction(coins, transaction, height, self.anchor_id, ACTIVATION_HEIGHT)
 
 
 class StagingBrowserHandler(Handler):
