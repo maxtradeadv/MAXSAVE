@@ -8,8 +8,8 @@ from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 from maxsave.ledger import Coin, _apply_transaction, spend_message
 
 from maxsave.hashed_address import ED25519, ML_DSA_65, encode_address
-from migration import VERSION, apply_v2, encode_unsigned
-from spend_proof import signing_message
+from maxsave.versioned_spend import VERSION, apply_v2, encode_unsigned
+from maxsave.hashed_spend import signing_message
 
 
 class MigrationTests(unittest.TestCase):

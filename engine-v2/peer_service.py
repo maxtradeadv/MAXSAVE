@@ -35,7 +35,10 @@ class PeerService(HTTPServer):
         return self.lan_client is None or client_address[0]==self.lan_client
 
     def validate_package(self, parent, package):
-        return validated_packages(parent,[package],self.genesis,"0"*64)==package
+        return validated_packages(
+            parent, [package], self.genesis, "0" * 64,
+            apply_transaction=self.journal.chain.validate_mempool_transaction,
+        ) == package
 
     def prune_packages(self):
         now=time.monotonic()

@@ -15,8 +15,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 from maxsave.hashed_address import ML_DSA_65, encode_address
 from maxsave.ledger import Coin, encode_payload
-from migration import apply_v2, encode_unsigned
-from spend_proof import signing_message
+from maxsave.versioned_spend import apply_v2, encode_unsigned
+from maxsave.hashed_spend import signing_message
 
 genesis = sha256(b"wallet relay browser parity").digest()
 legacy = Ed25519PrivateKey.generate()

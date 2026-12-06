@@ -109,11 +109,13 @@ class ResearchChain:
 from types import MappingProxyType
 from maxsave.ledger import LedgerState,Coin,_payload,_apply_transaction,MATURITY
 from maxsave.annual_emission import calendar_reward,reward,CAP,YEAR_SECONDS,HORIZON_SECONDS,INTERVAL_SECONDS
+from maxsave.versioned_spend import apply_versioned_transaction
 
 ONLINE_ANCHOR=sha256(b"MAXSAVE-v2-public-preview:randomx-v2:annual-2pct:60s").digest()
 CALENDAR_ACTIVATION=1795647480
 # Existing online blocks through height 69 use historical rules.
 ADAPTIVE_ACTIVATION_HEIGHT=80
+ONLINE_WALLET_ACTIVATION_HEIGHT=None
 
 class ConsensusChain(ResearchChain):
     def calendar_active(self,parent):
@@ -168,7 +170,15 @@ class ConsensusChain(ResearchChain):
         return calendar_reward(CAP,self.emission_elapsed(parent),bucket,parent.state.issued,height=parent.height)
 
     def apply_transaction(self,coins,transaction,height):
-        _apply_transaction(coins,transaction,height,self.anchor_id)
+        if self.anchor_id==ONLINE_ANCHOR:
+            apply_versioned_transaction(coins,transaction,height,self.anchor_id,ONLINE_WALLET_ACTIVATION_HEIGHT)
+        else:
+            _apply_transaction(coins,transaction,height,self.anchor_id)
+
+    def validate_mempool_transaction(self,coins,transaction,height,genesis):
+        if genesis!=self.anchor_id:
+            raise ValueError("invalid mempool genesis")
+        self.apply_transaction(coins,transaction,height)
 
     def next_state(self,parent,payload,block_id):
         miner,tier,transactions=_payload(payload)

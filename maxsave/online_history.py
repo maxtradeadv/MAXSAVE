@@ -1,13 +1,14 @@
 """Incoming payment history derived only from verified active-chain entries."""
 from datetime import datetime, timezone
 from .ledger import _payload, _apply_transaction
-from .online_payments import txid
+from .versioned_spend import transaction_fields, transaction_id
 
 def incoming_history(address, chain, journal, genesis, limit=200):
     return _incoming_blocks(address,chain,journal,genesis,reversed(chain.active_path()),limit)
 
 def _incoming_blocks(address,chain,journal,genesis,blocks,limit):
     rows = []
+    apply_transaction = getattr(chain, "validate_mempool_transaction", _apply_transaction)
     for bid in blocks:
         raw = journal.db.execute("SELECT payload FROM lab_blocks WHERE block_id=?", (bid,)).fetchone()[0]
         transactions=_payload(raw)[2]
@@ -17,16 +18,18 @@ def _incoming_blocks(address,chain,journal,genesis,blocks,limit):
         coins = dict(parent.state.coins) if parent.state else {}
         block_rows = []
         for tx in transactions:
-            inputs = [tx[0]] if isinstance(tx[0], str) else tx[0]
+            inputs, outputs, _ = transaction_fields(tx)
+            if isinstance(inputs, str):
+                inputs = [inputs]
             own_spent = sum(coins[i].atoms for i in inputs if coins[i].owner == address)
-            own_received = sum(amount for owner, amount in tx[1] if owner == address)
+            own_received = sum(amount for owner, amount in outputs if owner == address)
             net = own_received - own_spent
             if net > 0:
-                block_rows.append(dict(atoms=str(net), txid=txid(tx, genesis),
+                block_rows.append(dict(atoms=str(net), txid=transaction_id(tx, genesis),
                     senders=sorted({coins[i].owner for i in inputs} - {address}),
                     height=entry.height, block=bid.hex(),
                     received_at=datetime.fromtimestamp(entry.timestamp, timezone.utc).isoformat()))
-            _apply_transaction(coins, tx, entry.height, genesis)
+            apply_transaction(coins, tx, entry.height, genesis)
         rows.extend(reversed(block_rows))
         if len(rows) >= limit:
             break

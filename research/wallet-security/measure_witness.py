@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 
 from maxsave.hashed_address import ML_DSA_65, encode_address
-from spend_proof import signing_message
+from maxsave.hashed_spend import signing_message
 
 PAYLOAD_BUDGET = 65_536
 

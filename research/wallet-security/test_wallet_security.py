@@ -8,7 +8,7 @@ from maxsave.hashed_address import (
     BECH32M, CHARSET, ED25519, HRP, ML_DSA_65, _expand_hrp, _polymod,
     check_public_key, decode_address, encode_address,
 )
-from spend_proof import signing_message, verify_spend
+from maxsave.hashed_spend import signing_message, verify_spend
 
 
 def with_checksum(words, checksum_constant=BECH32M):

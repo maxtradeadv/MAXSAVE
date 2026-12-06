@@ -1,11 +1,15 @@
 """Prepare a local ML-DSA-65 wallet before the address protocol activates."""
 
+from base64 import b64encode
 from getpass import getpass
 
 from cryptography.exceptions import UnsupportedAlgorithm
 
 from .hashed_address import ML_DSA_65, encode_address
+from .hashed_spend import signing_message
 from .local import _write_private
+from .versioned_spend import VERSION, encode_unsigned, validate_owner
+from .wallet import Wallet, balance_for
 from .wallet_file import _decrypt_seed, _encrypt_seed
 
 
@@ -44,6 +48,31 @@ def open_wallet(directory, password):
 
 def address_for(key):
     return encode_address(ML_DSA_65, key.public_key().public_bytes_raw())
+
+
+class SpendWallet(Wallet):
+    # Repeated public keys and signatures keep the witness format simple.
+    # Eight witnesses leave room for the normal outputs under the block cap.
+    MAX_INPUTS = 8
+
+    def __init__(self, key):
+        self._private_key = key
+        self.address = address_for(key)
+
+    def balance(self, tip):
+        return balance_for(self.address, tip, validate_address=validate_owner)
+
+    def transfer(self, tip, recipient, atoms, *, genesis_id, reward_cutoff=None):
+        validate_owner(recipient)
+        inputs, outputs = self._payment(tip, recipient, atoms, reward_cutoff, self.MAX_INPUTS)
+        unsigned = encode_unsigned(inputs, outputs)
+        signature = self._private_key.sign(signing_message(genesis_id, ML_DSA_65, unsigned))
+        public = self._private_key.public_key().public_bytes_raw()
+        witness = [b64encode(value).decode("ascii") for value in (public, signature)]
+        witnesses = [witness] * len(inputs) if isinstance(inputs, list) else witness
+        return [VERSION, [inputs, outputs, witnesses]]
+
+    transfer_versioned = transfer
 
 
 def prepare_wallet(directory, action):

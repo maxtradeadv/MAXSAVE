@@ -1,7 +1,7 @@
 """Isolated MAXSAVE wallet security receiver and two-node internet test."""
 
 import argparse
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from getpass import getpass
 from hashlib import sha256
 import json
@@ -20,16 +20,17 @@ sys.path[:0] = [str(ROOT), str(ROOT / "engine-v2")]
 from maxsave.ledger import encode_payload, spend_message
 from maxsave.local import wallet_writer
 from maxsave.online_wallet import ensure_native
-from maxsave.public_mempool import fetch_packages, validated_packages
+from maxsave.public_mempool import fetch_packages
 from online_node import Verifier
 from peer_service import Handler, PeerService
 from peer_v2 import PeerClient, peer_url
 from pow_header_candidate import MAX_TARGET, ResearchHeader
 from pow_journal import IndexedConsensusChain, ResearchJournal
 
-from maxsave.hashed_address import ED25519, ML_DSA_65, encode_address
-from migration import VERSION, apply_versioned_transaction, encode_unsigned
-from spend_proof import signing_message
+from maxsave.hashed_address import ML_DSA_65, encode_address
+from maxsave.versioned_spend import VERSION, apply_versioned_transaction
+from maxsave.pq_wallet import SpendWallet
+from maxsave.wallet import Wallet
 
 
 ACTIVATION_HEIGHT = 16
@@ -78,16 +79,6 @@ class StagingPeerService(PeerService):
             }
         super().__init__(address, journal, genesis, handler_class=StagingBrowserHandler)
 
-    def validate_package(self, parent, package):
-        def apply_transaction(coins, transaction, height, genesis):
-            if genesis != GENESIS:
-                raise ValueError("wallet security staging genesis required")
-            self.journal.chain.apply_transaction(coins, transaction, height)
-
-        return validated_packages(
-            parent, [package], self.genesis, "0" * 64,
-            apply_transaction=apply_transaction,
-        ) == package
 
 
 def open_journal(path, verifier, *, check_same_thread=True):
@@ -141,11 +132,12 @@ def exercise(endpoint, verifier, *, migration_key=None):
         return fetch_packages(lambda path: peer.request(endpoint, path), GENESIS)
 
     legacy_key = Ed25519PrivateKey.generate()
-    legacy_address = legacy_key.public_key().public_bytes_raw().hex()
+    legacy_wallet = Wallet(legacy_key)
+    legacy_address = legacy_wallet.address
     miner = Ed25519PrivateKey.generate().public_key().public_bytes_raw().hex()
     pq_key = migration_key if migration_key is not None else MLDSA65PrivateKey.generate()
-    pq_public = pq_key.public_key().public_bytes_raw()
-    migrated = encode_address(ML_DSA_65, pq_public)
+    pq_wallet = SpendWallet(pq_key)
+    migrated = pq_wallet.address
     receiver_public = MLDSA65PrivateKey.generate().public_key().public_bytes_raw()
     recipient = encode_address(ML_DSA_65, receiver_public)
 
@@ -171,12 +163,7 @@ def exercise(endpoint, verifier, *, migration_key=None):
             _require(bool(eligible), "staging run generated no matured legacy output")
             amount, input_id = max(eligible)
 
-            def migrate_from(source):
-                outputs = [[migrated, amount]]
-                authorization = legacy_key.sign(signing_message(GENESIS, ED25519, encode_unsigned(source, outputs)))
-                return [VERSION, [source, outputs, authorization.hex()]]
-
-            early_migration = migrate_from(input_id)
+            early_migration = legacy_wallet.transfer_versioned(tip(), migrated, amount, genesis_id=GENESIS)
             _require(peer.publish_package([early_migration]) == 0,
                      "mempool accepted the migration before activation")
             header, payload = make_block(journal, miner, [early_migration])
@@ -188,21 +175,15 @@ def exercise(endpoint, verifier, *, migration_key=None):
             outputs = [[legacy_address, amount]]
             signature = legacy_key.sign(spend_message(input_id, outputs, GENESIS)).hex()
             legacy_entry = publish(*make_block(journal, miner, [[input_id, outputs, signature]]))
-            legacy_output, = set(legacy_entry.state.coins) - {
-                coin_id for coin_id in legacy_entry.state.coins if coin_id.endswith(":reward")
-            }
-
-            migration = migrate_from(legacy_output)
+            migration = legacy_wallet.transfer_versioned(legacy_entry, migrated, amount, genesis_id=GENESIS)
             _require(peer.publish_package([migration]) == 1, "relay rejected the activation-height migration")
             _require([migration] in relay_packages(), "migration missing from the relay mempool")
             activation = publish(*make_block(journal, miner, [migration]))
             _require([migration] not in relay_packages(), "relay retained the confirmed migration")
-            pq_output, = (coin_id for coin_id, coin in activation.state.coins.items() if coin.owner == migrated)
             atoms_sent = amount // 2
-            outputs = [[recipient, atoms_sent], [migrated, amount - atoms_sent]]
-            unsigned = encode_unsigned(pq_output, outputs)
-            signature = pq_key.sign(signing_message(GENESIS, ML_DSA_65, unsigned))
-            witness = [b64encode(value).decode("ascii") for value in (pq_public, signature)]
+            payment = pq_wallet.transfer(activation, recipient, atoms_sent, genesis_id=GENESIS)
+            pq_output, outputs, witness = payment[1]
+            signature = b64decode(witness[1], validate=True)
             corrupt = bytes([signature[0] ^ 1]) + signature[1:]
             invalid_payment = [VERSION, [pq_output, outputs, [witness[0], b64encode(corrupt).decode("ascii")]]]
             invalid_header, invalid_payload = make_block(journal, miner, [invalid_payment])
@@ -210,7 +191,6 @@ def exercise(endpoint, verifier, *, migration_key=None):
                               "receiver accepted an altered ML-DSA-65 signature")
             _require(peer.request(endpoint, "status").get("local_height") == ACTIVATION_HEIGHT,
                      "receiver tip changed after rejecting an altered signature")
-            payment = [VERSION, [pq_output, outputs, witness]]
             _require(peer.publish_package([invalid_payment]) == 0, "relay accepted an altered signature")
             _require(peer.publish_package([payment]) == 1, "relay rejected the ML-DSA-65 payment")
             queued = relay_packages()
