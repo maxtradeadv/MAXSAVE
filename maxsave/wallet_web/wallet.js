@@ -92,6 +92,7 @@ function minerCommand(data) {
 let receiveOnly = false;
 let walletOpen = false;
 let transferReady = false;
+let hashedRecipientsEnabled = false;
 let spendableAtoms = null;
 let relaying = false;
 let legacyPending = false;
@@ -216,6 +217,7 @@ function show(data) {
   receiveOnly = data.receive_only === true;
   walletOpen = Boolean(data.address);
   transferReady = walletOpen && data.transfer_available !== false;
+  hashedRecipientsEnabled = data.network === "online" && data.hashed_recipients_enabled === true;
   document.querySelector("#transfer-wait").hidden = data.network !== "online" || transferReady;
   updateTransferButtons();
   spendableAtoms = data.address ?
@@ -514,9 +516,13 @@ sendForm.addEventListener("submit", (event) => {
   const data = new FormData(sendForm);
   try {
     const recipient = data.get("recipient").trim().toLowerCase();
-    if (!/^[0-9a-f]{64}$/.test(recipient)) {
-      throw new Error(t("Masukkan alamat wallet penerima yang benar (64 karakter).",
-                        "Enter a valid recipient wallet address (64 characters)."));
+    const legacyAddress = /^[0-9a-f]{64}$/.test(recipient);
+    const hashedAddress = hashedRecipientsEnabled && /^msv1[pz][qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$/.test(recipient);
+    if (!legacyAddress && !hashedAddress) {
+      throw new Error(hashedRecipientsEnabled
+        ? t("Masukkan alamat wallet penerima yang benar.", "Enter a valid recipient wallet address.")
+        : t("Masukkan alamat wallet penerima yang benar (64 karakter).",
+            "Enter a valid recipient wallet address (64 characters)."));
     }
     const atoms = msvToAtoms(data.get("msv"));
     checkAmount(atoms);

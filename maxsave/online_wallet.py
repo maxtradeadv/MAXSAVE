@@ -21,6 +21,7 @@ if str(ENGINE) not in sys.path:sys.path.insert(0,str(ENGINE))
 import online_node as node
 from pow_journal import ResearchJournal
 from peer_v2 import PeerClient
+import pow_chain_candidate
 
 def native_path():
     name="maxsave-rx-light.exe" if os.name=="nt" else "maxsave-rx-light"
@@ -280,7 +281,9 @@ class OnlineSession(WalletSession):
         directory=self.directory.resolve()
         if directory!=default_data_dir("discovery").resolve():
             snapshot["miner_data_dir"]=str(directory)
+        activation = pow_chain_candidate.ONLINE_WALLET_ACTIVATION_HEIGHT
         return dict(snapshot,wallet_exists=True,address=address,network="online",transfer_available=bool(snapshot.get("balance_verified")),
+                    hashed_recipients_enabled=self._ready(address) and activation is not None and self.tip.height+1>=activation,
                     miner_platform="windows" if os.name=="nt" else "posix")
 
     def call(self,action,data,**kwargs):
@@ -337,7 +340,10 @@ class OnlineSession(WalletSession):
                     wallet=self.unlock(data.get("password"))
                     if wallet.address!=address or not self._ready(wallet.address):
                         raise ValueError("Identitas atau saldo wallet berubah. Sinkronkan ulang.")
-                    job=self.basket.submit(wallet,self.tip,data.get("recipient"),atoms,data.get("request_id"),node.GENESIS)
+                    job=self.basket.submit(
+                        wallet,self.tip,data.get("recipient"),atoms,data.get("request_id"),node.GENESIS,
+                        activation_height=pow_chain_candidate.ONLINE_WALLET_ACTIVATION_HEIGHT,
+                    )
                     del wallet
                 self._update(**self._payment_fields(self.basket.rows(address)))
                 return {"send_job":job,"wallet_status":self._wallet_status(address)}

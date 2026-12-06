@@ -220,8 +220,9 @@ spend builders and verified history support candidate transactions in
 staging. ML-DSA spends select at most eight inputs per transaction to
 leave room for repeated witnesses within the block limit.
 
-The standard wallet web session still needs recipient and signer
-selection for transfers and migration. Coin needs a reviewed production
+The wallet web session gates outgoing transfers to hashed recipients
+on the verified chain height. Opening a prepared ML-DSA wallet in the
+standard web session still needs a dedicated signer selection path. Coin needs a reviewed production
 admission policy, and the mobile build must select the versioned ledger
 policy and invalidate incompatible cached chainstate at the coordinated
 height.

@@ -4,23 +4,29 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from maxsave.ledger import _apply_transaction, encode_payload
-from maxsave.versioned_spend import transaction_id as txid
+from maxsave.hashed_address import HRP
+from maxsave.versioned_spend import apply_versioned_transaction, transaction_id as txid, validate_owner
 from maxsave.signing import decode_hex
 from maxsave.wallet import balance_for, FragmentedBalance
 from dataclasses import replace
 from maxsave.wallet_ui import InsufficientSpendableBalance
 
-def prepare_package(wallet,parent,recipient,atoms,genesis):
+def prepare_package(wallet,parent,recipient,atoms,genesis,*,activation_height=None):
     working=replace(parent,state=replace(parent.state,coins=dict(parent.state.coins)))
     package=[]
+    pq_sender=wallet.address.startswith(HRP+"1")
+    versioned=pq_sender or (isinstance(recipient,str) and recipient.startswith(HRP+"1"))
+    sign=wallet.transfer_versioned if versioned else wallet.transfer
     while True:
         try:
-            final=wallet.transfer(working,recipient,atoms,genesis_id=genesis)
+            final=sign(working,recipient,atoms,genesis_id=genesis)
         except FragmentedBalance as exc:
             tx=wallet.transfer(working,wallet.address,exc.limit,genesis_id=genesis)
-            _apply_transaction(working.state.coins,tx,parent.height+1,genesis)
+            apply_versioned_transaction(working.state.coins,tx,parent.height+1,genesis,activation_height)
             package.append(tx)
         else:
+            if versioned:
+                apply_versioned_transaction(working.state.coins,final,parent.height+1,genesis,activation_height)
             package.append(final)
             if len(encode_payload(wallet.address,0,[final]))>65536:
                 raise ValueError("Transaksi tunggal melebihi kapasitas blok.")
@@ -78,8 +84,12 @@ class Basket:
     def rows(self,address):
         with connection(self.path) as db:
             return [(json.loads(j),json.loads(t)) for j,t in db.execute("SELECT job,tx FROM payments WHERE address=? ORDER BY rowid",(address,))]
-    def submit(self,wallet,parent,recipient,atoms,request_id,genesis):
-        decode_hex(recipient,32)
+    def submit(self,wallet,parent,recipient,atoms,request_id,genesis,*,activation_height=None):
+        versioned=isinstance(recipient,str) and recipient.startswith(HRP+"1")
+        if versioned:
+            validate_owner(recipient)
+        else:
+            decode_hex(recipient,32)
         if type(atoms) is not int or atoms<=0:raise ValueError("Jumlah tidak valid")
         if not isinstance(request_id,str) or not 1<=len(request_id)<=128:raise ValueError("ID permintaan tidak valid")
         with connection(self.path) as db:
@@ -89,11 +99,14 @@ class Basket:
                 job=json.loads(previous[1])
                 if previous[0]!=wallet.address or job["recipient"]!=recipient or job["atoms"]!=str(atoms):raise ValueError("ID transfer sudah digunakan")
                 return job
+            pq_sender=wallet.address.startswith(HRP+"1")
+            if (versioned or pq_sender) and (activation_height is None or parent.height+1<activation_height):
+                raise ValueError("Alamat versi 2 belum aktif pada rantai yang terverifikasi.")
             for (j,) in db.execute("SELECT job FROM payments WHERE address=?",(wallet.address,)):
                 if json.loads(j)["state"]=="queued":raise ValueError("Masih ada transfer dalam basket")
-            available=balance_for(wallet.address,parent).spendable_next_block
+            available=balance_for(wallet.address,parent,validate_address=validate_owner if pq_sender else None).spendable_next_block
             if atoms>available:raise InsufficientSpendableBalance(available,atoms)
-            tx=prepare_package(wallet,parent,recipient,atoms,genesis)
+            tx=prepare_package(wallet,parent,recipient,atoms,genesis,activation_height=activation_height)
             job=dict(request_id=request_id,recipient=recipient,atoms=str(atoms),state="queued",stage="miner",submitted_at=datetime.now(timezone.utc).isoformat(),txid=txid(tx[-1],genesis))
             db.execute("INSERT INTO payments VALUES (?,?,?,?)",(request_id,wallet.address,json.dumps(job),json.dumps(tx)))
             return job

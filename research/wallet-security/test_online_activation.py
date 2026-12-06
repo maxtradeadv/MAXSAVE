@@ -1,4 +1,6 @@
 from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -9,9 +11,10 @@ from replay_online import GENESIS, GENESIS_TIME, INITIAL_TARGET, POW_LIMIT, Inde
 from maxsave.hashed_address import ED25519, ML_DSA_65, encode_address
 from maxsave.hashed_spend import signing_message
 from maxsave.ledger import Coin, LedgerState, encode_payload
+from maxsave.online_payments import Basket
 from maxsave.public_mempool import validated_packages
 from maxsave.pq_wallet import SpendWallet
-from maxsave.wallet import FragmentedBalance
+from maxsave.wallet import FragmentedBalance, Wallet
 from maxsave.versioned_spend import VERSION, apply_v2, encode_unsigned
 from pow_chain_candidate import Entry
 
@@ -69,3 +72,25 @@ class OnlineActivationTests(unittest.TestCase):
         self.assertLessEqual(len(encode_payload(recipient, 0, [spend])), 65536)
         apply_v2(coins, spend, 100, GENESIS)
         self.assertEqual(sum(coin.atoms for coin in coins.values() if coin.owner == wallet.address), 15)
+
+    def test_basket_gates_migration_and_keeps_submission_idempotent(self):
+        wallet = Wallet.generate()
+        pq_wallet = SpendWallet(MLDSA65PrivateKey.generate())
+        coins = {"01" * 32 + ":reward": Coin(wallet.address, 100, 1)}
+        state = LedgerState(0, coins, wallet.address)
+        parent = Entry(b"p" * 32, GENESIS, 9, GENESIS_TIME, INITIAL_TARGET, 1, state)
+        with TemporaryDirectory() as directory:
+            basket = Basket(Path(directory) / "basket.sqlite3")
+            with self.assertRaisesRegex(ValueError, "belum aktif"):
+                basket.submit(wallet, parent, pq_wallet.address, 75, "migration", GENESIS,
+                              activation_height=11)
+            self.assertEqual(basket.pending(), [])
+            job = basket.submit(wallet, parent, pq_wallet.address, 75, "migration", GENESIS,
+                                activation_height=10)
+            self.assertEqual(basket.submit(wallet, parent, pq_wallet.address, 75, "migration", GENESIS,
+                                           activation_height=10), job)
+            package, = basket.pending()
+            transaction, = package
+            self.assertEqual(transaction[0], VERSION)
+            apply_v2(coins, transaction, 10, GENESIS)
+            self.assertCountEqual(coins.values(), [Coin(pq_wallet.address, 75, 10), Coin(wallet.address, 25, 10)])
