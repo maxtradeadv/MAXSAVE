@@ -21,7 +21,7 @@ def package_bytes(package):
 def package_id(package):
     return sha256(package_bytes(package)).hexdigest()
 
-def validated_packages(parent, candidates, genesis, miner):
+def validated_packages(parent, candidates, genesis, miner, *, apply_transaction=_apply_transaction):
     """Select whole packages, rejecting conflicts and invalid signatures."""
     coins = dict(parent.state.coins) if parent.state else {}
     selected = []
@@ -35,7 +35,7 @@ def validated_packages(parent, candidates, genesis, miner):
                 continue
             trial = dict(coins)
             for tx in package:
-                _apply_transaction(trial, tx, parent.height + 1, genesis)
+                apply_transaction(trial, tx, parent.height + 1, genesis)
             if len(encode_payload(miner, 0, selected + package)) > MAX_PACKAGE_BYTES:
                 continue
         except (ValueError, TypeError, IndexError, OverflowError, RecursionError):

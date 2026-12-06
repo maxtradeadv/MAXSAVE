@@ -2,6 +2,7 @@
 
 import argparse
 from base64 import b64encode
+from getpass import getpass
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -18,6 +19,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "engine-v2")]
 from maxsave.ledger import encode_payload, spend_message
 from maxsave.local import wallet_writer
 from maxsave.online_wallet import ensure_native
+from maxsave.public_mempool import fetch_packages, validated_packages
 from online_node import Verifier
 from peer_service import PeerService
 from peer_v2 import PeerClient, peer_url
@@ -49,6 +51,19 @@ class StagingChain(IndexedConsensusChain):
             apply_v2(coins, transaction, height, self.anchor_id)
         else:
             super().apply_transaction(coins, transaction, height)
+
+
+class StagingPeerService(PeerService):
+    def validate_package(self, parent, package):
+        def apply_transaction(coins, transaction, height, genesis):
+            if genesis != GENESIS:
+                raise ValueError("wallet security staging genesis required")
+            self.journal.chain.apply_transaction(coins, transaction, height)
+
+        return validated_packages(
+            parent, [package], self.genesis, "0" * 64,
+            apply_transaction=apply_transaction,
+        ) == package
 
 
 def open_journal(path, verifier, *, check_same_thread=True):
@@ -86,7 +101,7 @@ def _expect_rejection(peer, endpoint, header, payload, failure):
     raise RuntimeError(failure)
 
 
-def exercise(endpoint, verifier):
+def exercise(endpoint, verifier, *, migration_key=None):
     from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 
     endpoint = peer_url(endpoint)
@@ -98,10 +113,13 @@ def exercise(endpoint, verifier):
         "expected an empty wallet security staging receiver",
     )
 
+    def relay_packages():
+        return fetch_packages(lambda path: peer.request(endpoint, path), GENESIS)
+
     legacy_key = Ed25519PrivateKey.generate()
     legacy_address = legacy_key.public_key().public_bytes_raw().hex()
     miner = Ed25519PrivateKey.generate().public_key().public_bytes_raw().hex()
-    pq_key = MLDSA65PrivateKey.generate()
+    pq_key = migration_key if migration_key is not None else MLDSA65PrivateKey.generate()
     pq_public = pq_key.public_key().public_bytes_raw()
     migrated = encode_address(ML_DSA_65, pq_public)
     receiver_public = MLDSA65PrivateKey.generate().public_key().public_bytes_raw()
@@ -134,7 +152,10 @@ def exercise(endpoint, verifier):
                 authorization = legacy_key.sign(signing_message(GENESIS, ED25519, encode_unsigned(source, outputs)))
                 return [VERSION, [source, outputs, authorization.hex()]]
 
-            header, payload = make_block(journal, miner, [migrate_from(input_id)])
+            early_migration = migrate_from(input_id)
+            _require(peer.publish_package([early_migration]) == 0,
+                     "mempool accepted the migration before activation")
+            header, payload = make_block(journal, miner, [early_migration])
             _expect_rejection(peer, endpoint, header, payload,
                               "receiver accepted a version 2 transaction before activation")
             _require(peer.request(endpoint, "status").get("local_height") == ACTIVATION_HEIGHT - 2,
@@ -147,7 +168,11 @@ def exercise(endpoint, verifier):
                 coin_id for coin_id in legacy_entry.state.coins if coin_id.endswith(":reward")
             }
 
-            activation = publish(*make_block(journal, miner, [migrate_from(legacy_output)]))
+            migration = migrate_from(legacy_output)
+            _require(peer.publish_package([migration]) == 1, "relay rejected the activation-height migration")
+            _require([migration] in relay_packages(), "migration missing from the relay mempool")
+            activation = publish(*make_block(journal, miner, [migration]))
+            _require([migration] not in relay_packages(), "relay retained the confirmed migration")
             pq_output, = (coin_id for coin_id, coin in activation.state.coins.items() if coin.owner == migrated)
             atoms_sent = amount // 2
             outputs = [[recipient, atoms_sent], [migrated, amount - atoms_sent]]
@@ -162,7 +187,13 @@ def exercise(endpoint, verifier):
             _require(peer.request(endpoint, "status").get("local_height") == ACTIVATION_HEIGHT,
                      "receiver tip changed after rejecting an altered signature")
             payment = [VERSION, [pq_output, outputs, witness]]
-            final = publish(*make_block(journal, miner, [payment]))
+            _require(peer.publish_package([invalid_payment]) == 0, "relay accepted an altered signature")
+            _require(peer.publish_package([payment]) == 1, "relay rejected the ML-DSA-65 payment")
+            queued = relay_packages()
+            _require([payment] in queued, "ML-DSA-65 payment missing from the relay mempool")
+            received = next(package for package in queued if package == [payment])
+            final = publish(*make_block(journal, miner, received))
+            _require([payment] not in relay_packages(), "relay retained the confirmed payment")
 
         # Reopen the sender journal and compare it with a separate empty receiver.
         with open_journal(root / "sender.sqlite3", verifier) as sender:
@@ -178,7 +209,9 @@ def exercise(endpoint, verifier):
         "genesis": GENESIS.hex(),
         "pre_activation_rejected_at": ACTIVATION_HEIGHT - 1,
         "migration_height": ACTIVATION_HEIGHT,
+        "migrated_address": migrated,
         "altered_signature_rejected": True,
+        "staging_mempool": "PASS",
         "verified_height": final.height,
         "tip": final.block_id.hex(),
         "recipient_atoms": str(paid),
@@ -194,6 +227,7 @@ def main():
     server.add_argument("--port", type=int, default=18447)
     runner = commands.add_parser("exercise", help="Send the migration test to a fresh staging peer")
     runner.add_argument("endpoint")
+    runner.add_argument("--wallet-dir", type=Path, help="Unlock a staging wallet for the migration")
     args = parser.parse_args()
     if args.command == "serve":
         # Detect platform/backend incompatibility before accepting blocks.
@@ -206,14 +240,23 @@ def main():
             with wallet_writer(args.data_dir), open_journal(
                 args.data_dir / "wallet-security-staging.sqlite3", verifier,
             ) as journal:
-                with PeerService(("127.0.0.1", args.port), journal, GENESIS) as peer:
+                with StagingPeerService(("127.0.0.1", args.port), journal, GENESIS) as peer:
                     print(f"Wallet security staging · {GENESIS.hex()} · {peer.server_address}", flush=True)
                     try:
                         peer.serve_forever()
                     except KeyboardInterrupt:
                         pass
         else:
-            print(json.dumps(exercise(args.endpoint, verifier), sort_keys=True))
+            migration_key = None
+            if args.wallet_dir is not None:
+                from staging_wallet import open_wallet
+                try:
+                    migration_key = open_wallet(
+                        args.wallet_dir, getpass("Kata sandi wallet staging: ").encode("utf-8"),
+                    )
+                except (OSError, ValueError) as exc:
+                    parser.exit(1, f"Wallet staging: {exc}\n")
+            print(json.dumps(exercise(args.endpoint, verifier, migration_key=migration_key), sort_keys=True))
 
 
 if __name__ == "__main__":

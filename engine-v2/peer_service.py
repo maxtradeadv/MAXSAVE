@@ -34,6 +34,9 @@ class PeerService(HTTPServer):
     def verify_request(self,request,client_address):
         return self.lan_client is None or client_address[0]==self.lan_client
 
+    def validate_package(self, parent, package):
+        return validated_packages(parent,[package],self.genesis,"0"*64)==package
+
     def prune_packages(self):
         now=time.monotonic()
         parent=self.journal.chain.entries[self.journal.chain.tip]
@@ -41,7 +44,7 @@ class PeerService(HTTPServer):
         for ident,(seq,data,expiry) in self.packages.items():
             if expiry<=now:continue
             package=json.loads(base64.b64decode(data,validate=True))
-            if validated_packages(parent,[package],self.genesis,"0"*64)==package:
+            if self.validate_package(parent, package):
                 retained[ident]=(seq,data,expiry)
         self.packages=retained
 
@@ -53,7 +56,7 @@ class PeerService(HTTPServer):
         raw=package_bytes(package)
         ident=package_id(package)
         parent=self.journal.chain.entries[self.journal.chain.tip]
-        if validated_packages(parent,[package],self.genesis,"0"*64)!=package:
+        if not self.validate_package(parent, package):
             raise ValueError("invalid package")
         self.prune_packages()
         if ident not in self.packages:

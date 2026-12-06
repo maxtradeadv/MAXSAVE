@@ -98,6 +98,39 @@ reopened with the same directory to replay the accepted blocks. Use a fresh
 directory to run another exercise. Keep the HTTPS proxy limited to the
 test participants.
 
+## Encrypted staging wallet and relay queue
+
+Create a disposable wallet on the sending machine, then reopen it to verify
+the same public address. Use a new dedicated directory for the staging key:
+
+```sh
+MAXSAVE_STAGE_WALLET="$(mktemp -d "${TMPDIR:-/tmp}/maxsave-pq-wallet.XXXXXX")"
+.venv-security/bin/python research/wallet-security/staging_wallet.py create --data-dir "$MAXSAVE_STAGE_WALLET"
+.venv-security/bin/python research/wallet-security/staging_wallet.py open --data-dir "$MAXSAVE_STAGE_WALLET"
+```
+
+Copy `wallet-security-staging.key` to another directory to test backup
+recovery. The file uses an authenticated staging header and the Argon2id /
+AES-256-GCM profile from the existing wallet. The CLI only prints the
+public address. Use a dedicated test password and disposable funds.
+
+Add `--wallet-dir "$MAXSAVE_STAGE_WALLET"` to `staging.py exercise` to fund and
+spend an output from the recovered key. Both peers must be running the
+same revision, with a fresh receiver journal. The report's
+`migrated_address` matches the opened address and `staging_mempool: PASS`
+confirms the relay admitted valid transactions, rejected pre-activation
+and altered proofs, and removed confirmed transactions from the queue.
+
+The browser-compatible verifier in `browser/verify.mjs` checks a Python
+ML-DSA-65 witness for the same address and signing transcript, using
+Web Crypto for SHA-256. Run its interoperability test with Node 24 and the
+staging Python environment:
+
+```sh
+npm --prefix research/wallet-security/browser ci --ignore-scripts
+MAXSAVE_PYTHON="$PWD/.venv-security/bin/python" npm --prefix research/wallet-security/browser test
+```
+
 ## Work before activation
 
 1. Finalize versioned outputs and transactions with canonical cross-platform
