@@ -13,7 +13,6 @@ import sys
 from tempfile import NamedTemporaryFile
 from time import sleep
 
-from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from .block_store import BlockStore, BlockStoreBusy, is_sqlite_busy
@@ -25,13 +24,7 @@ from .peer import local_host
 from .signing import decode_hex
 from .transfer_proof import inspect_block, transfer_receipt
 from .wallet import FragmentedBalance, Wallet, balance_for
-
-
-def _encrypt_key(key, password):
-    if not password:
-        raise ValueError("wallet password must not be empty")
-    return key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                             serialization.BestAvailableEncryption(password))
+from .wallet_file import decrypt_key, encrypt_key
 
 
 def _write_private(path, data, *, replace=False):
@@ -53,19 +46,12 @@ def _write_private(path, data, *, replace=False):
 
 def create_wallet(path, password):
     key = Ed25519PrivateKey.generate()
-    _write_private(path, _encrypt_key(key, password))
+    _write_private(path, encrypt_key(key, password))
     return Wallet(key)
 
 
-def _decrypt_key(data, password):
-    key = serialization.load_pem_private_key(data, password)
-    if not isinstance(key, Ed25519PrivateKey):
-        raise ValueError("expected an Ed25519 wallet")
-    return key
-
-
 def open_wallet(path, password):
-    return Wallet(_decrypt_key(path.read_bytes(), password))
+    return Wallet(decrypt_key(path.read_bytes(), password))
 
 
 def _write_address(wallet_path, metadata):
@@ -74,27 +60,29 @@ def _write_address(wallet_path, metadata):
 
 
 def _save_address(wallet_path, address):
-    _write_address(wallet_path, {
-        "address": address, "wallet_sha256": sha256(wallet_path.read_bytes()).hexdigest(),
-    })
+    with wallet_writer(wallet_path.parent, timeout=5, lock_name=WALLET_KEY_LOCK):
+        _write_address(wallet_path, {
+            "address": address, "wallet_sha256": sha256(wallet_path.read_bytes()).hexdigest(),
+        })
 
 
 def change_wallet_password(path, current, replacement):
     if not replacement or current == replacement:
         raise ValueError("Kata sandi baru harus terisi dan berbeda.")
-    previous = path.read_bytes()
-    try:
-        key = _decrypt_key(previous, current)
-    except (ValueError, TypeError) as exc:
-        raise ValueError("Wallet tidak bisa dibuka. Periksa kata sandi lama.") from exc
-    wallet = Wallet(key)
-    updated = _encrypt_key(key, replacement)
-    # The metadata recognizes either encrypted file if replacement is interrupted.
-    _write_address(path, {"address": wallet.address,
-                          "wallet_sha256": sha256(updated).hexdigest(),
-                          "previous_wallet_sha256": sha256(previous).hexdigest()})
-    _write_private(path, updated, replace=True)
-    return wallet
+    with wallet_writer(path.parent, timeout=5, lock_name=WALLET_KEY_LOCK):
+        previous = path.read_bytes()
+        try:
+            key = decrypt_key(previous, current)
+        except (ValueError, TypeError) as exc:
+            raise ValueError("Wallet tidak bisa dibuka. Periksa kata sandi lama.") from exc
+        wallet = Wallet(key)
+        updated = encrypt_key(key, replacement)
+        # The metadata recognizes either encrypted file if replacement is interrupted.
+        _write_address(path, {"address": wallet.address,
+                              "wallet_sha256": sha256(updated).hexdigest(),
+                              "previous_wallet_sha256": sha256(previous).hexdigest()})
+        _write_private(path, updated, replace=True)
+        return wallet
 
 
 def _default_address(wallet_path):
@@ -130,6 +118,7 @@ def wallet_writer(directory, *, timeout=0, lock_name="wallet-writer.sqlite3"):
 
 
 MINER_LOCK = "wallet-miner.sqlite3"
+WALLET_KEY_LOCK = "wallet-key.sqlite3"
 
 
 def prepare_mining_payment(peer, store, wallet, recipient, atoms):

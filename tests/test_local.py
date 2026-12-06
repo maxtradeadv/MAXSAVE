@@ -7,6 +7,9 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
 from maxsave.block_store import BlockStore
 from maxsave.core import sha256d
 from maxsave.local import (
@@ -14,6 +17,7 @@ from maxsave.local import (
     open_wallet, prepare_mining_payment, wallet_writer,
 )
 from maxsave.wallet import Wallet
+from maxsave.wallet_file import encrypt_key
 from maxsave.wallet_ui import WalletSession
 
 
@@ -201,13 +205,36 @@ class LocalCommandsTests(unittest.TestCase):
             password = Wallet.generate().address.encode()
             wallet = create_wallet(path, password)
             original = path.read_bytes()
-            self.assertIn(b"BEGIN ENCRYPTED PRIVATE KEY", original)
+            self.assertTrue(original.startswith(b"MAXSAVE WALLET\x00\x01"))
             self.assertEqual(open_wallet(path, password).address, wallet.address)
             with self.assertRaises(ValueError):
                 open_wallet(path, b"wrong")
             with self.assertRaises(FileExistsError):
                 create_wallet(path, password)
             self.assertEqual(path.read_bytes(), original)
+
+    def test_wallet_rejects_tampered_data_and_uses_a_fresh_salt(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "wallet.pem"
+            password = b"test password"
+            key = Ed25519PrivateKey.generate()
+            original = encrypt_key(key, password)
+            prefix_size = len(b"MAXSAVE WALLET\x00\x01")
+            salt_end = prefix_size + 16
+            self.assertNotEqual(original[prefix_size:salt_end],
+                                encrypt_key(key, password)[prefix_size:salt_end])
+
+            for index in (prefix_size - 1, prefix_size, salt_end, len(original) - 1):
+                with self.subTest(byte=index):
+                    tampered = bytearray(original)
+                    tampered[index] ^= 1
+                    path.write_bytes(tampered)
+                    with self.assertRaises(ValueError):
+                        open_wallet(path, password)
+
+            path.write_bytes(original[:-1])
+            with self.assertRaises(ValueError):
+                open_wallet(path, password)
 
     def test_mine_mature_reopen_and_send(self):
         recipient = Wallet.generate().address
@@ -253,23 +280,31 @@ class LocalCommandsTests(unittest.TestCase):
             self.assertEqual(json.loads(run(path, "balance")[0])["address"], existing.address)
 
 
-    def test_password_change_preserves_address_and_leaves_backup_on_old_password(self):
+    def test_password_change_migrates_legacy_pem_and_preserves_address_and_backup(self):
         with TemporaryDirectory() as directory:
             directory = Path(directory)
             path = directory / "wallet.pem"
             backup = directory / "backup.pem"
             old, new = (Wallet.generate().address for _ in range(2))
+            key = Ed25519PrivateKey.generate()
+            original = key.private_bytes(
+                serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                serialization.BestAvailableEncryption(old.encode()),
+            )
+            path.write_bytes(original)
             with patch("maxsave.local.getpass", return_value=old):
-                address, = run(directory, "wallet-create")
+                address, = run(directory, "wallet-open")
+            self.assertEqual(address, Wallet(key).address)
+            self.assertEqual(path.read_bytes(), original)
             run(directory, "mine", "--blocks", "4")
             balance = run(directory, "balance")
-            original = path.read_bytes()
             backup.write_bytes(original)
             with self.assertRaisesRegex(ValueError, "kata sandi lama"):
                 change_wallet_password(path, b"wrong", new.encode())
             self.assertEqual(path.read_bytes(), original)
             with patch("maxsave.local.getpass", side_effect=[old, new, new]):
                 self.assertEqual(run(directory, "wallet-password"), [address])
+            self.assertTrue(path.read_bytes().startswith(b"MAXSAVE WALLET\x00\x01"))
             self.assertEqual(run(directory, "balance"), balance)
             self.assertEqual(open_wallet(path, new.encode()).address, address)
             self.assertEqual(open_wallet(backup, old.encode()).address, address)
