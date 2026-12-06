@@ -48,3 +48,54 @@ test("signed payment crosses local HTTP relay into independent miner",async()=>{
   assert.match(stdout,/PASS: local HTTP relay/);
  }finally{await mf.dispose();}
 });
+
+test("online relay accepts 4096 frames and serves them when full", async () => {
+  const mf = new Miniflare({
+    modules: true, scriptPath: "relay/worker.mjs", compatibilityDate: "2026-08-06",
+    durableObjects: {RELAY: {className: "DiscoveryRelay", useSQLite: true}},
+  });
+  const base = "http://localhost/api/v2/";
+  const sha = bytes => createHash("sha256").update(bytes).digest();
+  const genesis = sha("MAXSAVE-v2-public-preview:randomx-v2:annual-2pct:60s").toString("hex");
+  const payloadDigest = sha(Buffer.alloc(0));
+  const post = body => mf.dispatchFetch(base + "blocks", {
+    method: "POST", headers: {"content-length": String(Buffer.byteLength(body))}, body,
+  });
+
+  let parent = genesis;
+  let lastAccepted;
+  try {
+    for (let seq = 1; seq <= 4097; seq++) {
+      // Synthetic frames exercise relay admission without mining consensus blocks.
+      const header = Buffer.alloc(120);
+      header.write("MSVPOW02");
+      Buffer.from(parent, "hex").copy(header, 8);
+      payloadDigest.copy(header, 40);
+      header.writeUInt32BE(seq, 116);
+      const body = JSON.stringify({genesis, emission_version: 4, data: header.toString("base64")});
+      const response = await post(body);
+      const result = await response.json();
+      if (seq === 4097) {
+        assert.equal(response.status, 507);
+        assert.equal(result.error, "capacity reached");
+      } else {
+        assert.equal(response.status, 200, `frame ${seq}: ${JSON.stringify(result)}`);
+        parent = sha(sha(header)).toString("hex");
+        assert.equal(result.id, parent);
+        lastAccepted = body;
+      }
+    }
+    assert.equal((await post(lastAccepted)).status, 200);
+    const status = await (await mf.dispatchFetch(base + "status")).json();
+    assert.equal(status.cache_limit, 4096);
+    assert.equal(status.cached_blocks, 4096);
+    const oldBoundary = await (await mf.dispatchFetch(base + "blocks?after=1024")).json();
+    assert.equal(oldBoundary.blocks[0].seq, 1025);
+    const tail = await (await mf.dispatchFetch(base + "blocks?after=4095")).json();
+    assert.deepEqual(tail.blocks.map(({seq, id}) => ({seq, id})), [{seq: 4096, id: parent}]);
+    const end = await (await mf.dispatchFetch(base + "blocks?after=4096")).json();
+    assert.deepEqual(end.blocks, []);
+  } finally {
+    await mf.dispose();
+  }
+});

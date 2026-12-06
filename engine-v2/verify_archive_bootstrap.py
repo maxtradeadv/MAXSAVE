@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from online_node import GENESIS, GENESIS_TIME, INITIAL_TARGET, POW_LIMIT, Verifier
 from maxsave.online_wallet import ensure_native
-from peer_v2 import PeerClient, peer_url
+from peer_v2 import MAX_PAGE, PeerClient, peer_url
 from pow_journal import ResearchJournal
 
 
@@ -62,7 +62,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("endpoint", type=https_archive_url)
     parser.add_argument("--min-height", type=positive_int, default=378)
-    parser.add_argument("--max-pages", type=positive_int, default=132)
+    # Allow a full relay cache plus the empty page that confirms completion.
+    parser.add_argument("--max-pages", type=positive_int, default=4096 // MAX_PAGE + 4)
     parser.add_argument("--timeout", type=positive_int, default=15, help="Per-request timeout in seconds")
     parser.add_argument("--native", type=Path, help="Use an independently verified native RandomX executable")
     args = parser.parse_args()

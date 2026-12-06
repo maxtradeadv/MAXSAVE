@@ -1,6 +1,7 @@
 // Public bounded Discovery testnet relay. No ledger authority or wallet API.
 const MAX_CLIENTS = 8;
 const MAX_CACHE = 1024;
+const MAX_ONLINE_CACHE = 4096;
 const hex = a => Array.from(new Uint8Array(a), x => x.toString(16).padStart(2,"0")).join("");
 const digest = async a => new Uint8Array(await crypto.subtle.digest("SHA-256",await crypto.subtle.digest("SHA-256",a)));
 const json = (data,status=200) => Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
@@ -82,7 +83,7 @@ export class DiscoveryRelay {
     const url=new URL(request.url);
     if(url.pathname==="/api/v2/status"){
       const count=this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM cache").one().n;
-      return json({service:"MAXSAVE Online",genesis:await onlineGenesis(),database_ok:true,token_required:false,cached_blocks:count,ledger_authority:false,pow:"RandomX v2",emission_version:4,target_seconds:60,cache_limit:MAX_CACHE});
+      return json({service:"MAXSAVE Online",genesis:await onlineGenesis(),database_ok:true,token_required:false,cached_blocks:count,ledger_authority:false,pow:"RandomX v2",emission_version:4,target_seconds:60,cache_limit:MAX_ONLINE_CACHE});
     }
     if(url.pathname==="/api/v2/mempool"){
       const sql=this.ctx.storage.sql;
@@ -134,7 +135,7 @@ export class DiscoveryRelay {
           if(m.genesis!==await onlineGenesis()||!validMessage(JSON.stringify({...m,type:"block"})))return json({error:"invalid frame"},400);
           const {id,parent}=await inspectOnline(m.data);
           if(parent!==await onlineGenesis()&&!sql.exec("SELECT 1 FROM cache WHERE id=?",parent).toArray().length)return json({error:"unknown parent"},409);
-          if(sql.exec("SELECT COUNT(*) AS n FROM cache").one().n>=MAX_CACHE&&!sql.exec("SELECT 1 FROM cache WHERE id=?",id).toArray().length)return json({error:"capacity reached"},507);
+          if(sql.exec("SELECT COUNT(*) AS n FROM cache").one().n>=MAX_ONLINE_CACHE&&!sql.exec("SELECT 1 FROM cache WHERE id=?",id).toArray().length)return json({error:"capacity reached"},507);
           sql.exec("INSERT OR IGNORE INTO cache(id,parent,data) VALUES (?,?,?)",id,parent,m.data);
           return json({id,cached:true,validated_ledger:false});
         }catch{return json({error:"invalid block"},400);}
