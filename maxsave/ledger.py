@@ -79,6 +79,19 @@ class LedgerState:
 
 
 def _apply_transaction(coins, transaction, height, genesis_id):
+    _apply_authenticated_transaction(
+        coins, transaction, height, genesis_id,
+        validate_owner=_validate_legacy_owner,
+        transaction_message=signing_message, verify_input=verify_spend,
+    )
+
+
+def _validate_legacy_owner(owner):
+    decode_hex(owner, 32)
+
+
+def _apply_authenticated_transaction(coins, transaction, height, genesis_id, *,
+                                     validate_owner, transaction_message, verify_input):
     if not isinstance(transaction, list) or len(transaction) != 3:
         raise ValueError("expected a signed transaction")
     inputs, outputs, signatures = transaction
@@ -106,13 +119,13 @@ def _apply_transaction(coins, transaction, height, genesis_id):
         raise ValueError("transaction must have outputs")
     created = {}
     unsigned = _encode([inputs, outputs])
-    tx_id = sha256d(signing_message(unsigned, genesis_id)).hex()
+    tx_id = sha256d(transaction_message(unsigned, genesis_id)).hex()
     total = 0
     for index, output in enumerate(outputs):
         if not isinstance(output, list) or len(output) != 2:
             raise ValueError("expected an owner and amount")
         owner, amount = output
-        decode_hex(owner, 32)
+        validate_owner(owner)
         if type(amount) is not int or not 0 < amount <= CAP:
             raise ValueError("invalid output amount")
         output_id = f"{tx_id}:{index}"
@@ -123,7 +136,7 @@ def _apply_transaction(coins, transaction, height, genesis_id):
     if total != sum(coin.atoms for coin in sources):
         raise ValueError("outputs must equal the total input amount")
     for coin, signature in zip(sources, signature_list):
-        verify_spend(coin.owner, signature, unsigned, genesis_id)
+        verify_input(coin.owner, signature, unsigned, genesis_id)
     for input_id in input_ids:
         del coins[input_id]
     coins.update(created)

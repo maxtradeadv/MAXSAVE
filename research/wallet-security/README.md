@@ -47,13 +47,23 @@ relay also validates the legacy signature shape, so it needs a versioned
 admission rule alongside the ledger change. The 4,096-frame limit counts
 stored frames independently of this per-block byte budget.
 
+## Isolated migration test
+
+The test applies an existing-format spend, moves that output to an ML-DSA-65
+address with a candidate version 2 transaction, then spends it with change.
+Both formats exercise the existing ledger checks for spendable inputs, duplicate
+inputs, output amounts and conservation. The test also checks that the legacy
+validator rejects version 2, a different genesis fails signature verification,
+and a second spend of the same input cannot change the balances. The candidate
+entry point is only called by the research test.
+
 ## Work before activation
 
-1. Specify versioned outputs and transactions with canonical cross-platform
+1. Finalize versioned outputs and transactions with canonical cross-platform
    encoding. Preserve legacy replay and define the first valid activation
    height so desktop, relay and PWA agree.
-2. Verify recovery and migration using self-transfers from legacy outputs to
-   new outputs. Keep legacy spend authorization until those outputs are spent.
+2. Extend the isolated migration check to block replay and recovery using
+   self-transfers from legacy outputs to new outputs. Keep legacy spend authorization until those outputs are spent.
 3. Add recipient validation, new key storage and backup restore, mining payout
    address support, and relay and browser signature verification. Test
    fragmented balances, change, reorgs, offline replay and full-size frames
