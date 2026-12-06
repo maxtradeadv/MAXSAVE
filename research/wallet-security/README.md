@@ -1,0 +1,60 @@
+# MAXSAVE hashed addresses and ML-DSA-65
+
+This experiment specifies a candidate address and tests ownership proofs with
+disposable keys. The active MAXSAVE ledger uses the 32-byte Ed25519 public key
+as the owner of each output. Keep funds on the existing address format until
+a reviewed activation makes the new format spendable.
+
+## Candidate address and proof
+
+The lower-case Bech32m string starts with `msv1`. Its first data word is the
+key type (1 for Ed25519, 2 for ML-DSA-65). The remaining data words encode the
+full SHA-256 digest of `b"MAXSAVE-ADDRESS\x00" || key_type || raw_public_key`.
+The binary key type is one byte. A checksum catches transcription errors.
+When spending, the verifier checks the disclosed public key against the
+address digest before verifying the signature. The signed transcript binds
+the genesis, key type and unsigned spend bytes under a new domain.
+
+An Ed25519 address hash hides its public key until disclosure. Spending reveals
+the key. Future outputs using the same key then share that exposure. Existing
+legacy addresses already disclose their public keys. Hashing cannot undo that
+disclosure. ML-DSA-65 protects signature authorization under a different
+cryptographic assumption and needs its own keys.
+
+A 32-byte ML-DSA-65 seed has 64 hexadecimal characters. The prototype verifies
+that restoring that seed regenerates its public key. Keep wallet storage as a
+separate design step. The released Argon2id wallet format identifies Ed25519
+keys and needs a new version before it can store both key types.
+
+## Run locally
+
+Use Python with a `cryptography` build that exposes
+`cryptography.hazmat.primitives.asymmetric.mldsa` and supports ML-DSA-65.
+This experiment was run with Python 3.12 and `cryptography` 50.0.0.
+
+```sh
+python -B -m unittest discover -s research/wallet-security -v
+python -B research/wallet-security/measure_witness.py
+```
+
+ML-DSA-65 has a 1,952-byte public key and a 3,309-byte signature. With an
+independent witness per example transaction, one input and two outputs,
+the script measured 10,756 bytes with hex or 7,250 with Base64 inside JSON.
+The current 65,536-byte block payload can fit six or nine of these example
+transactions respectively. These are layout measurements. Actual capacity
+depends on the final encoding, inputs, outputs and witness reuse. The current
+relay also validates the legacy signature shape, so it needs a versioned
+admission rule alongside the ledger change. The 4,096-frame limit counts
+stored frames independently of this per-block byte budget.
+
+## Work before activation
+
+1. Specify versioned outputs and transactions with canonical cross-platform
+   encoding. Preserve legacy replay and define the first valid activation
+   height so desktop, relay and PWA agree.
+2. Verify recovery and migration using self-transfers from legacy outputs to
+   new outputs. Keep legacy spend authorization until those outputs are spent.
+3. Add recipient validation, new key storage and backup restore, mining payout
+   address support, and relay and browser signature verification. Test
+   fragmented balances, change, reorgs, offline replay and full-size frames
+   before releasing an activation.
