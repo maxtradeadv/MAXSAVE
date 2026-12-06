@@ -37,8 +37,8 @@ class IndexedConsensusChain(ConsensusChain):
         return max(0,times[(len(times)-1)//2]-self._header_entry(self.anchor_id).timestamp)
 
 class ResearchJournal:
-    def __init__(self,path,anchor_id,anchor_time,initial_target,backend,*,pow_limit,max_entries=10000,check_same_thread=True,disk_index=False,checkpoint=None,checkpoint_interval=0,replay_progress=None):
-        self.chain=IndexedConsensusChain(anchor_id,anchor_time,initial_target,backend,
+    def __init__(self,path,anchor_id,anchor_time,initial_target,backend,*,pow_limit,max_entries=10000,check_same_thread=True,disk_index=False,checkpoint=None,checkpoint_interval=0,replay_progress=None,chain_type=IndexedConsensusChain):
+        self.chain=chain_type(anchor_id,anchor_time,initial_target,backend,
                                  pow_limit=pow_limit,max_entries=max_entries)
         self.db=sqlite3.connect(str(Path(path)),timeout=5,check_same_thread=check_same_thread)
         try:

@@ -8,6 +8,11 @@ on:
     branches: [research/decentralized-v2]
     paths: ['.github/workflows/public-relay-bootstrap.yml']
   workflow_dispatch:
+    inputs:
+      compare_wallet_security:
+        description: Compare legacy replay with the inactive wallet security candidate
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,7 +32,13 @@ jobs:
       - name: Install desktop dependencies
         run: |
           python -m pip install --only-binary=:all: -r requirements-local.txt
+      - name: Compare legacy and candidate replay on the live archive
+        if: inputs.compare_wallet_security == true
+        run: |
+          python -B research/wallet-security/replay_online.py \
+            --endpoint https://coin.maxsave.workers.dev/api/v2/ --min-height 750
       - name: Read and validate public relay blocks
+        if: inputs.compare_wallet_security != true
         shell: bash
         run: |
           python -u - <<'PY'
@@ -47,7 +58,7 @@ jobs:
           if status.get("genesis") != GENESIS.hex() or status.get("database_ok") is not True:
               raise SystemExit("Public relay reported an unexpected network or unavailable database")
           cached = status.get("cached_blocks")
-          if type(cached) is not int or not 0 < cached <= 1024:
+          if type(cached) is not int or not 0 < cached <= 4096:
               raise SystemExit(f"Public relay did not report a usable cached block count: {cached}")
           print(f"Public relay reports {cached} cached blocks")
           with tempfile.TemporaryDirectory() as directory, Verifier(ensure_native()) as verify:
@@ -55,7 +66,7 @@ jobs:
                   Path(directory) / "journal.sqlite3", GENESIS, GENESIS_TIME, INITIAL_TARGET,
                   verify, pow_limit=POW_LIMIT, disk_index=True,
               ) as journal:
-                  ready = peer.sync(journal, int(time.time()), max_pages=132)
+                  ready = peer.sync(journal, int(time.time()), max_pages=516)
                   tip = journal.chain._header_entry(journal.chain.tip)
                   cursor = peer.cursors[URL]
                   print(f"Validated height={tip.height} tip={tip.block_id.hex()} work={tip.cumulative_work} cursor={cursor}")

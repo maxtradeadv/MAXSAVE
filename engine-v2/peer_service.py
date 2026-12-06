@@ -17,7 +17,7 @@ READ_ADMISSION_LIMITS = (512, 192)
 WRITE_ADMISSION_LIMITS = (32, 24)
 
 class PeerService(HTTPServer):
-    def __init__(self,address,journal,genesis,*,lan_client=None):
+    def __init__(self,address,journal,genesis,*,lan_client=None,handler_class=None):
         from peer_v2 import lan_address
         if address[0]!="127.0.0.1" and not (lan_address(address[0]) and lan_address(lan_client)):
             raise ValueError("research service requires loopback or explicit private LAN bind and client")
@@ -29,10 +29,13 @@ class PeerService(HTTPServer):
         self.window=0
         self.admissions = {False: {}, True: {}}
         self.admission_totals = {False: 0, True: 0}
-        super().__init__(address,Handler)
+        super().__init__(address,handler_class or Handler)
 
     def verify_request(self,request,client_address):
         return self.lan_client is None or client_address[0]==self.lan_client
+
+    def validate_package(self, parent, package):
+        return validated_packages(parent,[package],self.genesis,"0"*64)==package
 
     def prune_packages(self):
         now=time.monotonic()
@@ -41,7 +44,7 @@ class PeerService(HTTPServer):
         for ident,(seq,data,expiry) in self.packages.items():
             if expiry<=now:continue
             package=json.loads(base64.b64decode(data,validate=True))
-            if validated_packages(parent,[package],self.genesis,"0"*64)==package:
+            if self.validate_package(parent, package):
                 retained[ident]=(seq,data,expiry)
         self.packages=retained
 
@@ -53,7 +56,7 @@ class PeerService(HTTPServer):
         raw=package_bytes(package)
         ident=package_id(package)
         parent=self.journal.chain.entries[self.journal.chain.tip]
-        if validated_packages(parent,[package],self.genesis,"0"*64)!=package:
+        if not self.validate_package(parent, package):
             raise ValueError("invalid package")
         self.prune_packages()
         if ident not in self.packages:

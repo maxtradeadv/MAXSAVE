@@ -167,6 +167,9 @@ class ConsensusChain(ResearchChain):
             return reward(CAP,parent.height,bucket,parent.state.issued)
         return calendar_reward(CAP,self.emission_elapsed(parent),bucket,parent.state.issued,height=parent.height)
 
+    def apply_transaction(self,coins,transaction,height):
+        _apply_transaction(coins,transaction,height,self.anchor_id)
+
     def next_state(self,parent,payload,block_id):
         miner,tier,transactions=_payload(payload)
         if tier!=0:
@@ -176,7 +179,7 @@ class ConsensusChain(ResearchChain):
         coins=dict(previous.coins) if previous else {}
         height=parent.height+1
         for transaction in transactions:
-            _apply_transaction(coins,transaction,height,self.anchor_id)
+            self.apply_transaction(coins,transaction,height)
         if previous:
             _,_,paid=self.settled_reward(parent,block_id)
             if paid:

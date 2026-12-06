@@ -25,36 +25,45 @@ def _derive_v1(password, salt):
     ).derive(password)
 
 
-def encrypt_key(key, password):
+def _encrypt_seed(prefix, seed, password):
     if not password:
         raise ValueError("wallet password must not be empty")
+    if len(seed) != _SEED_SIZE:
+        raise ValueError("invalid wallet seed length")
     salt = os.urandom(_SALT_SIZE)
     nonce = os.urandom(_NONCE_SIZE)
-    header = _V1 + salt + nonce
+    header = prefix + salt + nonce
+    return header + AESGCM(_derive_v1(password, salt)).encrypt(nonce, seed, header)
+
+
+def _decrypt_seed(prefix, data, password):
+    if not data.startswith(prefix):
+        raise ValueError("unsupported MAXSAVE wallet file version")
+    salt_end = len(prefix) + _SALT_SIZE
+    header_end = salt_end + _NONCE_SIZE
+    if len(data) != header_end + _SEED_SIZE + _TAG_SIZE:
+        raise ValueError("invalid MAXSAVE wallet file length")
+    salt = data[len(prefix):salt_end]
+    nonce = data[salt_end:header_end]
+    try:
+        return AESGCM(_derive_v1(password, salt)).decrypt(
+            nonce, data[header_end:], data[:header_end],
+        )
+    except InvalidTag as exc:
+        raise ValueError("invalid wallet password or damaged wallet file") from exc
+
+
+def encrypt_key(key, password):
     seed = key.private_bytes(
         serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
         serialization.NoEncryption(),
     )
-    return header + AESGCM(_derive_v1(password, salt)).encrypt(nonce, seed, header)
+    return _encrypt_seed(_V1, seed, password)
 
 
 def decrypt_key(data, password):
     if data.startswith(_MAGIC):
-        if not data.startswith(_V1):
-            raise ValueError("unsupported MAXSAVE wallet file version")
-        salt_end = len(_V1) + _SALT_SIZE
-        header_end = salt_end + _NONCE_SIZE
-        if len(data) != header_end + _SEED_SIZE + _TAG_SIZE:
-            raise ValueError("invalid MAXSAVE wallet file length")
-        salt = data[len(_V1):salt_end]
-        nonce = data[salt_end:header_end]
-        try:
-            seed = AESGCM(_derive_v1(password, salt)).decrypt(
-                nonce, data[header_end:], data[:header_end],
-            )
-        except InvalidTag as exc:
-            raise ValueError("invalid wallet password or damaged wallet file") from exc
-        return Ed25519PrivateKey.from_private_bytes(seed)
+        return Ed25519PrivateKey.from_private_bytes(_decrypt_seed(_V1, data, password))
 
     key = serialization.load_pem_private_key(data, password)
     if not isinstance(key, Ed25519PrivateKey):
