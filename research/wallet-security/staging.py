@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
 import time
 from urllib.error import HTTPError
 
@@ -21,7 +22,7 @@ from maxsave.local import wallet_writer
 from maxsave.online_wallet import ensure_native
 from maxsave.public_mempool import fetch_packages, validated_packages
 from online_node import Verifier
-from peer_service import PeerService
+from peer_service import Handler, PeerService
 from peer_v2 import PeerClient, peer_url
 from pow_header_candidate import MAX_TARGET, ResearchHeader
 from pow_journal import IndexedConsensusChain, ResearchJournal
@@ -53,7 +54,35 @@ class StagingChain(IndexedConsensusChain):
             super().apply_transaction(coins, transaction, height)
 
 
+class StagingBrowserHandler(Handler):
+    def do_GET(self):
+        asset = self.server.browser_assets.get(urlsplit(self.path).path)
+        if asset is None:
+            super().do_GET()
+            return
+        self.reception_complete()
+        content_type, data = asset
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+        self.end_headers()
+        self.wfile.write(data)
+
+
 class StagingPeerService(PeerService):
+    def __init__(self, address, journal, genesis, *, browser_dir=None):
+        self.browser_assets = {}
+        if browser_dir is not None:
+            self.browser_assets = {
+                "/staging/": ("text/html; charset=utf-8", (browser_dir / "index.html").read_bytes()),
+                "/staging/probe.js": ("text/javascript; charset=utf-8", (browser_dir / "probe.js").read_bytes()),
+            }
+        super().__init__(address, journal, genesis, handler_class=StagingBrowserHandler)
+
     def validate_package(self, parent, package):
         def apply_transaction(coins, transaction, height, genesis):
             if genesis != GENESIS:
@@ -225,6 +254,7 @@ def main():
     server = commands.add_parser("serve", help="Serve a dedicated staging journal on loopback")
     server.add_argument("--data-dir", type=Path, required=True)
     server.add_argument("--port", type=int, default=18447)
+    server.add_argument("--browser-dir", type=Path, help="Serve built Safari probe assets at /staging/")
     runner = commands.add_parser("exercise", help="Send the migration test to a fresh staging peer")
     runner.add_argument("endpoint")
     runner.add_argument("--wallet-dir", type=Path, help="Unlock a staging wallet for the migration")
@@ -240,7 +270,9 @@ def main():
             with wallet_writer(args.data_dir), open_journal(
                 args.data_dir / "wallet-security-staging.sqlite3", verifier,
             ) as journal:
-                with StagingPeerService(("127.0.0.1", args.port), journal, GENESIS) as peer:
+                with StagingPeerService(
+                    ("127.0.0.1", args.port), journal, GENESIS, browser_dir=args.browser_dir,
+                ) as peer:
                     print(f"Wallet security staging · {GENESIS.hex()} · {peer.server_address}", flush=True)
                     try:
                         peer.serve_forever()

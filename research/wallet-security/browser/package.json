@@ -3,10 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "build": "esbuild page.mjs --bundle --format=esm --target=safari15.6 --outfile=dist/probe.js && node -e \"require('node:fs').copyFileSync('index.html','dist/index.html')\""
   },
   "dependencies": {
     "@noble/post-quantum": "0.7.1",
     "@scure/base": "2.4.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

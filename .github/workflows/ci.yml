@@ -48,6 +48,13 @@ jobs:
           python -B -m unittest discover -s research/wallet-security -v
           npm --prefix research/wallet-security/browser ci --ignore-scripts --no-audit --no-fund
           npm --prefix research/wallet-security/browser test
+          npm --prefix research/wallet-security/browser run build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.13' && github.event_name == 'pull_request'
+        with:
+          name: maxsave-wallet-security-safari
+          path: research/wallet-security/browser/dist/
+          if-no-files-found: error
       - name: Smoke-test the macOS launcher
         if: runner.os == 'macOS'
         run: |

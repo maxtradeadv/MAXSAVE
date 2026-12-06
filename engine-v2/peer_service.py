@@ -17,7 +17,7 @@ READ_ADMISSION_LIMITS = (512, 192)
 WRITE_ADMISSION_LIMITS = (32, 24)
 
 class PeerService(HTTPServer):
-    def __init__(self,address,journal,genesis,*,lan_client=None):
+    def __init__(self,address,journal,genesis,*,lan_client=None,handler_class=None):
         from peer_v2 import lan_address
         if address[0]!="127.0.0.1" and not (lan_address(address[0]) and lan_address(lan_client)):
             raise ValueError("research service requires loopback or explicit private LAN bind and client")
@@ -29,7 +29,7 @@ class PeerService(HTTPServer):
         self.window=0
         self.admissions = {False: {}, True: {}}
         self.admission_totals = {False: 0, True: 0}
-        super().__init__(address,Handler)
+        super().__init__(address,handler_class or Handler)
 
     def verify_request(self,request,client_address):
         return self.lan_client is None or client_address[0]==self.lan_client

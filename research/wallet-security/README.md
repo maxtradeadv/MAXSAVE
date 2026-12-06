@@ -131,6 +131,39 @@ npm --prefix research/wallet-security/browser ci --ignore-scripts
 MAXSAVE_PYTHON="$PWD/.venv-security/bin/python" npm --prefix research/wallet-security/browser test
 ```
 
+## Safari staging probe
+
+The probe checks the header and payload commitments in the 17-block
+staging archive, links the payment to the migration output, and verifies
+the ML-DSA-65 signature in the browser. The staging peer independently
+checks RandomX and the ledger. The probe has no signing actions and needs
+no password or wallet file.
+
+On the MacBook staging receiver, build the probe using Node 24:
+
+```sh
+npm --prefix research/wallet-security/browser ci --ignore-scripts
+npm --prefix research/wallet-security/browser run build
+```
+
+The pull request's Linux Python 3.13 CI job also uploads a
+`maxsave-wallet-security-safari` artifact. Extract it to a local directory
+as an alternative to building on the MacBook. Point `--browser-dir` at
+the directory containing `index.html` and `probe.js`.
+
+Restart the receiver with the **same** completed staging journal from the
+wallet and mempool test. Keep Tailscale Serve running on HTTPS port 10000.
+
+```sh
+.venv-security/bin/python research/wallet-security/staging.py serve   --data-dir "$MAXSAVE_STAGE"   --browser-dir research/wallet-security/browser/dist
+```
+
+From Safari on an approved device on the tailnet, open
+`https://PEER.tailnet.ts.net:10000/staging/` and select **Jalankan
+verifikasi**. Expect `result: PASS`, `height: 17`, and
+`altered_signature_rejected: true`. Compare the tip with the completed
+desktop exercise.
+
 ## Work before activation
 
 1. Finalize versioned outputs and transactions with canonical cross-platform
