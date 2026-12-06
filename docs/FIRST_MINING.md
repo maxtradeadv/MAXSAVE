@@ -119,6 +119,13 @@ di `wallet.pem`. Alamat publik dan sidik jari berkas terenkripsi ada di
 `wallet-public.json`, tanpa kata sandi. Blockchain mencatat alamat dan
 transaksi, tanpa menyimpan kata sandi wallet.
 
+Wallet baru memakai Argon2id (64 MiB, tiga iterasi, empat lane) dan
+AES-256-GCM. Setelah memperbarui MAXSAVE, Anda tetap bisa membuka file
+PEM lama. Gunakan **Ganti kata sandi** untuk menyimpan ulang wallet lama
+dalam format Argon2id. Membuka wallet saja membiarkan file aslinya utuh.
+Berkas hasil migrasi tetap bernama `wallet.pem`. Gunakan MAXSAVE yang
+mendukung Argon2id untuk membuka atau memulihkan cadangan format ini.
+
 Gunakan menu **Ganti kata sandi** atau jalankan:
 
 ```bash
