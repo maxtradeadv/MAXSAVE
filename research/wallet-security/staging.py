@@ -1,0 +1,211 @@
+"""Isolated MAXSAVE wallet security receiver and two-node internet test."""
+
+import argparse
+from base64 import b64encode
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import time
+from urllib.error import HTTPError
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT), str(ROOT / "engine-v2")]
+
+from maxsave.ledger import encode_payload, spend_message
+from maxsave.local import wallet_writer
+from maxsave.online_wallet import ensure_native
+from online_node import Verifier
+from peer_service import PeerService
+from peer_v2 import PeerClient, peer_url
+from pow_header_candidate import MAX_TARGET, ResearchHeader
+from pow_journal import IndexedConsensusChain, ResearchJournal
+
+from hashed_address import ED25519, ML_DSA_65, encode_address
+from migration import VERSION, apply_v2, encode_unsigned
+from spend_proof import signing_message
+
+
+ACTIVATION_HEIGHT = 16
+GENESIS_TIME = 1780000000
+GENESIS = sha256(
+    f"MAXSAVE-wallet-security-staging-v1:activation={ACTIVATION_HEIGHT}:anchor={GENESIS_TIME}:easy-pow".encode("ascii")
+).digest()
+
+
+class StagingChain(IndexedConsensusChain):
+    def __init__(self, anchor_id, *args, **kwargs):
+        if anchor_id != GENESIS:
+            raise ValueError("wallet security staging genesis required")
+        super().__init__(anchor_id, *args, **kwargs)
+
+    def apply_transaction(self, coins, transaction, height):
+        if isinstance(transaction, list) and len(transaction) == 2:
+            if height < ACTIVATION_HEIGHT:
+                raise ValueError("hashed spends are inactive before the staging activation height")
+            apply_v2(coins, transaction, height, self.anchor_id)
+        else:
+            super().apply_transaction(coins, transaction, height)
+
+
+def open_journal(path, verifier, *, check_same_thread=True):
+    return ResearchJournal(
+        path, GENESIS, GENESIS_TIME, MAX_TARGET, verifier, pow_limit=MAX_TARGET,
+        max_entries=256, chain_type=StagingChain, check_same_thread=check_same_thread,
+    )
+
+
+def make_block(journal, miner, transactions=()):
+    chain = journal.chain
+    parent = chain.entries[chain.tip]
+    target, _ = chain.context(parent.block_id)
+    payload = encode_payload(miner, 0, list(transactions))
+    header = ResearchHeader(parent.block_id, sha256(payload).digest(), target, parent.timestamp + 60, 0)
+    return header, payload
+
+
+def _require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def _publish_rejection(peer, endpoint, header, payload):
+    body = {
+        "genesis": GENESIS.hex(), "emission_version": 4,
+        "data": b64encode(header.encode() + payload).decode("ascii"),
+    }
+    try:
+        peer.request(endpoint, "blocks", body)
+    except HTTPError as exc:
+        if exc.code == 400:
+            return
+        raise
+    raise RuntimeError("receiver accepted a version 2 transaction before activation")
+
+
+def exercise(endpoint, verifier):
+    from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
+
+    endpoint = peer_url(endpoint)
+    peer = PeerClient([endpoint], GENESIS, timeout=30)
+    remote = peer.request(endpoint, "status")
+    _require(
+        remote.get("genesis") == GENESIS.hex() and remote.get("database_ok") is True
+        and remote.get("journal_sequence") == 0 and remote.get("local_tip") == GENESIS.hex(),
+        "expected an empty wallet security staging receiver",
+    )
+
+    legacy_key = Ed25519PrivateKey.generate()
+    legacy_address = legacy_key.public_key().public_bytes_raw().hex()
+    miner = Ed25519PrivateKey.generate().public_key().public_bytes_raw().hex()
+    pq_key = MLDSA65PrivateKey.generate()
+    pq_public = pq_key.public_key().public_bytes_raw()
+    migrated = encode_address(ML_DSA_65, pq_public)
+    receiver_public = MLDSA65PrivateKey.generate().public_key().public_bytes_raw()
+    recipient = encode_address(ML_DSA_65, receiver_public)
+
+    with TemporaryDirectory(prefix="maxsave-wallet-security-") as temporary:
+        root = Path(temporary)
+        with open_journal(root / "sender.sqlite3", verifier) as journal:
+            def publish(header, payload):
+                entry = journal.accept(header.encode(), payload, local_time=header.timestamp)
+                _require(peer.publish(header.encode(), payload) == 1,
+                         f"receiver did not accept staging block {entry.height}")
+                return entry
+
+            def tip():
+                return journal.chain.entries[journal.chain.tip]
+
+            for _ in range(ACTIVATION_HEIGHT - 2):
+                publish(*make_block(journal, legacy_address))
+
+            # Spend one matured reward using the historic signature and output rules.
+            eligible = [(coin.atoms, coin_id) for coin_id, coin in tip().state.coins.items()
+                        if coin.owner == legacy_address and coin.unlock_height <= tip().height + 1
+                        and coin.atoms > 1]
+            _require(bool(eligible), "staging run generated no matured legacy output")
+            amount, input_id = max(eligible)
+
+            def migrate_from(source):
+                outputs = [[migrated, amount]]
+                authorization = legacy_key.sign(signing_message(GENESIS, ED25519, encode_unsigned(source, outputs)))
+                return [VERSION, [source, outputs, authorization.hex()]]
+
+            header, payload = make_block(journal, miner, [migrate_from(input_id)])
+            _publish_rejection(peer, endpoint, header, payload)
+            _require(peer.request(endpoint, "status").get("local_height") == ACTIVATION_HEIGHT - 2,
+                     "receiver tip changed after pre-activation rejection")
+
+            outputs = [[legacy_address, amount]]
+            signature = legacy_key.sign(spend_message(input_id, outputs, GENESIS)).hex()
+            legacy_entry = publish(*make_block(journal, miner, [[input_id, outputs, signature]]))
+            legacy_output, = set(legacy_entry.state.coins) - {
+                coin_id for coin_id in legacy_entry.state.coins if coin_id.endswith(":reward")
+            }
+
+            activation = publish(*make_block(journal, miner, [migrate_from(legacy_output)]))
+            pq_output, = (coin_id for coin_id, coin in activation.state.coins.items() if coin.owner == migrated)
+            atoms_sent = amount // 2
+            outputs = [[recipient, atoms_sent], [migrated, amount - atoms_sent]]
+            unsigned = encode_unsigned(pq_output, outputs)
+            signature = pq_key.sign(signing_message(GENESIS, ML_DSA_65, unsigned))
+            witness = [b64encode(value).decode("ascii") for value in (pq_public, signature)]
+            payment = [VERSION, [pq_output, outputs, witness]]
+            final = publish(*make_block(journal, miner, [payment]))
+
+        # Reopen the sender journal and compare it with a separate empty receiver.
+        with open_journal(root / "sender.sqlite3", verifier) as sender:
+            _require(sender.chain.entries[sender.chain.tip] == final, "sender journal replay differed")
+        with open_journal(root / "fresh.sqlite3", verifier) as fresh:
+            _require(peer.sync(fresh, int(time.time()), max_pages=8) == 1, "fresh peer sync incomplete")
+            _require(fresh.chain.entries[fresh.chain.tip] == final, "receiver state differed after fresh replay")
+            paid = sum(coin.atoms for coin in final.state.coins.values() if coin.owner == recipient)
+            _require(paid == atoms_sent, "recipient balance mismatch")
+
+    return {
+        "result": "PASS",
+        "genesis": GENESIS.hex(),
+        "pre_activation_rejected_at": ACTIVATION_HEIGHT - 1,
+        "migration_height": ACTIVATION_HEIGHT,
+        "verified_height": final.height,
+        "tip": final.block_id.hex(),
+        "recipient_atoms": str(paid),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--native", type=Path, help="Path to a verified native RandomX engine")
+    commands = parser.add_subparsers(dest="command", required=True)
+    server = commands.add_parser("serve", help="Serve a dedicated staging journal on loopback")
+    server.add_argument("--data-dir", type=Path, required=True)
+    server.add_argument("--port", type=int, default=18447)
+    runner = commands.add_parser("exercise", help="Send the migration test to a fresh staging peer")
+    runner.add_argument("endpoint")
+    args = parser.parse_args()
+    if args.command == "serve":
+        # Detect platform/backend incompatibility before accepting blocks.
+        from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
+        MLDSA65PrivateKey.generate()
+
+    with Verifier(args.native or ensure_native()) as verifier:
+        if args.command == "serve":
+            args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with wallet_writer(args.data_dir), open_journal(
+                args.data_dir / "wallet-security-staging.sqlite3", verifier,
+            ) as journal:
+                with PeerService(("127.0.0.1", args.port), journal, GENESIS) as peer:
+                    print(f"Wallet security staging · {GENESIS.hex()} · {peer.server_address}", flush=True)
+                    try:
+                        peer.serve_forever()
+                    except KeyboardInterrupt:
+                        pass
+        else:
+            print(json.dumps(exercise(args.endpoint, verifier), sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

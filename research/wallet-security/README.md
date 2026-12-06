@@ -57,6 +57,46 @@ validator rejects version 2, a different genesis fails signature verification,
 and a second spend of the same input cannot change the balances. The candidate
 entry point is only called by the research test.
 
+## Test with two devices over HTTPS
+
+Use the same revision on both machines, Python 3.12 or newer, and an x64
+platform supported by the pinned RandomX engine. Prepare a separate Python
+environment on each machine:
+
+```sh
+python3 -m venv .venv-security
+.venv-security/bin/python -m pip install --only-binary=:all: 'cryptography>=50,<51'
+```
+
+On the receiver, start with a new staging directory:
+
+```sh
+MAXSAVE_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/maxsave-security.XXXXXX")"
+.venv-security/bin/python research/wallet-security/staging.py serve --data-dir "$MAXSAVE_STAGE"
+```
+
+Serve its loopback port 18447 to the two test machines through an existing
+private HTTPS proxy, for example Tailscale Serve on an unused HTTPS port:
+
+```sh
+tailscale serve --bg --https=10000 18447
+```
+
+On the sending machine, substitute the peer's reachable HTTPS hostname:
+
+```sh
+.venv-security/bin/python research/wallet-security/staging.py exercise   https://PEER.tailnet.ts.net:10000/api/v2/
+```
+
+Expect `result: PASS`, `pre_activation_rejected_at: 15`,
+`migration_height: 16`, and `verified_height: 17`. The exercise requires an
+empty receiver on the hard-coded staging genesis and generates disposable
+keys. The peers use native RandomX and an easy proof target to exercise
+validation without waiting for normal mining. The receiver journal can be
+reopened with the same directory to replay the accepted blocks. Use a fresh
+directory to run another exercise. Keep the HTTPS proxy limited to the
+test participants.
+
 ## Work before activation
 
 1. Finalize versioned outputs and transactions with canonical cross-platform
