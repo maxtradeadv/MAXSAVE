@@ -89,7 +89,8 @@ On the sending machine, substitute the peer's reachable HTTPS hostname:
 ```
 
 Expect `result: PASS`, `pre_activation_rejected_at: 15`,
-`migration_height: 16`, and `verified_height: 17`. The exercise requires an
+`migration_height: 16`, `altered_signature_rejected: true`, and
+`verified_height: 17`. The exercise requires an
 empty receiver on the hard-coded staging genesis and generates disposable
 keys. The peers use native RandomX and an easy proof target to exercise
 validation without waiting for normal mining. The receiver journal can be

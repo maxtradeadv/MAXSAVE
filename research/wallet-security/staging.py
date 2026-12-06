@@ -72,7 +72,7 @@ def _require(condition, message):
         raise RuntimeError(message)
 
 
-def _publish_rejection(peer, endpoint, header, payload):
+def _expect_rejection(peer, endpoint, header, payload, failure):
     body = {
         "genesis": GENESIS.hex(), "emission_version": 4,
         "data": b64encode(header.encode() + payload).decode("ascii"),
@@ -83,7 +83,7 @@ def _publish_rejection(peer, endpoint, header, payload):
         if exc.code == 400:
             return
         raise
-    raise RuntimeError("receiver accepted a version 2 transaction before activation")
+    raise RuntimeError(failure)
 
 
 def exercise(endpoint, verifier):
@@ -135,7 +135,8 @@ def exercise(endpoint, verifier):
                 return [VERSION, [source, outputs, authorization.hex()]]
 
             header, payload = make_block(journal, miner, [migrate_from(input_id)])
-            _publish_rejection(peer, endpoint, header, payload)
+            _expect_rejection(peer, endpoint, header, payload,
+                              "receiver accepted a version 2 transaction before activation")
             _require(peer.request(endpoint, "status").get("local_height") == ACTIVATION_HEIGHT - 2,
                      "receiver tip changed after pre-activation rejection")
 
@@ -153,6 +154,13 @@ def exercise(endpoint, verifier):
             unsigned = encode_unsigned(pq_output, outputs)
             signature = pq_key.sign(signing_message(GENESIS, ML_DSA_65, unsigned))
             witness = [b64encode(value).decode("ascii") for value in (pq_public, signature)]
+            corrupt = bytes([signature[0] ^ 1]) + signature[1:]
+            invalid_payment = [VERSION, [pq_output, outputs, [witness[0], b64encode(corrupt).decode("ascii")]]]
+            invalid_header, invalid_payload = make_block(journal, miner, [invalid_payment])
+            _expect_rejection(peer, endpoint, invalid_header, invalid_payload,
+                              "receiver accepted an altered ML-DSA-65 signature")
+            _require(peer.request(endpoint, "status").get("local_height") == ACTIVATION_HEIGHT,
+                     "receiver tip changed after rejecting an altered signature")
             payment = [VERSION, [pq_output, outputs, witness]]
             final = publish(*make_block(journal, miner, [payment]))
 
@@ -170,6 +178,7 @@ def exercise(endpoint, verifier):
         "genesis": GENESIS.hex(),
         "pre_activation_rejected_at": ACTIVATION_HEIGHT - 1,
         "migration_height": ACTIVATION_HEIGHT,
+        "altered_signature_rejected": True,
         "verified_height": final.height,
         "tip": final.block_id.hex(),
         "recipient_atoms": str(paid),

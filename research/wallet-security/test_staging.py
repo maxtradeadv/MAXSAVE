@@ -30,6 +30,7 @@ class StagingTests(unittest.TestCase):
             self.assertEqual(report["result"], "PASS")
             self.assertEqual(report["pre_activation_rejected_at"], 15)
             self.assertEqual(report["migration_height"], 16)
+            self.assertTrue(report["altered_signature_rejected"])
             self.assertEqual(report["verified_height"], 17)
             self.assertGreater(int(report["recipient_atoms"]), 0)
             with open_journal(path, synthetic_proof) as restarted:
