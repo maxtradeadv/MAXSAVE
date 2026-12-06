@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 from threading import Thread
 from hashlib import sha256
+from urllib.error import HTTPError
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from chainstate_store import runtime_checkpoint
 from online_node import GENESIS,GENESIS_TIME,INITIAL_TARGET,POW_LIMIT,Verifier
@@ -88,6 +89,11 @@ def main():
             probe = PeerClient([url], GENESIS, timeout=min(remaining, 3), allow_lan=a.lan)
             try:
                 return probe.request(url, "status")
+            except HTTPError as exc:
+                # HTTPS proxies remain reachable while the receiver is stopped.
+                if exc.code not in (502, 503, 504):
+                    raise
+                return None
             except (ConnectionError, TimeoutError):
                 return None
 
@@ -308,7 +314,7 @@ def main():
                     return
                 if a.remote_outage:
                     expected = tip
-                    print("Stop the remote staging receiver now. Keep the SSH tunnel open.", flush=True)
+                    print("Stop the remote staging receiver now. Keep the proxy or tunnel running.", flush=True)
                     wait_for_receiver(online=False)
                 else:
                     stop_peer(child)
