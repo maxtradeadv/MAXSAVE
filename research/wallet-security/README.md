@@ -30,7 +30,7 @@ keys and needs a new version before it can store both key types.
 
 Use Python with a `cryptography` build that exposes
 `cryptography.hazmat.primitives.asymmetric.mldsa` and supports ML-DSA-65.
-This experiment was run with Python 3.12 and `cryptography` 50.0.0.
+This experiment was run with Python 3.12 and `cryptography` 48.0.1.
 
 ```sh
 python -B -m unittest discover -s research/wallet-security -v
@@ -65,7 +65,7 @@ environment on each machine:
 
 ```sh
 python3 -m venv .venv-security
-.venv-security/bin/python -m pip install --only-binary=:all: 'cryptography>=50,<51'
+.venv-security/bin/python -m pip install --only-binary=:all: 'cryptography==48.0.1'
 ```
 
 On the receiver, start with a new staging directory:
