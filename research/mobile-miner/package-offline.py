@@ -21,12 +21,13 @@ worker_digests = json.dumps({name: proof_digests[name].hex() for name in worker_
 template = Path(__file__).with_name("offline-sw.js").read_text(encoding="utf-8")
 revision = sha256(template.encode("utf-8"))
 integrity = {}
-for asset in sorted(directory.iterdir()):
+for asset in sorted(directory.rglob("*")):
     if asset.is_file() and asset.name != "offline-sw.js":
-        revision.update(asset.name.encode("utf-8") + b"\0")
+        name = asset.relative_to(directory).as_posix()
+        revision.update(name.encode("utf-8") + b"\0")
         digest = sha256(asset.read_bytes()).digest()
         revision.update(digest)
-        integrity[asset.name] = "sha256-" + b64encode(digest).decode("ascii")
+        integrity[name] = "sha256-" + b64encode(digest).decode("ascii")
 (directory / "offline-sw.js").write_text(
     template.replace("__MAXSAVE_ASSET_REVISION__", revision.hexdigest())
             .replace("__MAXSAVE_ASSET_INTEGRITY__", json.dumps(integrity, sort_keys=True)),

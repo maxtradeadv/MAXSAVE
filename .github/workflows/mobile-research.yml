@@ -109,6 +109,8 @@ jobs:
         run: |
           cp research/mobile-miner/dashboard.html mobile-preview/index.html
           cp research/mobile-miner/manifest.webmanifest mobile-preview/
+          cp -r research/mobile-miner/monitor mobile-preview/
+          cp research/mobile-miner/mobile-headers mobile-preview/_headers
           cp pwa/{coin,icon-192,icon-512}.png mobile-preview/
           python3 -m pip install Pillow
           python3 -c 'from PIL import Image; Image.open("mobile-preview/icon-192.png").resize((180,180),Image.Resampling.LANCZOS).save("mobile-preview/icon-180.png")'
@@ -120,7 +122,7 @@ jobs:
       - name: Verify mobile dashboard during origin outage
         timeout-minutes: 8
         run: |
-          cp research/mobile-miner/offline-smoke.cjs research/mobile-miner/offline-mining-smoke.cjs /tmp/mobile-browser-test/
+          cp research/mobile-miner/{offline-smoke,offline-mining-smoke,monitor-smoke}.cjs /tmp/mobile-browser-test/
           cd /tmp/mobile-browser-test
           run_check() {
             local log status message
@@ -142,6 +144,8 @@ jobs:
           run_check offline-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview" \
             "$GITHUB_WORKSPACE/research/mobile-miner/package-offline.py" offline-proof-vectors.json
           run_check offline-mining-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview" \
+            "$GITHUB_WORKSPACE/research/mobile-miner/package-offline.py"
+          run_check monitor-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview" \
             "$GITHUB_WORKSPACE/research/mobile-miner/package-offline.py"
       - name: Validate isolated mobile Worker configuration
         run: npx --yes wrangler@4.166.0 deploy --config wrangler.mobile.jsonc --dry-run --outdir /tmp/mobile-worker
@@ -200,6 +204,14 @@ jobs:
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::CLOUDFLARE_ACCOUNT_ID is missing"; exit 1; }
           test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)" || { echo "::error::Stale build; refusing deployment"; exit 1; }
           npx --yes wrangler@4.166.0 deploy --config wrangler.mobile.jsonc
+      - name: Verify the deployed mining monitor
+        run: |
+          curl --fail --retry 5 --max-time 20 https://mobile.maxsave.workers.dev/monitor/ -o /tmp/maxsave-live-monitor.html
+          cmp mobile-preview/monitor/index.html /tmp/maxsave-live-monitor.html
+          for asset in monitor.mjs mining-stats.mjs monitor.css manifest.webmanifest; do
+            curl --fail --retry 5 --max-time 20 "https://mobile.maxsave.workers.dev/monitor/$asset" -o "/tmp/maxsave-live-$asset"
+            cmp "mobile-preview/monitor/$asset" "/tmp/maxsave-live-$asset"
+          done
       - name: Verify live mobile API against coin network
         run: |
           curl --fail --retry 5 --retry-delay 3 --max-time 20 https://mobile.maxsave.workers.dev/api/v2/status -o /tmp/mobile-status.json

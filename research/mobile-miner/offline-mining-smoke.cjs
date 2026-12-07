@@ -54,8 +54,8 @@ async function run(){
    }
    if(originUnavailable){res.writeHead(503).end();return;}
    if(url.pathname==="/offline-sw.js"&&!allowServiceWorker){res.writeHead(404).end();return;}
-   const filename=url.pathname==="/"?"/index.html":url.pathname;
-   if(!/^\/[a-zA-Z0-9_.-]+$/.test(filename)){res.writeHead(404).end();return;}
+   const filename=url.pathname==="/"||url.pathname==="/monitor/"?url.pathname+"index.html":url.pathname;
+   if(!/^\/(?:monitor\/)?[a-zA-Z0-9_.-]+$/.test(filename)){res.writeHead(404).end();return;}
    const asset=path.join(root,filename.slice(1));
    if(!fs.existsSync(asset)){res.writeHead(404).end();return;}
    res.writeHead(200,{"Content-Type":mime[path.extname(asset)]||"application/octet-stream"});
