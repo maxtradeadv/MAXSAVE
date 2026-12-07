@@ -50,7 +50,10 @@ async function archiveFixture(root) {
   assert.equal(totals.blocks, 2);
   assert.equal(totals.recent[0].reward, null);
   assert.equal(totals.earned, chain.entries.get(second).state.coins.get(second + ":reward")?.atoms ?? 0n);
-  return {genesis: chain.id, rows, reward: totals.earned, networkReward: totals.networkReward};
+  assert.deepEqual(totals.networkRecent.map(block => block.height), [3, 2, 1]);
+  assert.equal(totals.networkHashrate, Number(totals.tip.work - chain.entries.get(first).work) / 120);
+  assert.deepEqual(summarizeMining(chain).networkRecent, totals.networkRecent);
+  return {genesis: chain.id, tip: totals.tip.id, rows, reward: totals.earned, networkReward: totals.networkReward};
 }
 
 function formatMSV(value) {
@@ -102,7 +105,7 @@ async function run() {
       apiRequests.length = 0;
       const browser = await engine.launch({executablePath: process.env.MAXSAVE_CHROMIUM_PATH});
       try {
-        const page = await browser.newPage();
+        const page = await browser.newPage({viewport: {width: 390, height: 844}});
         const errors = [];
         page.on("pageerror", error => errors.push(error.message));
         await page.goto(url + "/monitor/");
@@ -118,7 +121,20 @@ async function run() {
         assert.equal(await page.locator("#network-reward").textContent(), formatMSV(fixture.networkReward));
         assert.equal(await page.locator("#wallet-blocks").textContent(), "2");
         assert.equal(await page.locator("#wallet-reward").textContent(), formatMSV(fixture.reward));
-        assert.equal(await page.getByText("Menunggu payout").count(), 1);
+        assert.equal(await page.locator("#network-point").textContent(), "Blok 3 · Menunggu payout");
+        assert.equal(await page.locator("#wallet-point").textContent(), "Blok 3 · Menunggu payout");
+        await page.locator("#network-chart").press("ArrowLeft");
+        assert.match(await page.locator("#network-point").textContent(), /^Blok 2 · .* MSV$/);
+        await page.locator("#wallet-chart").press("Home");
+        assert.equal(await page.locator("#wallet-point").textContent(), "Blok 1 · " + formatMSV(fixture.reward));
+        assert.equal(await page.locator("#history:not([open])").count(), 1);
+        assert.equal(await page.locator("#network-details:not([open])").count(), 1);
+        await page.locator("#network-details summary").click();
+        assert.equal(await page.locator("#network-hash").textContent(), fixture.tip);
+        assert.match(await page.locator("#network-hashrate").textContent(), / H\/s$/);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
+        await page.locator("#network-details summary").click();
+        assert.equal(await page.locator("#wallet-history").getByText("Menunggu payout").count(), 1);
         assert.equal(await page.locator("#wallet-history tr").count(), 2);
         assert.ok(apiRequests.some(([, route]) => route === "/api/v2/blocks?after=0"));
         assert.ok(apiRequests.every(([method, route]) => method === "GET" && !route.includes(publicAddress)));
@@ -129,11 +145,13 @@ async function run() {
         await page.getByText("Snapshot terverifikasi dari perangkat ini.").waitFor();
         assert.equal(page.url(), url + "/monitor/");
         assert.equal(await page.locator("#network-blocks").textContent(), "3");
+        assert.ok(await page.locator("#network-chart").isVisible());
+        assert.equal(await page.locator("#network-point").textContent(), "Blok 3 · Menunggu payout");
         await page.locator("#address").fill("invalid");
         await page.getByRole("button", {name: "Pantau"}).click();
         await page.getByText("Masukkan alamat publik MAXSAVE yang valid.").waitFor();
         assert.deepEqual(errors, []);
-        console.log(engine.name(), "PASS: monitor ledger, side branch, payout, privacy, cached outage and address validation");
+        console.log(engine.name(), "PASS: monitor charts, hash, ledger, privacy, cached outage and address validation");
       } finally {
         await browser.close();
       }

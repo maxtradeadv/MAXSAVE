@@ -206,11 +206,21 @@ jobs:
           npx --yes wrangler@4.166.0 deploy --config wrangler.mobile.jsonc
       - name: Verify the deployed mining monitor
         run: |
-          curl --fail --retry 5 --max-time 20 https://mobile.maxsave.workers.dev/monitor/ -o /tmp/maxsave-live-monitor.html
-          cmp mobile-preview/monitor/index.html /tmp/maxsave-live-monitor.html
-          for asset in monitor.mjs mining-stats.mjs monitor.css manifest.webmanifest; do
-            curl --fail --retry 5 --max-time 20 "https://mobile.maxsave.workers.dev/monitor/$asset" -o "/tmp/maxsave-live-$asset"
-            cmp "mobile-preview/monitor/$asset" "/tmp/maxsave-live-$asset"
+          verify_asset() {
+            local asset="$1" route="$2" attempt
+            for attempt in {1..6}; do
+              if curl -fsS --max-time 15 "https://mobile.maxsave.workers.dev/monitor/$route" -o "/tmp/maxsave-live-$asset" &&
+                 cmp -s "mobile-preview/monitor/$asset" "/tmp/maxsave-live-$asset"; then
+                return 0
+              fi
+              sleep 3
+            done
+            printf '::error::Deployed monitor asset does not match the build: %s\n' "$asset"
+            return 1
+          }
+          verify_asset index.html ''
+          for asset in monitor.mjs mining-stats.mjs reward-chart.mjs monitor.css manifest.webmanifest; do
+            verify_asset "$asset" "$asset"
           done
       - name: Verify live mobile API against coin network
         run: |
