@@ -1,0 +1,15 @@
+{
+  "id": "/monitor/",
+  "name": "MAXSAVE · Monitor Mining",
+  "short_name": "MSV Monitor",
+  "lang": "id",
+  "start_url": "/monitor/",
+  "scope": "/monitor/",
+  "display": "standalone",
+  "background_color": "#111b17",
+  "theme_color": "#111b17",
+  "icons": [
+    {"src": "../icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "../icon-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

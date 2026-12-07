@@ -21,8 +21,8 @@ const server=http.createServer((request,response)=>{
  }
  if(outage){response.writeHead(503).end();return;}
  if(request.url==="/index.html"){response.writeHead(307,{Location:"/"}).end();return;}
- const filename=request.url==="/"?"/index.html":request.url;
- if(!/^\/[a-zA-Z0-9_.-]+$/.test(filename)){response.writeHead(404).end();return;}
+ const filename=request.url==="/"||request.url==="/monitor/"?request.url+"index.html":request.url;
+ if(!/^\/(?:monitor\/)?[a-zA-Z0-9_.-]+$/.test(filename)){response.writeHead(404).end();return;}
  const asset=path.join(root,filename.slice(1));
  if(!fs.existsSync(asset)){response.writeHead(404).end();return;}
  response.writeHead(200,{"Content-Type":mime[path.extname(asset)]||"application/octet-stream"});
