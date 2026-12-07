@@ -58,18 +58,26 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
           npx --yes wrangler@4.166.0 deploy
+      - name: Verify live Coin PWA assets
+        run: |
+          for attempt in {1..6}; do
+            if curl -fsS --max-time 15 https://coin.maxsave.workers.dev/ -o "$RUNNER_TEMP/coin-home.html" &&
+               cmp -s pwa/index.html "$RUNNER_TEMP/coin-home.html"; then
+              break
+            fi
+            if [[ "$attempt" == 6 ]]; then exit 1; fi
+            sleep 3
+          done
+          for asset in guide-v37.js languages-v33.js sw.js wallet.html; do
+            curl --fail --location --retry 3 --max-time 20 "https://coin.maxsave.workers.dev/$asset" -o "$RUNNER_TEMP/$asset"
+            cmp "pwa/$asset" "$RUNNER_TEMP/$asset"
+          done
       - name: Verify live Coin and Mobile connectivity
         run: |
           curl --fail --retry 5 --max-time 20 https://coin.maxsave.workers.dev/api/v2/status -o "$RUNNER_TEMP/coin-after.json"
           curl --fail --retry 5 --max-time 20 https://mobile.maxsave.workers.dev/api/v2/status -o "$RUNNER_TEMP/mobile-after.json"
           curl --fail --retry 5 --max-time 20 'https://coin.maxsave.workers.dev/api/v2/mempool?after=0' -o "$RUNNER_TEMP/mempool.json"
           curl --fail --retry 3 --max-time 20 'https://mobile.maxsave.workers.dev/api/v2/blocks?after=0' -o "$RUNNER_TEMP/mobile-blocks.json"
-          curl --fail --retry 5 --max-time 20 https://coin.maxsave.workers.dev/ -o "$RUNNER_TEMP/coin-home.html"
-          cmp pwa/index.html "$RUNNER_TEMP/coin-home.html"
-          for asset in guide-v37.js languages-v33.js sw.js wallet.html; do
-            curl --fail --location --retry 3 --max-time 20 "https://coin.maxsave.workers.dev/$asset" -o "$RUNNER_TEMP/$asset"
-            cmp "pwa/$asset" "$RUNNER_TEMP/$asset"
-          done
           python - <<'PY'
           import json, os, re
           from pathlib import Path
