@@ -46,8 +46,10 @@ language.addEventListener("change", () => {
 function render() {
   for (const option of platformButtons) option.setAttribute("aria-pressed", String(option.dataset.platform === platform));
   for (const panel of document.querySelectorAll("[data-os-panel]")) panel.hidden = panel.dataset.osPanel !== platform;
-  const python = platform === "windows" ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
-  const create = platform === "windows" ? "py -3" : "python3";
+  const windows = platform === "windows";
+  const python = windows ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
+  const create = windows ? "py -3" : "python3";
+  const engine = windows ? ".\\maxsave-rx-light.exe" : "./maxsave-rx-light";
   document.querySelector("#install-command").textContent = [
     "git clone https://github.com/maxtradeadv/MAXSAVE.git",
     "cd MAXSAVE",
@@ -65,6 +67,11 @@ function render() {
   document.querySelector("#wallet-app-command").textContent = python + " -m maxsave.online --open";
   document.querySelector("#wallet-command").textContent = python + " -m maxsave.online --open";
   document.querySelector("#mine-command").textContent = python + " -m maxsave.online --mine ALAMAT_WALLET";
+  document.querySelector("#community-relay-command").textContent = [
+    python + ' -c "from maxsave.online_wallet import ensure_native; ensure_native()"',
+    python + " engine-v2/peer_daemon.py --native " + engine + " --data-dir ./community-relay-data --port 18445 --peer https://coin.maxsave.workers.dev/api/v2/"
+  ].join("\n");
+  document.querySelector("#community-relay-verify").textContent = python + " engine-v2/verify_archive_bootstrap.py https://HOST_RELAY/api/v2/ --min-height TINGGI_BLOK";
   document.querySelector("#send-command").textContent = "";
 }
 
