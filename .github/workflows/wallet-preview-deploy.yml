@@ -2,6 +2,11 @@ name: Coin public release
 
 on:
   workflow_dispatch:
+    inputs:
+      pwa_only:
+        description: Publish PWA assets with an identical Coin Worker version
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,6 +45,7 @@ jobs:
           WRANGLER_SEND_METRICS: "false"
         run: npx --yes wrangler@4.166.0 deploy --dry-run --outdir "$RUNNER_TEMP/maxsave-worker"
       - name: Capture live Coin state
+        if: inputs.pwa_only == false
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -51,6 +57,7 @@ jobs:
           curl --fail --retry 3 --max-time 20 https://coin.maxsave.workers.dev/api/v2/status -o "$RUNNER_TEMP/coin-before.json"
           python -c 'import json,os,hashlib; a=json.load(open(os.environ["RUNNER_TEMP"]+"/coin-before.json")); assert a["genesis"]==hashlib.sha256(b"MAXSAVE-v2-public-preview:randomx-v2:annual-2pct:60s").hexdigest() and a["database_ok"] is True and a["emission_version"]==4; print("Existing network identity verified")'
       - name: Publish tested Coin build
+        if: inputs.pwa_only == false
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -58,6 +65,13 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
           npx --yes wrangler@4.166.0 deploy
+      - name: Publish Coin PWA with an identical Worker
+        if: inputs.pwa_only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: bash scripts/publish-coin-pwa.sh
       - name: Verify live Coin PWA assets
         run: |
           for attempt in {1..6}; do
@@ -73,6 +87,7 @@ jobs:
             cmp "pwa/$asset" "$RUNNER_TEMP/$asset"
           done
       - name: Verify live Coin and Mobile connectivity
+        if: inputs.pwa_only == false
         run: |
           curl --fail --retry 5 --max-time 20 https://coin.maxsave.workers.dev/api/v2/status -o "$RUNNER_TEMP/coin-after.json"
           curl --fail --retry 5 --max-time 20 https://mobile.maxsave.workers.dev/api/v2/status -o "$RUNNER_TEMP/mobile-after.json"
