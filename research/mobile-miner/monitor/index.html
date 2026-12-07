@@ -26,11 +26,24 @@
         <h2 id="network-title">Jaringan</h2>
         <button id="refresh" type="button">Perbarui</button>
       </div>
+      <figure class="reward-figure" id="network-figure" hidden>
+        <figcaption>Reward per blok terbaru</figcaption>
+        <canvas id="network-chart" tabindex="0"
+          aria-label="Grafik reward jaringan. Gunakan tombol panah untuk memilih blok."
+          aria-describedby="network-point"></canvas>
+        <p class="chart-point" id="network-point" role="status"></p>
+      </figure>
       <dl class="metrics">
         <div><dt>Blok terverifikasi</dt><dd id="network-blocks">—</dd></div>
         <div><dt>Total reward diterbitkan</dt><dd id="network-reward">—</dd></div>
       </dl>
-      <p id="network-tip" class="details" hidden></p>
+      <details id="network-details" class="details" hidden>
+        <summary>Hash blok dan hashrate</summary>
+        <p>Estimasi hashrate jaringan · <strong id="network-hashrate">—</strong></p>
+        <p>Dihitung dari proof-of-work dan waktu pada hingga 24 blok terbaru.</p>
+        <p id="network-tip"></p>
+        <p><code id="network-hash"></code></p>
+      </details>
     </section>
     <section class="panel" aria-labelledby="wallet-title">
       <h2 id="wallet-title">Statistik wallet</h2>
@@ -45,19 +58,27 @@
       <p id="address-note" class="details">Alamat diproses di perangkat ini.</p>
       <p id="wallet-status" class="status" role="status" hidden></p>
       <div id="wallet-results" hidden>
+        <figure class="reward-figure" id="wallet-figure" hidden>
+          <figcaption>Reward blok terbaru wallet</figcaption>
+          <canvas id="wallet-chart" tabindex="0"
+            aria-label="Grafik reward wallet. Gunakan tombol panah untuk memilih blok."
+            aria-describedby="wallet-point"></canvas>
+          <p class="chart-point" id="wallet-point" role="status"></p>
+        </figure>
         <dl class="metrics">
           <div><dt>Blok ditemukan</dt><dd id="wallet-blocks">—</dd></div>
           <div><dt>Total reward mining</dt><dd id="wallet-reward">—</dd></div>
         </dl>
-        <div class="history" id="history" hidden>
-          <h3>Blok terbaru wallet</h3>
+        <p id="wallet-empty" class="details" hidden>Belum ada blok untuk alamat ini pada snapshot.</p>
+        <details class="history" id="history" hidden>
+          <summary>Riwayat blok terbaru</summary>
           <div class="table-wrap">
             <table>
               <thead><tr><th scope="col">Blok</th><th scope="col">Waktu</th><th scope="col">Reward</th></tr></thead>
               <tbody id="wallet-history"></tbody>
             </table>
           </div>
-        </div>
+        </details>
       </div>
     </section>
     <p class="footnote">Statistik memakai chain valid yang terakhir dipelajari perangkat ini. Reward mining dihitung dari blok yang mencatat payout, termasuk reward yang kemudian dibelanjakan.</p>

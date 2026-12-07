@@ -1,26 +1,40 @@
 import {hex, sha} from "../header-chain.mjs";
 
+const networkWindow = 24;
+
 export function summarizeMining(chain, address, recentLimit = 20) {
   const tip = chain.entries.get(chain.tip);
   let successor = null;
   let blocks = 0;
   let earned = 0n;
   const recent = [];
-  if (address) {
-    for (let entry = tip; entry.height > 0; entry = chain.entries.get(entry.parent)) {
-      if (entry.state.pendingMiner === address) {
-        const payout = successor?.state.coins.get(successor.id + ":reward");
-        const reward = payout?.owner === address ? payout.atoms : 0n;
-        blocks++;
-        earned += reward;
-        if (recent.length < recentLimit) {
-          recent.push({height: entry.height, timestamp: entry.timestamp, reward: successor ? reward : null});
-        }
-      }
-      successor = entry;
+  const networkRecent = [];
+  let oldest = tip;
+  for (let entry = tip; entry.height > 0; entry = chain.entries.get(entry.parent)) {
+    const payout = successor?.state.coins.get(successor.id + ":reward");
+    const sample = {
+      height: entry.height,
+      timestamp: entry.timestamp,
+      reward: successor ? payout?.atoms ?? 0n : null,
+    };
+    if (networkRecent.length < networkWindow) {
+      networkRecent.push(sample);
+      oldest = entry;
     }
+    if (address && entry.state.pendingMiner === address) {
+      const reward = payout?.owner === address ? payout.atoms : 0n;
+      blocks++;
+      earned += reward;
+      if (recent.length < recentLimit) {
+        recent.push({...sample, reward: successor ? reward : null});
+      }
+    }
+    if (!address && networkRecent.length === networkWindow) break;
+    successor = entry;
   }
-  return {tip, networkReward: tip.state?.issued ?? 0n, blocks, earned, recent};
+  const elapsed = tip.timestamp - oldest.timestamp;
+  const networkHashrate = elapsed > 0n ? Number(tip.work - oldest.work) / Number(elapsed) : null;
+  return {tip, networkReward: tip.state?.issued ?? 0n, networkHashrate, networkRecent, blocks, earned, recent};
 }
 
 export async function acceptArchiveRow(chain, row, cursor, now) {
