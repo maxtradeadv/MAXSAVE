@@ -13,7 +13,7 @@ const ASSETS = [
  "chainstate-cache.mjs", "proof-cache.mjs", "proof-revision.mjs", "proof-worker-client.mjs",
  "proof-worker.js", "mobile-probe.js", "mobile-probe.wasm",
  "monitor/", "monitor/monitor.css", "monitor/manifest.webmanifest",
- "monitor/monitor.mjs", "monitor/mining-stats.mjs", "monitor/reward-chart.mjs",
+ "monitor/monitor.mjs", "monitor/mining-stats.mjs", "monitor/timeline-chart.mjs",
 ].map(path => new URL(path, root).href);
 
 function assetRequest(url, cache) {

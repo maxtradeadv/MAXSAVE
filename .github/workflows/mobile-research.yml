@@ -219,7 +219,7 @@ jobs:
             return 1
           }
           verify_asset index.html ''
-          for asset in monitor.mjs mining-stats.mjs reward-chart.mjs monitor.css manifest.webmanifest; do
+          for asset in monitor.mjs mining-stats.mjs timeline-chart.mjs monitor.css manifest.webmanifest; do
             verify_asset "$asset" "$asset"
           done
       - name: Verify live mobile API against coin network

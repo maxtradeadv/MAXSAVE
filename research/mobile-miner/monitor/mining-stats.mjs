@@ -1,40 +1,46 @@
 import {hex, sha} from "../header-chain.mjs";
+import {CAP, HORIZON, YEAR, calendarBudget} from "../emission.mjs";
 
-const networkWindow = 24;
+const secondsPerDay = 86400n;
+const jakartaOffset = 7n * 3600n;
 
-export function summarizeMining(chain, address, recentLimit = 20) {
+export function summarizeMining(chain, address) {
   const tip = chain.entries.get(chain.tip);
-  let successor = null;
-  let blocks = 0;
-  let earned = 0n;
-  const recent = [];
-  const networkRecent = [];
-  let oldest = tip;
-  for (let entry = tip; entry.height > 0; entry = chain.entries.get(entry.parent)) {
-    const payout = successor?.state.coins.get(successor.id + ":reward");
-    const sample = {
-      height: entry.height,
-      timestamp: entry.timestamp,
-      reward: successor ? payout?.atoms ?? 0n : null,
+  const entries = [tip];
+  while (entries.at(-1).parent) entries.push(chain.entries.get(entries.at(-1).parent));
+  entries.reverse();
+
+  const timeline = [];
+  let blocks = 0, earned = 0n;
+  for (const entry of entries) {
+    if (address) {
+      if (entry.state?.pendingMiner === address) blocks++;
+      // A reward enters the cumulative total at the timestamp of its payout block.
+      const payout = entry.state?.coins.get(entry.id + ":reward");
+      if (payout?.owner === address) earned += payout.atoms;
+    }
+    const day = Number((entry.timestamp + jakartaOffset) / secondsPerDay);
+    const point = {
+      day,
+      network: {blocks: entry.height, reward: entry.state?.issued ?? 0n},
+      wallet: address ? {blocks, reward: earned} : null,
     };
-    if (networkRecent.length < networkWindow) {
-      networkRecent.push(sample);
-      oldest = entry;
-    }
-    if (address && entry.state.pendingMiner === address) {
-      const reward = payout?.owner === address ? payout.atoms : 0n;
-      blocks++;
-      earned += reward;
-      if (recent.length < recentLimit) {
-        recent.push({...sample, reward: successor ? reward : null});
-      }
-    }
-    if (!address && networkRecent.length === networkWindow) break;
-    successor = entry;
+    if (timeline.at(-1)?.day === day) timeline[timeline.length - 1] = point;
+    else timeline.push(point);
   }
-  const elapsed = tip.timestamp - oldest.timestamp;
-  const networkHashrate = elapsed > 0n ? Number(tip.work - oldest.work) / Number(elapsed) : null;
-  return {tip, networkReward: tip.state?.issued ?? 0n, networkHashrate, networkRecent, blocks, earned, recent};
+
+  const elapsed = chain.elapsed(tip);
+  if (elapsed >= HORIZON) return {timeline, yearEnd: null};
+  // Match the desktop miner's annual pacing estimate from the verified chain.
+  const year = elapsed / YEAR + 1n;
+  const end = year * YEAR;
+  const reward = calendarBudget(CAP, end) - timeline.at(-1).network.reward;
+  const yearEnd = {
+    year: Number(year),
+    blocks: Math.max(0, Number(end / 60n) - tip.height),
+    reward: reward > 0n ? reward : 0n,
+  };
+  return {timeline, yearEnd};
 }
 
 export async function acceptArchiveRow(chain, row, cursor, now) {

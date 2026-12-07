@@ -7,21 +7,13 @@ import {chainstateCache} from "../chainstate-cache.mjs";
 import {PROOF_REVISION} from "../proof-revision.mjs";
 import {createProofWorker} from "../proof-worker-client.mjs";
 import {acceptArchiveRow, summarizeMining} from "./mining-stats.mjs";
-import {createRewardChart} from "./reward-chart.mjs";
+import {createTimelineChart} from "./timeline-chart.mjs";
 
 const gateway = "/api/v2/";
 const el = id => document.getElementById(id);
 const number = new Intl.NumberFormat("id-ID");
-const hashrate = new Intl.NumberFormat("id-ID", {maximumFractionDigits: 2});
-const date = new Intl.DateTimeFormat("id-ID", {dateStyle: "medium", timeStyle: "short"});
-const formatMSV = value => {
-  const fraction = (value % 100000000n).toString().padStart(8, "0").replace(/0+$/, "");
-  return number.format(value / 100000000n) + (fraction ? "," + fraction : "") + " MSV";
-};
-const describePoint = block => "Blok " + number.format(block.height) + " · " +
-  (block.reward === null ? "Menunggu payout" : formatMSV(block.reward));
-const networkChart = createRewardChart(el("network-chart"), el("network-point"), describePoint, "#73c7a3");
-const walletChart = createRewardChart(el("wallet-chart"), el("wallet-point"), describePoint, "#efd191");
+const networkChart = createTimelineChart(el("network-figure"), "network");
+const walletChart = createTimelineChart(el("wallet-figure"), "wallet");
 
 let chain, checkpoint, archiveSize, address, refresh;
 let cursor = 0, savedCursor = 0;
@@ -76,36 +68,11 @@ function proofSession(signal) {
 
 function render() {
   if (!cursor && archiveSize !== 0) return;
-  const result = summarizeMining(chain, address);
-  el("network-blocks").textContent = number.format(result.tip.height);
-  el("network-reward").textContent = formatMSV(result.networkReward);
-  el("network-figure").hidden = !result.networkRecent.length;
-  networkChart.set(result.networkRecent);
-  el("network-details").hidden = false;
-  el("network-hashrate").textContent = result.networkHashrate === null ? "—" :
-    hashrate.format(result.networkHashrate) + " H/s";
-  el("network-hash").textContent = result.tip.id;
-  el("network-tip").textContent = "Blok terakhir · " +
-    date.format(Number(result.tip.timestamp) * 1000);
-  el("wallet-results").hidden = !address;
-  if (!address) return;
-  el("wallet-blocks").textContent = number.format(result.blocks);
-  el("wallet-reward").textContent = formatMSV(result.earned);
-  el("wallet-figure").hidden = !result.recent.length;
-  el("wallet-empty").hidden = Boolean(result.blocks);
-  walletChart.set(result.recent);
-  el("history").hidden = !result.recent.length;
-  const rows = result.recent.map(block => {
-    const row = document.createElement("tr");
-    const values = [
-      number.format(block.height),
-      date.format(Number(block.timestamp) * 1000),
-      block.reward === null ? "Menunggu payout" : formatMSV(block.reward),
-    ];
-    for (const value of values) row.insertCell().textContent = value;
-    return row;
-  });
-  el("wallet-history").replaceChildren(...rows);
+  const {timeline, yearEnd} = summarizeMining(chain, address);
+  el("network-figure").hidden = false;
+  networkChart(timeline, yearEnd);
+  el("wallet-figure").hidden = !address;
+  if (address) walletChart(timeline);
 }
 
 async function localCheckpoint(databaseId) {
@@ -176,7 +143,7 @@ async function sync() {
         " dari " + number.format(limit) + "…";
       if (cursor - savedCursor >= 64) await save();
     }
-    el("network-status").textContent = "Snapshot relay terverifikasi · " + date.format(new Date());
+    el("network-status").textContent = "Snapshot relay terverifikasi.";
   } catch {
     el("network-status").textContent = controller.signal.aborted ? "Verifikasi dijeda. Pilih Perbarui untuk melanjutkan." :
       (cursor ? "Pembaruan terhenti. Menampilkan data yang sudah terverifikasi." :
@@ -205,7 +172,7 @@ el("wallet-form").addEventListener("submit", event => {
   input.setAttribute("aria-invalid", String(!address));
   el("wallet-status").hidden = !!address;
   el("wallet-status").textContent = address ? "" : "Masukkan alamat publik MAXSAVE yang valid.";
-  el("wallet-results").hidden = !address;
+  if (!address) el("wallet-figure").hidden = true;
   if (address) {
     if (chain) render();
     void sync();
