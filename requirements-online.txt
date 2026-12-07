@@ -1,0 +1,2 @@
+-r requirements-local.txt
+cryptography>=48.0.1,<51

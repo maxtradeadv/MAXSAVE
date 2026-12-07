@@ -4,13 +4,13 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {validPackageShape} from "../../../relay/worker.mjs";
 import {balance, nextLedger, selectPackages} from "../../mobile-miner/ledger.mjs";
-import {createWalletUpgradePolicy} from "./ledger-policy.mjs";
+import {onlineWalletPolicy as policy} from "./production-policy.mjs";
 
 test("relay and mobile ledger agree with desktop v2 migration and payment", async () => {
   const fixture = JSON.parse(execFileSync(process.env.MAXSAVE_PYTHON || "python", ["-c", `
 from base64 import b64encode
-from hashlib import sha256
 import json
+import sys
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 from maxsave.hashed_address import ML_DSA_65, encode_address
@@ -18,7 +18,8 @@ from maxsave.ledger import Coin, encode_payload
 from maxsave.versioned_spend import apply_v2, encode_unsigned
 from maxsave.hashed_spend import signing_message
 
-genesis = sha256(b"wallet relay browser parity").digest()
+genesis = bytes.fromhex(sys.argv[1])
+activation = int(sys.argv[2])
 legacy = Ed25519PrivateKey.generate()
 owner = legacy.public_key().public_bytes_raw().hex()
 key = MLDSA65PrivateKey.generate()
@@ -29,18 +30,18 @@ reward_id = "ab" * 32 + ":reward"
 coins = {reward_id: Coin(owner, 100, 4)}
 outputs = [[migrated, 100]]
 migration = [2, [reward_id, outputs, legacy.sign(signing_message(genesis, 1, encode_unsigned(reward_id, outputs))).hex()]]
-apply_v2(coins, migration, 16, genesis)
+apply_v2(coins, migration, activation, genesis)
 source, = coins
 outputs = [[destination, 60], [migrated, 40]]
 signature = key.sign(signing_message(genesis, 2, encode_unsigned(source, outputs)))
 witness = [b64encode(value).decode("ascii") for value in (public, signature)]
 payment = [2, [source, outputs, witness]]
-apply_v2(coins, payment, 17, genesis)
+apply_v2(coins, payment, activation + 1, genesis)
 print(json.dumps(dict(genesis=genesis.hex(), reward_id=reward_id, owner=owner, migrated=migrated,
                       destination=destination, transactions=[migration, payment],
                       payloads=[encode_payload(owner, 0, [tx]).decode("ascii") for tx in [migration,payment]],
                       coins={key: [coin.owner, str(coin.atoms), coin.unlock_height] for key, coin in coins.items()})))
-`], {
+`, policy.genesis, String(policy.activationHeight)], {
     cwd: fileURLToPath(new URL("../", import.meta.url)),
     encoding: "utf8",
     env: {...process.env, PYTHONPATH: fileURLToPath(new URL("../../../", import.meta.url)),
@@ -49,7 +50,7 @@ print(json.dumps(dict(genesis=genesis.hex(), reward_id=reward_id, owner=owner, m
 
   const encoder = new TextEncoder();
   const [migration, payment] = fixture.transactions;
-  const policy = createWalletUpgradePolicy(fixture.genesis, 16);
+  const activation = policy.activationHeight;
   const options = {allowVersion2: true};
   assert.equal(validPackageShape([migration]), false);
   assert.equal(validPackageShape([payment]), false);
@@ -60,7 +61,7 @@ print(json.dumps(dict(genesis=genesis.hex(), reward_id=reward_id, owner=owner, m
 
   const chain = {id: fixture.genesis, elapsed: () => 0n};
   const parent = {
-    height: 15, timestamp: 1795647480n,
+    height: activation - 1, timestamp: 1795647480n,
     state: {
       issued: 0n, pendingMiner: fixture.owner,
       coins: new Map([[fixture.reward_id, {owner: fixture.owner, atoms: 100n, unlock: 4}]]),
@@ -68,12 +69,12 @@ print(json.dumps(dict(genesis=genesis.hex(), reward_id=reward_id, owner=owner, m
   };
   const [migratePayload, payPayload] = fixture.payloads.map(value => encoder.encode(value));
   await assert.rejects(nextLedger(chain, parent, migratePayload, "02".repeat(32)), /inactive/);
-  await assert.rejects(nextLedger(chain, {...parent, height: 14}, migratePayload, "02".repeat(32), policy), /inactive/);
+  await assert.rejects(nextLedger(chain, {...parent, height: activation - 2}, migratePayload, "02".repeat(32), policy), /inactive/);
   await assert.rejects(nextLedger({...chain, id: "03".repeat(32)}, parent, migratePayload, "02".repeat(32), policy), /inactive/);
   const state = await nextLedger(chain, parent, migratePayload, "02".repeat(32), policy);
-  assert.equal(balance({height: 16, state}, fixture.migrated, policy).total, 100n);
+  assert.equal(balance({height: activation, state}, fixture.migrated, policy).total, 100n);
 
-  const nextParent = {...parent, height: 16, state};
+  const nextParent = {...parent, height: activation, state};
   const queued = await selectPackages(nextParent, [encoder.encode(JSON.stringify([payment]))], fixture.genesis,
     fixture.owner, policy);
   assert.deepEqual(queued, payPayload);
@@ -81,6 +82,6 @@ print(json.dumps(dict(genesis=genesis.hex(), reward_id=reward_id, owner=owner, m
   const coins = Object.fromEntries(Array.from(final.coins, ([id, coin]) =>
     [id, [coin.owner, coin.atoms.toString(), coin.unlock]]));
   assert.deepEqual(coins, fixture.coins);
-  await assert.rejects(nextLedger(chain, {...nextParent, height: 17, state: final}, queued, "05".repeat(32), policy),
+  await assert.rejects(nextLedger(chain, {...nextParent, height: activation + 1, state: final}, queued, "05".repeat(32), policy),
     /spent/);
 });

@@ -16,7 +16,7 @@ from maxsave.public_mempool import validated_packages
 from maxsave.pq_wallet import SpendWallet
 from maxsave.wallet import FragmentedBalance, Wallet
 from maxsave.versioned_spend import VERSION, apply_v2, encode_unsigned
-from pow_chain_candidate import Entry
+from pow_chain_candidate import Entry, ONLINE_WALLET_ACTIVATION_HEIGHT
 
 
 class OnlineActivationTests(unittest.TestCase):
@@ -45,17 +45,14 @@ class OnlineActivationTests(unittest.TestCase):
                 apply_transaction=chain.validate_mempool_transaction,
             )
 
+        activation = ONLINE_WALLET_ACTIVATION_HEIGHT
         with patch.object(chain, "settled_reward", return_value=("-", 0, 0)):
             with self.assertRaisesRegex(ValueError, "inactive"):
-                chain.next_state(parent_at(99), payload, block_id)
-            self.assertEqual(select(parent_at(99)), [])
-            with patch("pow_chain_candidate.ONLINE_WALLET_ACTIVATION_HEIGHT", 100):
-                with self.assertRaisesRegex(ValueError, "inactive"):
-                    chain.next_state(parent_at(98), payload, block_id)
-                self.assertEqual(select(parent_at(98)), [])
-                updated = chain.next_state(parent_at(99), payload, block_id)
-                self.assertEqual(list(updated.coins.values()), [Coin(recipient, 42, 100)])
-                self.assertEqual(select(parent_at(99)), [transaction])
+                chain.next_state(parent_at(activation - 2), payload, block_id)
+            self.assertEqual(select(parent_at(activation - 2)), [])
+            updated = chain.next_state(parent_at(activation - 1), payload, block_id)
+            self.assertEqual(list(updated.coins.values()), [Coin(recipient, 42, activation)])
+            self.assertEqual(select(parent_at(activation - 1)), [transaction])
         self.assertIn(source, state.coins)
 
     def test_fragmented_mldsa_wallet_respects_payload_budget(self):

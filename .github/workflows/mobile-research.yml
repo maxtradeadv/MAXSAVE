@@ -209,3 +209,5 @@ jobs:
           curl --fail --retry 3 --max-time 20 "https://mobile.maxsave.workers.dev/api/v2/mempool?after=0" -o /tmp/mobile-mempool.json
           python -c 'import json; a=json.load(open("/tmp/mobile-mempool.json")); b=json.load(open("/tmp/coin-status.json")); assert a["genesis"]==b["genesis"] and a["validated_ledger"] is False and isinstance(a["packages"],list) and len(a["packages"])<=8'
           python3 -c 'import json; assert isinstance(json.load(open("/tmp/mobile-blocks.json"))["blocks"],list)'
+          curl --fail --retry 5 --max-time 20 https://mobile.maxsave.workers.dev/online-wallet-policy.mjs -o /tmp/maxsave-live-wallet-policy.mjs
+          cmp mobile-preview/online-wallet-policy.mjs /tmp/maxsave-live-wallet-policy.mjs

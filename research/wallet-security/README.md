@@ -1,9 +1,9 @@
 # MAXSAVE hashed addresses and ML-DSA-65
 
 This experiment specifies a candidate address and tests ownership proofs with
-disposable keys. The active MAXSAVE ledger uses the 32-byte Ed25519 public key
-as the owner of each output. Keep funds on the existing address format until
-a reviewed activation makes the new format spendable.
+disposable keys. The MAXSAVE Online ledger accepts hashed addresses and ML-DSA-65 spends
+in version 2 transactions beginning at block 1,000. Existing Ed25519
+addresses remain valid.
 
 ## Candidate address and proof
 
@@ -42,9 +42,8 @@ independent witness per example transaction, one input and two outputs,
 the script measured 10,756 bytes with hex or 7,250 with Base64 inside JSON.
 The current 65,536-byte block payload can fit six or nine of these example
 transactions respectively. These are layout measurements. Actual capacity
-depends on the final encoding, inputs, outputs and witness reuse. The current
-relay also validates the legacy signature shape, so it needs a versioned
-admission rule alongside the ledger change. The 4,096-frame limit counts
+depends on the final encoding, inputs, outputs and witness reuse. The relay checks the versioned package shape. Validating nodes check
+ownership, signatures and the activation boundary. The 4,096-frame limit counts
 stored frames independently of this per-block byte budget.
 
 ## Isolated migration test
@@ -180,10 +179,9 @@ On a MacBook with an existing community archive, run:
 ```
 
 The CLI also accepts `--endpoint` for a live HTTPS archive or `--frames`
-with a JSON array of existing `/api/v2/blocks` rows. Each mode is read-only. The
-candidate keeps version 2 disabled for online history. The test of an
-actual Ed25519-to-ML-DSA-65 transition remains on the isolated staging
-genesis.
+with a JSON array of existing `/api/v2/blocks` rows. Each mode is read-only.
+Use this comparison before the first version 2 block. To verify the archive
+after activation, use the standard archive bootstrap verifier.
 
 ## Desktop preparation and client compatibility
 
@@ -206,19 +204,15 @@ Use a disposable test key for the staging exercise.
 
 The compatibility test sends Python-generated version 2 data through
 the relay's bounded shape check and the mobile ledger's transaction
-validator. It compares destination and change UTXOs, and checks that
-version 2 cannot enter the regular public relay or mobile ledger with
-their default settings. Mobile support is explicit and scoped to the
-genesis and activation height in a supplied policy. The public wallet
-and mobile dashboard have no activation configured.
+validator. It checks the public activation boundary in the Mobile
+policy and compares destination and change UTXOs with the desktop
+implementation.
 
 ## Shared desktop activation gate
 
 The online block validator and independent peer and miner mempools use
-the same height gate. Its public activation height is unset. Desktop
-spend builders and verified history support candidate transactions in
-staging. ML-DSA spends select at most eight inputs per transaction to
-leave room for repeated witnesses within the block limit.
+the same height gate at block 1,000. ML-DSA spends select at most eight inputs
+per transaction to leave room for repeated witnesses within the block limit.
 
 Wallet Online can also open, rotate the password of, and sign with a
 prepared ML-DSA-65 wallet. Use an explicit profile on an ML-DSA-capable
@@ -235,14 +229,11 @@ key file and public address metadata. Mining reward addresses still use
 the legacy format.
 
 Desktop, Coin and the PWA build share the network and activation
-parameters in `maxsave/online-wallet-upgrade.mjs`. Its public activation
-height is null. The relay validates package shapes once an activation
-height is configured. The desktop and PWA use verified block height to
-enforce eligibility and validate signatures. The Mobile build includes
-the configured policy in its checkpoint revision.
+parameters in `maxsave/online-wallet-upgrade.mjs`. Coin checks package
+shape. Desktop and Mobile use verified block height to enforce
+eligibility and validate signatures. The Mobile checkpoint revision
+includes the policy.
 
-Before assigning a public height, stage the exact release builds across
-Wallet Online, Coin and Mobile. Verify replay, conversion of balances,
-receipt history and payment with change at the same boundary. Make the
-ML-DSA-capable desktop runtime available to miners and validating nodes
-before the first version 2 transaction reaches the public chain.
+Before block 1,000, upgrade Online validators, miners and wallets to
+this revision. Use Python 3.12 or newer with `requirements-online.txt`
+and restart each process with its existing data directory.

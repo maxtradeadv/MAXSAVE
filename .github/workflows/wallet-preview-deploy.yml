@@ -29,11 +29,11 @@ jobs:
       - name: Verify public commands and test the relay
         run: |
           grep -F 'git pull --ff-only origin main' pwa/index.html
-          grep -F 'git pull --ff-only origin main' pwa/guide-v36.js
+          grep -F 'git pull --ff-only origin main' pwa/guide-v37.js
           for script in pwa/*.js; do node --check "$script"; done
           node --test relay/worker.test.mjs
           npm install --no-save --package-lock=false --ignore-scripts miniflare@4
-          python -m pip install --only-binary=:all: -r requirements-local.txt
+          python -m pip install --only-binary=:all: -r requirements-online.txt
           node --test relay/worker.integration.test.mjs
       - name: Validate Worker bundle without publishing
         env:
@@ -66,7 +66,7 @@ jobs:
           curl --fail --retry 3 --max-time 20 'https://mobile.maxsave.workers.dev/api/v2/blocks?after=0' -o "$RUNNER_TEMP/mobile-blocks.json"
           curl --fail --retry 5 --max-time 20 https://coin.maxsave.workers.dev/ -o "$RUNNER_TEMP/coin-home.html"
           cmp pwa/index.html "$RUNNER_TEMP/coin-home.html"
-          for asset in guide-v36.js sw.js wallet.html; do
+          for asset in guide-v37.js languages-v33.js sw.js wallet.html; do
             curl --fail --location --retry 3 --max-time 20 "https://coin.maxsave.workers.dev/$asset" -o "$RUNNER_TEMP/$asset"
             cmp "pwa/$asset" "$RUNNER_TEMP/$asset"
           done
@@ -83,6 +83,8 @@ jobs:
           assert coin["cached_blocks"]>=before["cached_blocks"]
           expected_limit=int(re.search(r"const MAX_ONLINE_CACHE = (\d+);", Path("relay/worker.mjs").read_text()).group(1))
           assert coin["cache_limit"]==expected_limit
+          activation=json.loads(Path("maxsave/online-wallet-upgrade.mjs").read_text().strip().removeprefix("export default ").removesuffix(";"))
+          assert coin["wallet_activation_height"]==mobile["wallet_activation_height"]==activation["activation_height"]
           print(f"Live Coin cache: {coin['cached_blocks']}/{coin['cache_limit']} frames")
           assert pool["validated_ledger"] is False and isinstance(pool["packages"],list)
           assert isinstance(blocks["blocks"],list)

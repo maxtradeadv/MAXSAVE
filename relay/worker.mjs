@@ -114,7 +114,7 @@ export class DiscoveryRelay {
     const url=new URL(request.url);
     if(url.pathname==="/api/v2/status"){
       const count=this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM cache").one().n;
-      return json({service:"MAXSAVE Online",genesis:await onlineGenesis(),database_ok:true,token_required:false,cached_blocks:count,ledger_authority:false,pow:"RandomX v2",emission_version:4,target_seconds:60,cache_limit:MAX_ONLINE_CACHE});
+      return json({service:"MAXSAVE Online",genesis:await onlineGenesis(),database_ok:true,token_required:false,cached_blocks:count,ledger_authority:false,pow:"RandomX v2",emission_version:4,target_seconds:60,cache_limit:MAX_ONLINE_CACHE,wallet_activation_height:walletUpgrade.activation_height});
     }
     if(url.pathname==="/api/v2/mempool"){
       const sql=this.ctx.storage.sql;

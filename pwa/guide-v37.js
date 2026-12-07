@@ -55,14 +55,14 @@ function render() {
     "cd MAXSAVE",
     create + " -m venv .venv",
     python + " -m pip install --upgrade pip",
-    python + " -m pip install --only-binary=:all: -r requirements-local.txt"
+    python + " -m pip install --only-binary=:all: -r requirements-online.txt"
   ].join("\n");
   document.querySelector("#update-command").textContent = [
     "git fetch origin",
     "git switch main",
     "git pull --ff-only origin main",
     python + " -m pip install --upgrade pip",
-    python + " -m pip install --only-binary=:all: -r requirements-local.txt"
+    python + " -m pip install --only-binary=:all: -r requirements-online.txt"
   ].join("\n");
   document.querySelector("#wallet-app-command").textContent = python + " -m maxsave.online --open";
   document.querySelector("#wallet-command").textContent = python + " -m maxsave.online --open";
