@@ -33,6 +33,8 @@ def encode_snapshot(entry,genesis,rules,secret):
 def decode_snapshot(raw,mac,*,genesis,tip,rules,secret,height):
     from maxsave.annual_emission import CAP
     from maxsave.signing import decode_hex
+    from maxsave.versioned_spend import validate_owner
+    from pow_chain_candidate import ONLINE_ANCHOR, ONLINE_WALLET_ACTIVATION_HEIGHT
     if type(raw) is not bytes or not 1<=len(raw)<=MAX_SNAPSHOT_BYTES or type(mac) is not bytes or len(mac)!=32:
         raise ValueError("invalid snapshot frame")
     if not hmac.compare_digest(mac,_tag(secret,_context(genesis,tip,rules),raw)):
@@ -48,13 +50,20 @@ def decode_snapshot(raw,mac,*,genesis,tip,rules,secret,height):
         return n
     issued=amount(issued)
     decode_hex(miner,32)
+    hashed_owners = (
+        genesis == ONLINE_ANCHOR and ONLINE_WALLET_ACTIVATION_HEIGHT is not None
+        and height >= ONLINE_WALLET_ACTIVATION_HEIGHT
+    )
     coins={}
     total=0
     if not isinstance(rows,list):raise ValueError("invalid snapshot rows")
     for ident,owner,atoms,unlock in rows:
         if not isinstance(ident,str) or not 1<=len(ident)<=128 or ident in coins:
             raise ValueError("invalid snapshot coin ID")
-        decode_hex(owner,32)
+        if hashed_owners:
+            validate_owner(owner)
+        else:
+            decode_hex(owner,32)
         n=amount(atoms)
         if not n or type(unlock) is not int or not 0<=unlock<=height+2:
             raise ValueError("invalid snapshot coin")

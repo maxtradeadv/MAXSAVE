@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "build": "esbuild page.mjs --bundle --format=esm --target=safari15.6 --outfile=dist/probe.js && node -e \"require('node:fs').copyFileSync('index.html','dist/index.html')\""
+    "build": "esbuild page.mjs --bundle --format=esm --target=safari15.6 --outfile=dist/probe.js && node -e \"require('node:fs').copyFileSync('index.html','dist/index.html')\"",
+    "build:mobile-policy": "esbuild production-policy.mjs --bundle --format=esm --target=safari15.6"
   },
   "dependencies": {
     "@noble/post-quantum": "0.7.1",

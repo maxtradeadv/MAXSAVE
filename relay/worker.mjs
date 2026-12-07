@@ -1,3 +1,5 @@
+import walletUpgrade from "../maxsave/online-wallet-upgrade.mjs";
+
 // Public bounded Discovery testnet relay. No ledger authority or wallet API.
 const MAX_CLIENTS = 8;
 const MAX_CACHE = 1024;
@@ -33,6 +35,10 @@ export function validMessage(raw) {
     return m.type === "block" && typeof m.data === "string" &&
       m.data.length <= 87600 && /^[A-Za-z0-9+/]+={0,2}$/.test(m.data);
   } catch { return false; }
+}
+
+function acceptsVersionedPackages(genesis){
+ return walletUpgrade.genesis===genesis&&Number.isSafeInteger(walletUpgrade.activation_height)&&walletUpgrade.activation_height>0;
 }
 
 async function onlineGenesis(){return hex(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("MAXSAVE-v2-public-preview:randomx-v2:annual-2pct:60s")));}
@@ -131,7 +137,8 @@ export class DiscoveryRelay {
         const raw=Uint8Array.from(atob(m.data),c=>c.charCodeAt(0));
         if(raw.length>65536||btoa(String.fromCharCode(...raw))!==m.data)return json({error:"invalid package"},400);
         const pack=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw));
-        if(!validPackageShape(pack))return json({error:"invalid package"},400);
+        // This relay checks transport shape. Peers enforce the height and signatures.
+        if(!validPackageShape(pack,{allowVersion2:acceptsVersionedPackages(m.genesis)}))return json({error:"invalid package"},400);
         const id=hex(await crypto.subtle.digest("SHA-256",raw));
         // Advisory relay only: clients independently validate against verified UTXOs.
         if(sql.exec("SELECT 1 FROM mempool WHERE id=?",id).toArray().length)return json({id,cached:true,validated_ledger:false});

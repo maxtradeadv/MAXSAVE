@@ -7,7 +7,7 @@ const index = new URL("index.html", root);
 const ASSETS = [
  "./", "browser.css", "manifest.webmanifest", "coin.png",
  "icon-180.png", "icon-192.png", "icon-512.png", "online-miner.mjs",
- "header-chain.mjs", "ledger.mjs", "emission.mjs", "block-cache.mjs",
+ "header-chain.mjs", "ledger.mjs", "emission.mjs", "online-wallet-policy.mjs", "block-cache.mjs",
  "worker-policy.mjs", "parallel-replay.mjs", "gateways.mjs",
  "chainstate-cache.mjs", "proof-cache.mjs", "proof-revision.mjs", "proof-worker-client.mjs",
  "proof-worker.js", "mobile-probe.js", "mobile-probe.wasm",

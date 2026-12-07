@@ -54,8 +54,12 @@ def open_wallet(path, password):
     return Wallet(decrypt_key(path.read_bytes(), password))
 
 
+def _public_metadata_path(wallet_path):
+    return wallet_path.with_name(wallet_path.stem + "-public.json")
+
+
 def _write_address(wallet_path, metadata):
-    _write_private(wallet_path.with_name("wallet-public.json"),
+    _write_private(_public_metadata_path(wallet_path),
                    json.dumps(metadata).encode(), replace=True)
 
 
@@ -67,16 +71,20 @@ def _save_address(wallet_path, address):
 
 
 def change_wallet_password(path, current, replacement):
+    return _change_wallet_password(path, current, replacement, decrypt_key, encrypt_key, Wallet)
+
+
+def _change_wallet_password(path, current, replacement, decode, encode, wallet_type):
     if not replacement or current == replacement:
         raise ValueError("Kata sandi baru harus terisi dan berbeda.")
     with wallet_writer(path.parent, timeout=5, lock_name=WALLET_KEY_LOCK):
         previous = path.read_bytes()
         try:
-            key = decrypt_key(previous, current)
+            key = decode(previous, current)
         except (ValueError, TypeError) as exc:
             raise ValueError("Wallet tidak bisa dibuka. Periksa kata sandi lama.") from exc
-        wallet = Wallet(key)
-        updated = encrypt_key(key, replacement)
+        wallet = wallet_type(key)
+        updated = encode(key, replacement)
         # The metadata recognizes either encrypted file if replacement is interrupted.
         _write_address(path, {"address": wallet.address,
                               "wallet_sha256": sha256(updated).hexdigest(),
@@ -85,13 +93,16 @@ def change_wallet_password(path, current, replacement):
         return wallet
 
 
-def _default_address(wallet_path):
+def _default_address(wallet_path, *, validate_address=None):
     if not wallet_path.is_file():
         raise ValueError("buat wallet dahulu dengan wallet-create")
     try:
-        metadata = json.loads(wallet_path.with_name("wallet-public.json").read_text(encoding="utf-8"))
+        metadata = json.loads(_public_metadata_path(wallet_path).read_text(encoding="utf-8"))
         address = metadata["address"]
-        decode_hex(address, 32)
+        if validate_address is None:
+            decode_hex(address, 32)
+        else:
+            validate_address(address)
         fingerprint = sha256(wallet_path.read_bytes()).hexdigest()
         if fingerprint in (metadata.get("wallet_sha256"), metadata.get("previous_wallet_sha256")):
             return address

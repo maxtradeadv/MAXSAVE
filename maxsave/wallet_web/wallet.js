@@ -226,6 +226,20 @@ function show(data) {
   for (const section of document.querySelectorAll("[data-local-writer]")) {
     section.hidden = receiveOnly;
   }
+  const pqWallet = data.pq_wallet === true;
+  const activation = document.querySelector("#wallet-upgrade-status");
+  activation.hidden = !pqWallet || hashedRecipientsEnabled;
+  if (!activation.hidden) {
+    activation.textContent = t("Penerimaan ML-DSA-65 menunggu aktivasi di rantai terverifikasi.",
+      "ML-DSA-65 receiving is pending activation on the verified chain.");
+  }
+  document.querySelector("#copy").hidden = pqWallet && !hashedRecipientsEnabled;
+  document.querySelector("#wallet-miner").hidden = receiveOnly || pqWallet;
+  for (const code of document.querySelectorAll("#setup p code, #account section p code")) {
+    if (code.textContent === "wallet.pem" || code.textContent === "wallet-mldsa65.key") {
+      code.textContent = data.wallet_file || "wallet.pem";
+    }
+  }
   document.querySelector("#setup").hidden = data.wallet_exists;
   document.querySelector("#restore").hidden = !data.needs_open;
   document.querySelector("#account").hidden = !data.address;
@@ -253,7 +267,7 @@ function show(data) {
   }
   if (!data.address) return;
   document.querySelector("#address").textContent = data.address;
-  document.querySelector("#miner-command").textContent = minerCommand(data);
+  if (!pqWallet) document.querySelector("#miner-command").textContent = minerCommand(data);
   document.querySelector("#spendable").textContent =
     data.network === "online" ? (spendableAtoms == null ? t("Menghitung saldo pertama…", "Calculating initial balance…") : formatMsv(spendableAtoms)) : data.balance_verified === false ? "—" : formatMsv(spendableAtoms);
   document.querySelector("#transfer-reserve-row").hidden = !data.reserved_transfer_atoms;

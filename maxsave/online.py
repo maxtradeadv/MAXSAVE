@@ -58,7 +58,10 @@ def main(argv=None):
     resume.add_argument("--no-secure-resume",dest="secure_resume",action="store_false",help="Replay local history without the authenticated checkpoint cache")
     p.add_argument("--prepare-pq-wallet", choices=("create", "open"),
                    help="Siapkan dan periksa wallet ML-DSA-65 lokal sebelum alamatnya aktif di jaringan.")
+    p.add_argument("--pq-wallet", action="store_true", help="Buka profil wallet ML-DSA-65.")
     a=p.parse_args(argv)
+    if a.pq_wallet and (a.mine or a.prepare_pq_wallet):
+        p.error("--pq-wallet hanya untuk sesi Wallet Online")
     if a.prepare_pq_wallet and (a.mine or a.open or a.peer or a.peer_seeds or a.cloud_gateway or a.no_cloudflare):
         p.error("--prepare-pq-wallet harus dijalankan sendiri dengan --data-dir opsional")
     if a.cloud_gateway and a.no_cloudflare:p.error("conflicting gateway options")
@@ -69,6 +72,9 @@ def main(argv=None):
             from .pq_wallet import prepare_wallet
             print(json.dumps(prepare_wallet(a.data_dir, a.prepare_pq_wallet), sort_keys=True))
             return 0
+        if a.pq_wallet:
+            from .hashed_spend import ensure_ml_dsa_backend
+            ensure_ml_dsa_backend()
         from .online_wallet import serve, native_path, ensure_native, node
         from peer_discovery import bootstrap_peers
         urls=bootstrap_peers(a.peer,a.peer_seeds,data_dir=a.data_dir,cloud_gateway=node.URL,include_gateway=a.cloud_gateway)
@@ -90,7 +96,9 @@ def main(argv=None):
             if a.miner_data_dir is not None:flags.extend(["--data-dir",str(a.miner_data_dir)])
             return subprocess.call([sys.executable,str(native_path().parent/"engine-v2"/"online_node.py"),"--native",str(native_path()),"--address",a.mine,"--wallet-data-dir",str(a.data_dir)]+flags)
         peers=urls
-        if a.secure_resume:serve(a.data_dir,a.port,peer_urls=peers,secure_resume=True)
+        if a.pq_wallet:
+            serve(a.data_dir,a.port,peer_urls=peers,secure_resume=bool(a.secure_resume),pq_wallet=True)
+        elif a.secure_resume:serve(a.data_dir,a.port,peer_urls=peers,secure_resume=True)
         elif peers:serve(a.data_dir,a.port,peer_urls=peers)
         else:serve(a.data_dir,a.port)
         return 0

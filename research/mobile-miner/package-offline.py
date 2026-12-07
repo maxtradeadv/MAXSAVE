@@ -8,7 +8,7 @@ import sys
 directory = Path(sys.argv[1])
 worker_assets = ("proof-worker.js", "mobile-probe.js", "mobile-probe.wasm")
 proof_inputs = worker_assets + ("proof-worker-client.mjs", "header-chain.mjs", "ledger.mjs",
-                                "emission.mjs", "proof-cache.mjs")
+                                "emission.mjs", "proof-cache.mjs", "online-wallet-policy.mjs")
 proof_digests = {name: sha256((directory / name).read_bytes()).digest() for name in proof_inputs}
 proof_revision = sha256(b"maxsave-mobile-proof-revision-v1\0")
 for digest in proof_digests.values():

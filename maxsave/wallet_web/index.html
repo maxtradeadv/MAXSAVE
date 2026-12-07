@@ -82,6 +82,7 @@
         </dl>
         <p data-en="You can send available funds. Pending rewards become available when enough blocks have been mined.">Saldo reward bisa dikirim. Reward yang menunggu konfirmasi masuk ke saldo ini setelah miner menambah blok dan reward memenuhi syarat kematangan.</p>
         <p class="label" data-en="Wallet address">Alamat wallet</p>
+        <p id="wallet-upgrade-status" role="status" hidden></p>
         <div class="copy-row">
           <code id="address" dir="ltr" translate="no"></code>
           <button id="copy" type="button" data-en="Copy address">Salin alamat</button>
@@ -141,7 +142,7 @@
           <button data-en="Change password">Ganti kata sandi</button>
         </form>
       </section>
-      <section class="secondary" data-local-writer>
+      <section id="wallet-miner" class="secondary" data-local-writer>
         <h2 data-en="CPU mining instructions">Petunjuk mining CPU</h2>
         <p data-en="Copy the command with this wallet address and paste it into Terminal from the MAXSAVE folder. Press Ctrl+C to stop.">Salin perintah yang sudah berisi alamat wallet ini. Tempel di Terminal dari folder MAXSAVE. Tekan Ctrl+C untuk berhenti.</p>
         <p><code id="miner-command" dir="ltr" translate="no"></code></p>
