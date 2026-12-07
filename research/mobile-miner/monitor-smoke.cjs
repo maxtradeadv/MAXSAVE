@@ -44,16 +44,24 @@ async function archiveFixture(root) {
   const first = await add(chain.id, publicAddress, time);
   const second = await add(first, otherAddress, time + 60n);
   await add(first, publicAddress, time + 61n); // A side branch at equal work.
-  await add(second, publicAddress, time + 120n);
+  const latest = await add(second, publicAddress, time + 10800n);
   const totals = summarizeMining(chain, publicAddress);
   assert.equal(totals.tip.height, 3);
-  assert.equal(totals.blocks, 2);
-  assert.equal(totals.recent[0].reward, null);
-  assert.equal(totals.earned, chain.entries.get(second).state.coins.get(second + ":reward")?.atoms ?? 0n);
-  assert.deepEqual(totals.networkRecent.map(block => block.height), [3, 2, 1]);
-  assert.equal(totals.networkHashrate, Number(totals.tip.work - chain.entries.get(first).work) / 120);
-  assert.deepEqual(summarizeMining(chain).networkRecent, totals.networkRecent);
-  return {genesis: chain.id, tip: totals.tip.id, rows, reward: totals.earned, networkReward: totals.networkReward};
+  const timeline = totals.timeline;
+  const reward = chain.entries.get(second).state.coins.get(second + ":reward")?.atoms ?? 0n;
+  assert.deepEqual(totals.recent.map(block => [block.height, block.reward]), [[3, null], [1, reward]]);
+  assert.deepEqual(timeline.map(point => point.timestamp), [GENESIS_TIME, time, time + 60n, time + 10800n]);
+  assert.deepEqual(timeline.map(point => point.network.blocks), [0, 1, 2, 3]);
+  assert.deepEqual(timeline.map(point => point.wallet.blocks), [0, 1, 1, 2]);
+  const firstWork = chain.entries.get(first).work;
+  const secondWork = chain.entries.get(second).work;
+  const latestWork = chain.entries.get(latest).work;
+  assert.deepEqual(timeline.map(point => point.network.work), [0n, firstWork, secondWork, latestWork]);
+  assert.deepEqual(timeline.map(point => point.wallet.work), [0n, firstWork, firstWork, firstWork + latestWork - secondWork]);
+  assert.deepEqual(timeline.map(point => point.wallet.reward), [0n, 0n, reward, reward]);
+  assert.equal(totals.networkHashrate, Number(latestWork - firstWork) / 10800);
+  assert.deepEqual(summarizeMining(chain).timeline.map(point => point.network), timeline.map(point => point.network));
+  return {genesis: chain.id, tip: latest, rows, reward, network: timeline.at(-1).network};
 }
 
 function formatMSV(value) {
@@ -118,15 +126,26 @@ async function run() {
         await page.getByRole("button", {name: "Perbarui"}).click();
         await page.getByText("Snapshot relay terverifikasi", {exact: false}).waitFor();
         assert.equal(await page.locator("#network-blocks").textContent(), "3");
-        assert.equal(await page.locator("#network-reward").textContent(), formatMSV(fixture.networkReward));
+        assert.equal(await page.locator("#network-reward").textContent(), formatMSV(fixture.network.reward));
         assert.equal(await page.locator("#wallet-blocks").textContent(), "2");
         assert.equal(await page.locator("#wallet-reward").textContent(), formatMSV(fixture.reward));
-        assert.equal(await page.locator("#network-point").textContent(), "Blok 3 · Menunggu payout");
-        assert.equal(await page.locator("#wallet-point").textContent(), "Blok 3 · Menunggu payout");
+        assert.match(await page.locator("#network-point").textContent(), / · 3 blok$/);
+        assert.match(await page.locator("#wallet-point").textContent(), / · 2 blok$/);
         await page.locator("#network-chart").press("ArrowLeft");
-        assert.match(await page.locator("#network-point").textContent(), /^Blok 2 · .* MSV$/);
+        assert.match(await page.locator("#network-point").textContent(), / · 2 blok$/);
+        await page.locator("#network-chart").click({position: {x: 224, y: 70}});
+        // At two-thirds of the time axis the closest block is height 2, given the uneven gaps.
+        assert.match(await page.locator("#network-point").textContent(), / · 2 blok$/);
+        await page.getByRole("group", {name: "Metrik jaringan"}).getByRole("button", {name: "Kerja PoW"}).click();
+        await page.locator("#network-chart").press("End");
+        assert.ok((await page.locator("#network-point").textContent()).endsWith(
+          " · " + new Intl.NumberFormat("id-ID").format(fixture.network.work) + " hash (estimasi)"));
+        await page.getByRole("group", {name: "Metrik wallet"}).getByRole("button", {name: "Reward"}).click();
         await page.locator("#wallet-chart").press("Home");
-        assert.equal(await page.locator("#wallet-point").textContent(), "Blok 1 · " + formatMSV(fixture.reward));
+        await page.locator("#wallet-chart").press("ArrowRight");
+        assert.match(await page.locator("#wallet-point").textContent(), / · 0 MSV$/);
+        await page.locator("#wallet-chart").press("ArrowRight");
+        assert.ok((await page.locator("#wallet-point").textContent()).endsWith(" · " + formatMSV(fixture.reward)));
         assert.equal(await page.locator("#history:not([open])").count(), 1);
         assert.equal(await page.locator("#network-details:not([open])").count(), 1);
         await page.locator("#network-details summary").click();
@@ -146,12 +165,12 @@ async function run() {
         assert.equal(page.url(), url + "/monitor/");
         assert.equal(await page.locator("#network-blocks").textContent(), "3");
         assert.ok(await page.locator("#network-chart").isVisible());
-        assert.equal(await page.locator("#network-point").textContent(), "Blok 3 · Menunggu payout");
+        assert.match(await page.locator("#network-point").textContent(), / · 3 blok$/);
         await page.locator("#address").fill("invalid");
         await page.getByRole("button", {name: "Pantau"}).click();
         await page.getByText("Masukkan alamat publik MAXSAVE yang valid.").waitFor();
         assert.deepEqual(errors, []);
-        console.log(engine.name(), "PASS: monitor charts, hash, ledger, privacy, cached outage and address validation");
+        console.log(engine.name(), "PASS: cumulative time charts, ledger, privacy, cached outage and address validation");
       } finally {
         await browser.close();
       }

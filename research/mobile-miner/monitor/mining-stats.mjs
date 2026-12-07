@@ -4,37 +4,35 @@ const networkWindow = 24;
 
 export function summarizeMining(chain, address, recentLimit = 20) {
   const tip = chain.entries.get(chain.tip);
-  let successor = null;
-  let blocks = 0;
-  let earned = 0n;
-  const recent = [];
-  const networkRecent = [];
-  let oldest = tip;
-  for (let entry = tip; entry.height > 0; entry = chain.entries.get(entry.parent)) {
-    const payout = successor?.state.coins.get(successor.id + ":reward");
-    const sample = {
-      height: entry.height,
-      timestamp: entry.timestamp,
-      reward: successor ? payout?.atoms ?? 0n : null,
-    };
-    if (networkRecent.length < networkWindow) {
-      networkRecent.push(sample);
-      oldest = entry;
-    }
-    if (address && entry.state.pendingMiner === address) {
-      const reward = payout?.owner === address ? payout.atoms : 0n;
-      blocks++;
-      earned += reward;
-      if (recent.length < recentLimit) {
-        recent.push({...sample, reward: successor ? reward : null});
-      }
-    }
-    if (!address && networkRecent.length === networkWindow) break;
-    successor = entry;
-  }
+  const entries = [tip];
+  while (entries.at(-1).parent) entries.push(chain.entries.get(entries.at(-1).parent));
+  entries.reverse();
+  const oldest = entries[Math.max(1, entries.length - networkWindow)] ?? tip;
   const elapsed = tip.timestamp - oldest.timestamp;
   const networkHashrate = elapsed > 0n ? Number(tip.work - oldest.work) / Number(elapsed) : null;
-  return {tip, networkReward: tip.state?.issued ?? 0n, networkHashrate, networkRecent, blocks, earned, recent};
+
+  const recent = [];
+  let blocks = 0, work = 0n, earned = 0n;
+  const timeline = entries.map((entry, index) => {
+    if (address) {
+      if (entry.state?.pendingMiner === address) {
+        const successor = entries[index + 1];
+        const payout = successor?.state.coins.get(successor.id + ":reward");
+        blocks++;
+        work += entry.work - entries[index - 1].work;
+        recent.push({height: entry.height, timestamp: entry.timestamp, reward: successor ? payout?.atoms ?? 0n : null});
+      }
+      // A reward enters the cumulative total at the timestamp of its payout block.
+      const payout = entry.state?.coins.get(entry.id + ":reward");
+      if (payout?.owner === address) earned += payout.atoms;
+    }
+    return {
+      timestamp: entry.timestamp,
+      network: {blocks: entry.height, work: entry.work, reward: entry.state?.issued ?? 0n},
+      wallet: address ? {blocks, work, reward: earned} : null,
+    };
+  });
+  return {tip, networkHashrate, timeline, recent: recent.slice(Math.max(0, recent.length - recentLimit)).reverse()};
 }
 
 export async function acceptArchiveRow(chain, row, cursor, now) {

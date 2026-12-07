@@ -31,7 +31,7 @@ h1 { font-size: clamp(2rem, 5.8vw, 3.2rem); font-weight: 710; letter-spacing: -.
 h2 { font-size: 1.25rem; font-weight: 670; }
 .panel { margin-top: 18px; padding: clamp(15px, 4vw, 26px); background: var(--panel); border: 1px solid var(--border); border-radius: 14px; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.reward-figure { margin-top: 16px; }
+.timeline { margin-top: 16px; }
 figcaption { margin-bottom: 8px; font-weight: 620; }
 canvas {
   display: block;
@@ -56,6 +56,9 @@ button { padding: 6px 14px; color: var(--accent); background: var(--field); font
 button:hover:enabled { border-color: var(--accent); }
 button:disabled { opacity: .64; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #263029; }
+.chart-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
+.chart-metrics button { padding: 4px; font-size: .875rem; }
+.chart-metrics button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #263029; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .status, .details { margin-top: 8px; }
 .history { margin-top: 21px; }

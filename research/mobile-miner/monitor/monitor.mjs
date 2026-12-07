@@ -7,7 +7,7 @@ import {chainstateCache} from "../chainstate-cache.mjs";
 import {PROOF_REVISION} from "../proof-revision.mjs";
 import {createProofWorker} from "../proof-worker-client.mjs";
 import {acceptArchiveRow, summarizeMining} from "./mining-stats.mjs";
-import {createRewardChart} from "./reward-chart.mjs";
+import {createTimelineChart} from "./timeline-chart.mjs";
 
 const gateway = "/api/v2/";
 const el = id => document.getElementById(id);
@@ -18,10 +18,14 @@ const formatMSV = value => {
   const fraction = (value % 100000000n).toString().padStart(8, "0").replace(/0+$/, "");
   return number.format(value / 100000000n) + (fraction ? "," + fraction : "") + " MSV";
 };
-const describePoint = block => "Blok " + number.format(block.height) + " · " +
-  (block.reward === null ? "Menunggu payout" : formatMSV(block.reward));
-const networkChart = createRewardChart(el("network-chart"), el("network-point"), describePoint, "#73c7a3");
-const walletChart = createRewardChart(el("wallet-chart"), el("wallet-point"), describePoint, "#efd191");
+const pointDate = new Intl.DateTimeFormat("id-ID", {dateStyle: "medium", timeStyle: "medium"});
+function describePoint(timestamp, metric, value) {
+  const text = metric === "reward" ? formatMSV(value) :
+    number.format(value) + (metric === "work" ? " hash (estimasi)" : " blok");
+  return pointDate.format(Number(timestamp) * 1000) + " · " + text;
+}
+const networkChart = createTimelineChart(el("network-figure"), "network", describePoint, "#59cd88");
+const walletChart = createTimelineChart(el("wallet-figure"), "wallet", describePoint, "#efd191");
 
 let chain, checkpoint, archiveSize, address, refresh;
 let cursor = 0, savedCursor = 0;
@@ -77,10 +81,11 @@ function proofSession(signal) {
 function render() {
   if (!cursor && archiveSize !== 0) return;
   const result = summarizeMining(chain, address);
-  el("network-blocks").textContent = number.format(result.tip.height);
-  el("network-reward").textContent = formatMSV(result.networkReward);
-  el("network-figure").hidden = !result.networkRecent.length;
-  networkChart.set(result.networkRecent);
+  const {network, wallet} = result.timeline.at(-1);
+  el("network-blocks").textContent = number.format(network.blocks);
+  el("network-reward").textContent = formatMSV(network.reward);
+  el("network-figure").hidden = !network.blocks;
+  networkChart(result.timeline);
   el("network-details").hidden = false;
   el("network-hashrate").textContent = result.networkHashrate === null ? "—" :
     hashrate.format(result.networkHashrate) + " H/s";
@@ -89,11 +94,11 @@ function render() {
     date.format(Number(result.tip.timestamp) * 1000);
   el("wallet-results").hidden = !address;
   if (!address) return;
-  el("wallet-blocks").textContent = number.format(result.blocks);
-  el("wallet-reward").textContent = formatMSV(result.earned);
-  el("wallet-figure").hidden = !result.recent.length;
-  el("wallet-empty").hidden = Boolean(result.blocks);
-  walletChart.set(result.recent);
+  el("wallet-blocks").textContent = number.format(wallet.blocks);
+  el("wallet-reward").textContent = formatMSV(wallet.reward);
+  el("wallet-figure").hidden = !wallet.blocks;
+  el("wallet-empty").hidden = Boolean(wallet.blocks);
+  walletChart(result.timeline);
   el("history").hidden = !result.recent.length;
   const rows = result.recent.map(block => {
     const row = document.createElement("tr");
