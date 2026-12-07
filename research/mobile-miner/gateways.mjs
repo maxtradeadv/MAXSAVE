@@ -51,10 +51,10 @@ export async function requestGateway(base, path, {body, signal, genesis, verifie
  async function read(route, data) {
   const response = await request(route, data);
   if (!response.ok) {
-   if ([408,429,500,502,503,504].includes(response.status)) {
-    throw new TypeError("HTTP " + response.status);
-   }
-   throw new Error("Relay HTTP " + response.status);
+   const retryable = [408,429,500,502,503,504].includes(response.status);
+   const error = retryable ? new TypeError("HTTP " + response.status) : new Error("Relay HTTP " + response.status);
+   error.status = response.status;
+   throw error;
   }
   return readGatewayJSON(response);
  }

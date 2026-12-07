@@ -12,6 +12,8 @@ import {createTimelineChart} from "./timeline-chart.mjs";
 const gateway = "/api/v2/";
 const el = id => document.getElementById(id);
 const number = new Intl.NumberFormat("id-ID");
+const networkStatus = el("network-status");
+const progress = el("network-progress");
 const networkChart = createTimelineChart(el("network-figure"), "network");
 const walletChart = createTimelineChart(el("wallet-figure"), "wallet");
 
@@ -102,7 +104,7 @@ async function initialize() {
     finally { miner?.storage.close(); }
   }
   render();
-  el("network-status").textContent = cursor ? "Snapshot terverifikasi dari perangkat ini." :
+  networkStatus.textContent = cursor ? "Snapshot terverifikasi dari perangkat ini." :
     "Perbarui statistik untuk memverifikasi arsip jaringan.";
 }
 
@@ -110,6 +112,20 @@ async function save() {
   if (!checkpoint || cursor <= savedCursor) return;
   try { if (await checkpoint.save(chain, cursor)) savedCursor = cursor; }
   catch { /* A storage failure cannot replace verified in-memory state. */ }
+}
+
+function showVerificationProgress(limit) {
+  networkStatus.textContent = "Memuat dan memverifikasi arsip · " + number.format(cursor) +
+    " dari " + number.format(limit) + " frame.";
+}
+
+function syncError(error, signal) {
+  if (signal.aborted) return "Verifikasi dijeda. Pilih Perbarui untuk melanjutkan.";
+  let reason = "Arsip jaringan belum dapat diverifikasi.";
+  if (!navigator.onLine) reason = "Perangkat sedang offline.";
+  else if (error.status) reason = "Relay sementara tidak tersedia (HTTP " + error.status + ").";
+  else if (error.name === "AbortError") reason = "Waktu tunggu relay habis.";
+  return reason + (cursor || archiveSize === 0 ? " Menampilkan snapshot terverifikasi." : " Pilih Perbarui untuk mencoba lagi.");
 }
 
 async function sync() {
@@ -120,15 +136,23 @@ async function sync() {
   el("refresh").disabled = true;
   try {
     await ready;
+    if (!chain) return;
     statusVerified = false;
     chain.hash = proof.hash;
-    el("network-status").textContent = "Menghubungi arsip jaringan…";
+    networkStatus.textContent = "Menghubungi relay untuk memuat arsip…";
+    progress.removeAttribute("value");
+    progress.hidden = false;
     const status = await read("status", controller.signal);
     const limit = status.cached_blocks;
     if (!Number.isSafeInteger(limit) || limit < cursor || limit > 10000) {
       throw new Error("Arsip relay di luar batas yang dapat diverifikasi.");
     }
     archiveSize = limit;
+    if (cursor < limit) {
+      progress.max = limit;
+      progress.value = cursor;
+      showVerificationProgress(limit);
+    }
     while (cursor < limit) {
       const result = await read("blocks?after=" + cursor, controller.signal);
       if (!Array.isArray(result.blocks) || !result.blocks.length || result.blocks.length > 8) {
@@ -138,17 +162,16 @@ async function sync() {
         if (controller.signal.aborted) throw new Error("Verifikasi dijeda.");
         await acceptArchiveRow(chain, row, cursor, BigInt(Math.floor(Date.now() / 1000)));
         cursor = row.seq;
+        progress.value = cursor;
       }
-      el("network-status").textContent = "Memverifikasi frame " + number.format(cursor) +
-        " dari " + number.format(limit) + "…";
+      showVerificationProgress(limit);
       if (cursor - savedCursor >= 64) await save();
     }
-    el("network-status").textContent = "Snapshot relay terverifikasi.";
-  } catch {
-    el("network-status").textContent = controller.signal.aborted ? "Verifikasi dijeda. Pilih Perbarui untuk melanjutkan." :
-      (cursor ? "Pembaruan terhenti. Menampilkan data yang sudah terverifikasi." :
-        "Arsip jaringan belum dapat diverifikasi. Coba perbarui lagi.");
+    networkStatus.textContent = "Snapshot relay terverifikasi.";
+  } catch (error) {
+    networkStatus.textContent = syncError(error, controller.signal);
   } finally {
+    progress.hidden = true;
     proof.close();
     if (chain) {
       render();
@@ -160,7 +183,7 @@ async function sync() {
 }
 
 const ready = initialize().catch(() => {
-  el("network-status").textContent = "Verifier belum siap. Gunakan browser dengan Web Crypto.";
+  networkStatus.textContent = "Verifier belum siap. Gunakan browser dengan Web Crypto.";
 });
 el("refresh").addEventListener("click", sync);
 el("wallet-form").addEventListener("submit", event => {
