@@ -19,6 +19,7 @@ async function archiveFixture(root) {
   const from = name => import(pathToFileURL(path.join(root, name)).href);
   const {HeaderChain, GENESIS_TIME, sha, concat, bytes, unhex} = await from("header-chain.mjs");
   const {nextLedger} = await from("ledger.mjs");
+  const {CAP, YEAR, schedule} = await from("emission.mjs");
   const {onlineWalletPolicy} = await from("online-wallet-policy.mjs");
   const {summarizeMining} = await from("monitor/mining-stats.mjs");
   const chain = await HeaderChain.create(
@@ -40,28 +41,26 @@ async function archiveFixture(root) {
     });
     return entry.id;
   }
-  const time = GENESIS_TIME + 6000n;
-  const first = await add(chain.id, publicAddress, time);
-  const second = await add(first, otherAddress, time + 60n);
+  const time = GENESIS_TIME + 3n * 86400n + 17n * 3600n + 30n;
+  const first = await add(chain.id, otherAddress, time);
+  const second = await add(first, publicAddress, time + 60n);
   await add(first, publicAddress, time + 61n); // A side branch at equal work.
-  const latest = await add(second, publicAddress, time + 10800n);
+  const tip = await add(second, publicAddress, time + 7n * 86400n);
   const totals = summarizeMining(chain, publicAddress);
-  assert.equal(totals.tip.height, 3);
   const timeline = totals.timeline;
-  const reward = chain.entries.get(second).state.coins.get(second + ":reward")?.atoms ?? 0n;
-  assert.deepEqual(totals.recent.map(block => [block.height, block.reward]), [[3, null], [1, reward]]);
-  assert.deepEqual(timeline.map(point => point.timestamp), [GENESIS_TIME, time, time + 60n, time + 10800n]);
-  assert.deepEqual(timeline.map(point => point.network.blocks), [0, 1, 2, 3]);
-  assert.deepEqual(timeline.map(point => point.wallet.blocks), [0, 1, 1, 2]);
-  const firstWork = chain.entries.get(first).work;
-  const secondWork = chain.entries.get(second).work;
-  const latestWork = chain.entries.get(latest).work;
-  assert.deepEqual(timeline.map(point => point.network.work), [0n, firstWork, secondWork, latestWork]);
-  assert.deepEqual(timeline.map(point => point.wallet.work), [0n, firstWork, firstWork, firstWork + latestWork - secondWork]);
-  assert.deepEqual(timeline.map(point => point.wallet.reward), [0n, 0n, reward, reward]);
-  assert.equal(totals.networkHashrate, Number(latestWork - firstWork) / 10800);
+  const reward = chain.entries.get(tip).state.coins.get(tip + ":reward")?.atoms ?? 0n;
+  assert.ok(reward > 0n);
+  const originDay = Number(GENESIS_TIME / 86400n);
+  assert.deepEqual(timeline.map(point => point.day), [originDay, originDay + 4, originDay + 11]);
+  assert.deepEqual(timeline.map(point => point.network.blocks), [0, 2, 3]);
+  assert.deepEqual(timeline.map(point => point.wallet.blocks), [0, 1, 2]);
+  assert.deepEqual(timeline.map(point => point.wallet.reward), [0n, 0n, reward]);
+  const latest = timeline.at(-1);
+  assert.deepEqual(totals.yearEnd, {
+    year: 1, blocks: Number(YEAR / 60n) - 3, reward: schedule(CAP)[0].budget - latest.network.reward,
+  });
   assert.deepEqual(summarizeMining(chain).timeline.map(point => point.network), timeline.map(point => point.network));
-  return {genesis: chain.id, tip: latest, rows, reward, network: timeline.at(-1).network};
+  return {genesis: chain.id, rows, reward, network: latest.network};
 }
 
 function formatMSV(value) {
@@ -121,40 +120,27 @@ async function run() {
         await page.locator("#address").fill(publicAddress);
         await page.getByRole("button", {name: "Pantau"}).click();
         await page.getByText("Arsip jaringan belum dapat diverifikasi.", {exact: false}).waitFor();
-        assert.equal(await page.locator("#network-blocks").textContent(), "—");
+        assert.ok(await page.locator("#network-figure").isHidden());
         apiUnavailable = false;
         await page.getByRole("button", {name: "Perbarui"}).click();
         await page.getByText("Snapshot relay terverifikasi", {exact: false}).waitFor();
-        assert.equal(await page.locator("#network-blocks").textContent(), "3");
-        assert.equal(await page.locator("#network-reward").textContent(), formatMSV(fixture.network.reward));
-        assert.equal(await page.locator("#wallet-blocks").textContent(), "2");
-        assert.equal(await page.locator("#wallet-reward").textContent(), formatMSV(fixture.reward));
-        assert.match(await page.locator("#network-point").textContent(), / · 3 blok$/);
-        assert.match(await page.locator("#wallet-point").textContent(), / · 2 blok$/);
-        await page.locator("#network-chart").press("ArrowLeft");
-        assert.match(await page.locator("#network-point").textContent(), / · 2 blok$/);
-        await page.locator("#network-chart").click({position: {x: 224, y: 70}});
-        // At two-thirds of the time axis the closest block is height 2, given the uneven gaps.
-        assert.match(await page.locator("#network-point").textContent(), / · 2 blok$/);
-        await page.getByRole("group", {name: "Metrik jaringan"}).getByRole("button", {name: "Kerja PoW"}).click();
+        assert.equal(await page.locator(".chart-legend").count(), 2);
+        assert.equal(await page.locator(".chart-legend .blocks-key").first().textContent(), "Blok kumulatif");
+        assert.equal(await page.locator(".chart-legend .reward-key").first().textContent(), "Reward kumulatif (MSV)");
+        assert.ok(await page.locator("#network-point").isHidden());
+        assert.ok(await page.locator("#wallet-point").isHidden());
+        await page.locator("#network-chart").click({position: {x: 150, y: 95}});
+        assert.match(await page.locator("#network-point").textContent(), /^\d{1,2} \p{L}+ \d{4}\n2 blok · .* MSV$/u);
         await page.locator("#network-chart").press("End");
-        assert.ok((await page.locator("#network-point").textContent()).endsWith(
-          " · " + new Intl.NumberFormat("id-ID").format(fixture.network.work) + " hash (estimasi)"));
-        await page.getByRole("group", {name: "Metrik wallet"}).getByRole("button", {name: "Reward"}).click();
-        await page.locator("#wallet-chart").press("Home");
-        await page.locator("#wallet-chart").press("ArrowRight");
-        assert.match(await page.locator("#wallet-point").textContent(), / · 0 MSV$/);
-        await page.locator("#wallet-chart").press("ArrowRight");
-        assert.ok((await page.locator("#wallet-point").textContent()).endsWith(" · " + formatMSV(fixture.reward)));
-        assert.equal(await page.locator("#history:not([open])").count(), 1);
-        assert.equal(await page.locator("#network-details:not([open])").count(), 1);
-        await page.locator("#network-details summary").click();
-        assert.equal(await page.locator("#network-hash").textContent(), fixture.tip);
-        assert.match(await page.locator("#network-hashrate").textContent(), / H\/s$/);
+        const networkPoint = await page.locator("#network-point").textContent();
+        assert.ok(networkPoint.includes("\n3 blok · " + formatMSV(fixture.network.reward)));
+        assert.match(networkPoint, /Sisa tahun emisi 1 · target 525\.946 blok · kuota .* MSV$/);
+        await page.locator("#network-chart").press("Escape");
+        assert.ok(await page.locator("#network-point").isHidden());
+        await page.locator("#wallet-chart").press("End");
+        assert.ok((await page.locator("#wallet-point").textContent()).endsWith("\n2 blok · " + formatMSV(fixture.reward)));
+        await page.locator("#wallet-chart").press("Escape");
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
-        await page.locator("#network-details summary").click();
-        assert.equal(await page.locator("#wallet-history").getByText("Menunggu payout").count(), 1);
-        assert.equal(await page.locator("#wallet-history tr").count(), 2);
         assert.ok(apiRequests.some(([, route]) => route === "/api/v2/blocks?after=0"));
         assert.ok(apiRequests.every(([method, route]) => method === "GET" && !route.includes(publicAddress)));
         await page.waitForFunction(() => !document.getElementById("refresh").disabled);
@@ -163,14 +149,14 @@ async function run() {
         await page.goto(url + "/monitor");
         await page.getByText("Snapshot terverifikasi dari perangkat ini.").waitFor();
         assert.equal(page.url(), url + "/monitor/");
-        assert.equal(await page.locator("#network-blocks").textContent(), "3");
         assert.ok(await page.locator("#network-chart").isVisible());
-        assert.match(await page.locator("#network-point").textContent(), / · 3 blok$/);
+        await page.locator("#network-chart").press("End");
+        assert.equal(await page.locator("#network-point").textContent(), networkPoint);
         await page.locator("#address").fill("invalid");
         await page.getByRole("button", {name: "Pantau"}).click();
         await page.getByText("Masukkan alamat publik MAXSAVE yang valid.").waitFor();
         assert.deepEqual(errors, []);
-        console.log(engine.name(), "PASS: cumulative time charts, ledger, privacy, cached outage and address validation");
+        console.log(engine.name(), "PASS: daily dual-axis charts, annual estimate, privacy and cached outage");
       } finally {
         await browser.close();
       }
