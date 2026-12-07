@@ -1,12 +1,23 @@
 """Isolated spend authentication experiments using the cryptography backend."""
 
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from maxsave.hashed_address import ED25519, ML_DSA_65, check_public_key
 
 DOMAIN = b"MAXSAVE-RESEARCH-HASHED-SPEND-v1\x00"
 SIGNATURE_SIZES = {ED25519: 64, ML_DSA_65: 3309}
+
+
+def ensure_ml_dsa_backend():
+    """Fail early on nodes configured to validate ML-DSA-65."""
+    try:
+        from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
+        MLDSA65PrivateKey.generate()
+    except (ImportError, UnsupportedAlgorithm) as exc:
+        raise RuntimeError(
+            "ML-DSA-65 memerlukan Python dan backend cryptography yang mendukungnya."
+        ) from exc
 
 
 def signing_message(genesis, version, encoded_spend):

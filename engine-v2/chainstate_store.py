@@ -17,6 +17,8 @@ def rules_fingerprint(executable):
             name=path.relative_to(root).as_posix().encode("utf8")
             digest.update(len(name).to_bytes(4,"big")+name)
             digest.update(hashlib.sha256(path.read_bytes()).digest())
+    upgrade_config = root / "maxsave" / "online-wallet-upgrade.mjs"
+    digest.update(hashlib.sha256(upgrade_config.read_bytes()).digest())
     native=hashlib.sha256()
     with Path(executable).open("rb") as handle:
         for chunk in iter(lambda:handle.read(65536),b""):native.update(chunk)

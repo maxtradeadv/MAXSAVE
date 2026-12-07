@@ -5,9 +5,9 @@ from getpass import getpass
 
 from cryptography.exceptions import UnsupportedAlgorithm
 
-from .hashed_address import ML_DSA_65, encode_address
+from .hashed_address import ML_DSA_65, decode_address, encode_address
 from .hashed_spend import signing_message
-from .local import _write_private
+from .local import _change_wallet_password, _write_private
 from .versioned_spend import VERSION, encode_unsigned, validate_owner
 from .wallet import Wallet, balance_for
 from .wallet_file import _decrypt_seed, _encrypt_seed
@@ -31,19 +31,36 @@ def create_wallet(directory, password):
         key = _key_type().generate()
     except UnsupportedAlgorithm as exc:
         raise ValueError("Backend cryptography ini belum mendukung ML-DSA-65.") from exc
-    encrypted = _encrypt_seed(PREFIX, key.private_bytes_raw(), password)
+    encrypted = _encrypt_key(key, password)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     _write_private(directory / WALLET_FILENAME, encrypted)
     return key
 
 
-def open_wallet(directory, password):
-    path = directory / WALLET_FILENAME
-    seed = _decrypt_seed(PREFIX, path.read_bytes(), password)
+def _encrypt_key(key, password):
+    return _encrypt_seed(PREFIX, key.private_bytes_raw(), password)
+
+
+def _decrypt_key(data, password):
+    seed = _decrypt_seed(PREFIX, data, password)
     try:
         return _key_type().from_seed_bytes(seed)
     except UnsupportedAlgorithm as exc:
         raise ValueError("Backend cryptography ini belum mendukung ML-DSA-65.") from exc
+
+
+def open_wallet(directory, password):
+    return _decrypt_key((directory / WALLET_FILENAME).read_bytes(), password)
+
+
+def change_wallet_password(directory, current, replacement):
+    return _change_wallet_password(directory / WALLET_FILENAME, current, replacement,
+                                   _decrypt_key, _encrypt_key, SpendWallet)
+
+
+def validate_address(address):
+    if decode_address(address)[0] != ML_DSA_65:
+        raise ValueError("expected an ML-DSA-65 address")
 
 
 def address_for(key):

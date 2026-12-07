@@ -109,12 +109,19 @@ def ensure_native():
     return target
 
 class OnlineSession(WalletSession):
-    def __init__(self,key_directory,peer_urls=(),secure_resume=False):
+    def __init__(self,key_directory,peer_urls=(),secure_resume=False,*,pq_wallet=False):
         from threading import Event
         self.peer_urls=tuple(peer_urls)
         self.secure_resume=secure_resume
         self.directory=Path(key_directory)
-        self.wallet_path=self.directory/"wallet.pem"
+        self.pq_wallet = pq_wallet
+        if pq_wallet:
+            from .pq_wallet import WALLET_FILENAME, validate_address
+            self.wallet_path = self.directory / WALLET_FILENAME
+            self.validate_address = validate_address
+        else:
+            self.wallet_path = self.directory / "wallet.pem"
+            self.validate_address = None
         self.receive_only=False
         self.network="online"
         self.lock=Lock()
@@ -131,6 +138,27 @@ class OnlineSession(WalletSession):
         self.snapshot={"sync_state":"waiting","sync_height":0,"sync_cursor":0}
         self.cache_path=self.directory/"online-wallet-balance-v2.json"
         self.journal_path=self.directory/"online-wallet-blocks-v2.sqlite3"
+
+    def _wallet_address(self):
+        return _default_address(self.wallet_path, validate_address=self.validate_address)
+
+    def _balance(self, address, tip):
+        return balance_for(address, tip, validate_address=self.validate_address)
+
+    def _upgrade_active(self, address):
+        activation = pow_chain_candidate.ONLINE_WALLET_ACTIVATION_HEIGHT
+        return activation is not None and self._ready(address) and self.tip.height + 1 >= activation
+
+    def unlock(self, password):
+        if not self.pq_wallet:
+            return super().unlock(password)
+        if not isinstance(password, str) or not password:
+            raise ValueError("Masukkan kata sandi wallet.")
+        from .pq_wallet import SpendWallet, open_wallet
+        try:
+            return SpendWallet(open_wallet(self.directory, password.encode("utf-8")))
+        except (ValueError, TypeError) as exc:
+            raise InvalidWalletPassword("Wallet ML-DSA-65 tidak bisa dibuka. Periksa kata sandi dan dukungan cryptography.") from exc
 
     def close(self):
         self.stop_event.set()
@@ -169,7 +197,7 @@ class OnlineSession(WalletSession):
 
     def _save_balance(self,address,tip,jobs):
         from tempfile import NamedTemporaryFile
-        bal=balance_for(address,tip)
+        bal=self._balance(address,tip)
         fields=dict(spendable_next_block_atoms=str(bal.spendable_next_block),immature_atoms=str(bal.immature),
                     height=tip.height,last_block=tip.block_id.hex())
         # Only publish a completed, locally verified snapshot. Cache is display-only.
@@ -237,7 +265,7 @@ class OnlineSession(WalletSession):
                                         self._update(sync_height=journal.chain.entries[journal.chain.tip].height,sync_cursor=cursor)
                             if self.stop_event.is_set():return
                             with self.payment_lock:
-                                if _default_address(self.wallet_path)!=address:raise ValueError("Identitas wallet berubah; buka ulang wallet.")
+                                if self._wallet_address()!=address:raise ValueError("Identitas wallet berubah; buka ulang wallet.")
                                 jobs=self.basket.reconcile(address,journal.chain,journal,node.GENESIS)
                                 self._save_balance(address,journal.chain.entries[journal.chain.tip],jobs)
                                 self._update(recent_outputs=self.history.refresh(address,journal.chain,journal,node.GENESIS))
@@ -281,9 +309,11 @@ class OnlineSession(WalletSession):
         directory=self.directory.resolve()
         if directory!=default_data_dir("discovery").resolve():
             snapshot["miner_data_dir"]=str(directory)
-        activation = pow_chain_candidate.ONLINE_WALLET_ACTIVATION_HEIGHT
-        return dict(snapshot,wallet_exists=True,address=address,network="online",transfer_available=bool(snapshot.get("balance_verified")),
-                    hashed_recipients_enabled=self._ready(address) and activation is not None and self.tip.height+1>=activation,
+        upgrade_active = self._upgrade_active(address)
+        return dict(snapshot,wallet_exists=True,address=address,network="online",
+                    transfer_available=bool(snapshot.get("balance_verified")) and (not self.pq_wallet or upgrade_active),
+                    hashed_recipients_enabled=upgrade_active,
+                    pq_wallet=self.pq_wallet, wallet_file=self.wallet_path.name,
                     miner_platform="windows" if os.name=="nt" else "posix")
 
     def call(self,action,data,**kwargs):
@@ -295,14 +325,22 @@ class OnlineSession(WalletSession):
                     password=data.get("password")
                     if not isinstance(password,str) or not password or password!=data.get("confirmation"):
                         raise ValueError("Kata sandi wallet tidak valid.")
-                    wallet=create_wallet(self.wallet_path,password.encode())
+                    if self.pq_wallet:
+                        from .pq_wallet import SpendWallet, create_wallet as create_pq
+                        wallet = SpendWallet(create_pq(self.directory, password.encode()))
+                    else:
+                        wallet=create_wallet(self.wallet_path,password.encode())
                 elif action=="open":
                     wallet=self.unlock(data.get("password"))
                 else:
                     current,replacement=data.get("password"),data.get("replacement")
                     if not isinstance(current,str) or not isinstance(replacement,str) or replacement!=data.get("confirmation"):
                         raise ValueError("Kata sandi baru tidak valid.")
-                    wallet=change_wallet_password(self.wallet_path,current.encode(),replacement.encode())
+                    if self.pq_wallet:
+                        from .pq_wallet import change_wallet_password as change_pq_password
+                        wallet = change_pq_password(self.directory, current.encode(), replacement.encode())
+                    else:
+                        wallet=change_wallet_password(self.wallet_path,current.encode(),replacement.encode())
                 if self.authenticated_address is not None and wallet.address!=self.authenticated_address:
                     self._invalidate(sync_state="identity_changed")
                     raise ValueError("Identitas wallet berubah; restart wallet.")
@@ -312,7 +350,7 @@ class OnlineSession(WalletSession):
             if action=="password":return {"password_changed":True}
             return self.call("status",{})
         if action in ("send-queue","send-status"):
-            address=_default_address(self.wallet_path)
+            address=self._wallet_address()
             if address!=self.authenticated_address:raise ValueError("Buka wallet dengan kata sandi terlebih dahulu.")
             with self.payment_lock:
                 if self.basket is None:self.basket=Basket(self.directory/"online-payments-v2.sqlite3")
@@ -325,6 +363,8 @@ class OnlineSession(WalletSession):
                         result["wallet_status"]=self._wallet_status(address)
                     return result
                 if not self._ready(address):raise ValueError("Tunggu saldo selesai diverifikasi.")
+                if self.pq_wallet and not self._upgrade_active(address):
+                    raise ValueError("Alamat versi 2 belum aktif pada rantai yang terverifikasi.")
                 amount=data.get("atoms")
                 if not isinstance(amount,str) or not 1<=len(amount)<=16 or not amount.isascii() or not amount.isdecimal() or not 0<int(amount)<=node.CAP:
                     raise ValueError("Jumlah MSV tidak valid.")
@@ -333,7 +373,7 @@ class OnlineSession(WalletSession):
                 previous=next((j for j,_ in rows if j["request_id"]==data.get("request_id")),None)
                 if previous is None:
                     reserved=sum(int(j["atoms"]) for j,_ in rows if j["state"]=="queued")
-                    available=max(0,balance_for(address,self.tip).spendable_next_block-reserved)
+                    available=max(0,self._balance(address,self.tip).spendable_next_block-reserved)
                     if atoms>available:raise InsufficientSpendableBalance(available,atoms)
                 # Bind signing key to displayed address; public metadata is not authority.
                 with wallet_writer(self.directory,timeout=5,lock_name="online-wallet-key.sqlite3"):
@@ -349,12 +389,13 @@ class OnlineSession(WalletSession):
                 return {"send_job":job,"wallet_status":self._wallet_status(address)}
         if action!="status":
             raise ValueError("Operasi Online belum tersedia.")
+        scheme = {"pq_wallet": self.pq_wallet, "wallet_file": self.wallet_path.name}
         if not self.wallet_path.is_file():
-            return {"wallet_exists":False,"network":"online"}
-        try:address=_default_address(self.wallet_path)
-        except ValueError:return {"wallet_exists":True,"needs_open":True,"network":"online"}
+            return {"wallet_exists":False,"network":"online",**scheme}
+        try:address=self._wallet_address()
+        except ValueError:return {"wallet_exists":True,"needs_open":True,"network":"online",**scheme}
         if address!=self.authenticated_address:
-            return {"wallet_exists":True,"needs_open":True,"network":"online","transfer_available":False}
+            return {"wallet_exists":True,"needs_open":True,"network":"online","transfer_available":False,**scheme}
         if self.worker is None:
             if self.basket is None:self.basket=Basket(self.directory/"online-payments-v2.sqlite3")
             cached=self._cached(address)
@@ -387,13 +428,13 @@ class OnlineHandler(Handler):
         except Exception as exc:
             self._json(400,{"error":str(exc)})
 
-def serve(directory,port,peer_urls=(),secure_resume=False):
+def serve(directory,port,peer_urls=(),secure_resume=False,*,pq_wallet=False):
     import webbrowser
     from threading import Thread
     with ThreadingHTTPServer(("127.0.0.1",port),OnlineHandler) as server:
         server.authority="127.0.0.1:"+str(server.server_port)
         server.token=token_urlsafe()
-        server.session=OnlineSession(directory,peer_urls=peer_urls,secure_resume=secure_resume)
+        server.session=OnlineSession(directory,peer_urls=peer_urls,secure_resume=secure_resume,pq_wallet=pq_wallet)
         url="http://"+server.authority+"/"
         print("MAXSAVE Online Wallet: "+url,flush=True)
         Thread(target=webbrowser.open_new_tab,args=(url,),daemon=True).start()

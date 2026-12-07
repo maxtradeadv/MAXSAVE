@@ -220,21 +220,29 @@ spend builders and verified history support candidate transactions in
 staging. ML-DSA spends select at most eight inputs per transaction to
 leave room for repeated witnesses within the block limit.
 
-The wallet web session gates outgoing transfers to hashed recipients
-on the verified chain height. Opening a prepared ML-DSA wallet in the
-standard web session still needs a dedicated signer selection path. Coin needs a reviewed production
-admission policy, and the mobile build must select the versioned ledger
-policy and invalidate incompatible cached chainstate at the coordinated
-height.
+Wallet Online can also open, rotate the password of, and sign with a
+prepared ML-DSA-65 wallet. Use an explicit profile on an ML-DSA-capable
+Python environment:
 
-## Work before activation
+```sh
+.venv-security/bin/python -m maxsave.online --pq-wallet --open --data-dir "$MAXSAVE_PQ_TEST"
+```
 
-1. Finalize versioned outputs and transactions with canonical cross-platform
-   encoding. Preserve legacy replay and define the first valid activation
-   height so desktop, relay and PWA agree.
-2. Extend the isolated migration check to block replay and recovery using
-   self-transfers from legacy outputs to new outputs. Keep legacy spend authorization until those outputs are spent.
-3. Add recipient validation, new key storage and backup restore, mining payout
-   address support, and relay and browser signature verification. Test
-   fragmented balances, change, reorgs, offline replay and full-size frames
-   before releasing an activation.
+The wallet shows the address while public activation is pending and
+enables address copying and spending only after its verified history
+reaches the configured boundary. The optional profile uses a separate
+key file and public address metadata. Mining reward addresses still use
+the legacy format.
+
+Desktop, Coin and the PWA build share the network and activation
+parameters in `maxsave/online-wallet-upgrade.mjs`. Its public activation
+height is null. The relay validates package shapes once an activation
+height is configured. The desktop and PWA use verified block height to
+enforce eligibility and validate signatures. The Mobile build includes
+the configured policy in its checkpoint revision.
+
+Before assigning a public height, stage the exact release builds across
+Wallet Online, Coin and Mobile. Verify replay, conversion of balances,
+receipt history and payment with change at the same boundary. Make the
+ML-DSA-capable desktop runtime available to miners and validating nodes
+before the first version 2 transaction reaches the public chain.

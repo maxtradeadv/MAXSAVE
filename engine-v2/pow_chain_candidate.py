@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
+import json
 import sys
 from pow_header_candidate import ResearchHeader, MAX_TARGET, epoch_key, verify_proof
 from difficulty_60_candidate import WINDOW, next_normal_target, eligible_now, work, adaptive_target, ADAPTIVE_WINDOW
@@ -110,14 +111,33 @@ from types import MappingProxyType
 from maxsave.ledger import LedgerState,Coin,_payload,_apply_transaction,MATURITY
 from maxsave.annual_emission import calendar_reward,reward,CAP,YEAR_SECONDS,HORIZON_SECONDS,INTERVAL_SECONDS
 from maxsave.versioned_spend import apply_versioned_transaction
+from maxsave.hashed_spend import ensure_ml_dsa_backend
 
 ONLINE_ANCHOR=sha256(b"MAXSAVE-v2-public-preview:randomx-v2:annual-2pct:60s").digest()
 CALENDAR_ACTIVATION=1795647480
 # Existing online blocks through height 69 use historical rules.
 ADAPTIVE_ACTIVATION_HEIGHT=80
-ONLINE_WALLET_ACTIVATION_HEIGHT=None
+# The browser and relay import this module. Python reads its JSON literal.
+_upgrade_text = (Path(__file__).resolve().parents[1] / "maxsave" /
+                 "online-wallet-upgrade.mjs").read_text(encoding="utf-8").strip()
+_upgrade_prefix = "export default "
+if not _upgrade_text.startswith(_upgrade_prefix) or not _upgrade_text.endswith(";"):
+    raise ValueError("invalid online wallet upgrade module")
+_wallet_upgrade = json.loads(_upgrade_text[len(_upgrade_prefix):-1])
+ONLINE_WALLET_ACTIVATION_HEIGHT = _wallet_upgrade["activation_height"]
+if (_wallet_upgrade["genesis"] != ONLINE_ANCHOR.hex()
+        or (ONLINE_WALLET_ACTIVATION_HEIGHT is not None
+            and (type(ONLINE_WALLET_ACTIVATION_HEIGHT) is not int
+                 or ONLINE_WALLET_ACTIVATION_HEIGHT < 1
+                 or ONLINE_WALLET_ACTIVATION_HEIGHT > (1 << 53) - 1))):
+    raise ValueError("invalid online wallet upgrade parameters")
 
 class ConsensusChain(ResearchChain):
+    def __init__(self, anchor_id, *args, **kwargs):
+        super().__init__(anchor_id, *args, **kwargs)
+        if self.anchor_id == ONLINE_ANCHOR and ONLINE_WALLET_ACTIVATION_HEIGHT is not None:
+            ensure_ml_dsa_backend()
+
     def calendar_active(self,parent):
         # Preserve all pre-activation Online settlements and PoW on replay.
         return self.anchor_id!=ONLINE_ANCHOR or parent.timestamp>=CALENDAR_ACTIVATION or parent.height>=1024

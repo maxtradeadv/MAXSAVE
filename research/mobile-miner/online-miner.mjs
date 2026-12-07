@@ -1,6 +1,7 @@
 // Explicit foreground opt-in. All accepted blocks use actual consensus and proof.
 import {HeaderChain,hex,unhex,sha,concat,bytes,integer} from "./header-chain.mjs";
 import {nextLedger,balance,selectPackages} from "./ledger.mjs";
+import {onlineWalletPolicy} from "./online-wallet-policy.mjs";
 import {openCache,OUTBOX_LIMIT} from "./block-cache.mjs";
 import {dualAllowed,keepDual,proofPair} from "./worker-policy.mjs";
 import {replayPair} from "./parallel-replay.mjs";
@@ -8,6 +9,7 @@ import {GATEWAY_BASES,createGatewayClient,readGatewayJSON} from "./gateways.mjs"
 import {chainstateCache} from "./chainstate-cache.mjs";
 import {cachedProofVerifier} from "./proof-cache.mjs";
 import {createProofWorker} from "./proof-worker-client.mjs";
+const verifyLedger = (chain,parent,payload,id) => nextLedger(chain,parent,payload,id,onlineWalletPolicy);
 const enc=new TextEncoder(),now=()=>BigInt(Math.floor(Date.now()/1000));
 const b64=b=>btoa(Array.from(b,x=>String.fromCharCode(x)).join(""));
 const from64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
@@ -141,7 +143,7 @@ async function run(state,address){
  const verifyProof=(key,raw)=>lookupProof?lookupProof(key,raw,hash):hash(key,raw);
  const verifyExtra=(key,raw)=>lookupProof?lookupProof(key,raw,extraHash):extraHash(key,raw);
  let dual=dualAllowed(state.dual,navigator.deviceMemory,navigator.hardwareConcurrency);
- const fresh=await HeaderChain.create(verifyProof,nextLedger);
+ const fresh=await HeaderChain.create(verifyProof,verifyLedger);
  chain=fresh;
  if(warm&&warm.chain.id===fresh.id&&warm.gateway===gateway.base()){chain=warm.chain;cursor=warm.cursor;chain.hash=verifyProof;}
  warm=null;
@@ -214,7 +216,7 @@ async function run(state,address){
   }
   check();online=true;report();lastSync=performance.now();
   await persistVerifiedProgress(true);
-  const retained=new HeaderChain(chain.id,verifyProof,nextLedger);retained.entries=new Map(chain.entries);retained.tip=chain.tip;warm={chain:retained,cursor,gateway:gateway.base()};
+  const retained=new HeaderChain(chain.id,verifyProof,verifyLedger);retained.entries=new Map(chain.entries);retained.tip=chain.tip;warm={chain:retained,cursor,gateway:gateway.base()};
   return true;
  }
  storage=await cacheOpening;
@@ -253,7 +255,7 @@ async function run(state,address){
    await persistVerifiedProgress(true);
   }catch(e){
    check();m.checkpointStatus="Replay cache gagal · "+(e.name||"Error");try{await cache.clear();}catch{cache=null;}
-   chain=await HeaderChain.create(verifyProof,nextLedger);cursor=0;savedCursor=0;
+   chain=await HeaderChain.create(verifyProof,verifyLedger);cursor=0;savedCursor=0;
   }
  }
  if(storage){
@@ -295,7 +297,7 @@ async function run(state,address){
  async function paymentPayload(parent){
   if(pendingPayload?.parent===parent.id&&performance.now()-pendingPayload.at<10000)return pendingPayload.payload;
   const packages=[];let after=0;
-  if(!online)return selectPackages(parent,packages,chain.id,address);const deadline=performance.now()+3000;
+  if(!online)return selectPackages(parent,packages,chain.id,address,onlineWalletPolicy);const deadline=performance.now()+3000;
   try{
    for(let page=0;page<8;page++){
     check();
@@ -317,7 +319,7 @@ async function run(state,address){
     }
    }
   }catch{check();}
-  check();const payload=await selectPackages(parent,packages,chain.id,address);check();pendingPayload={parent:parent.id,at:performance.now(),payload};return payload;
+  check();const payload=await selectPackages(parent,packages,chain.id,address,onlineWalletPolicy);check();pendingPayload={parent:parent.id,at:performance.now(),payload};return payload;
  }
  m.workerMode=dual?"2 (experimental)":"1";
  if(state.dual&&!dual)m.workerMode="1 (memory/CPU gate)";
@@ -355,7 +357,7 @@ async function run(state,address){
     m.discovered++;if(online)await sync();check();
     if(chain.tip!==parent.id){m.stale++;break;}
     if(!online&&!storage)break;
-    const trial=new HeaderChain(chain.id,verifyProof,nextLedger);trial.entries=new Map(chain.entries);trial.tip=chain.tip;
+    const trial=new HeaderChain(chain.id,verifyProof,verifyLedger);trial.entries=new Map(chain.entries);trial.tip=chain.tip;
     const entry=await trial.accept(raw,payload,now());check();
     const row={id:entry.id,height:entry.height,data:b64(concat(raw,payload))};
     if(storage)await storage.queue(row);
