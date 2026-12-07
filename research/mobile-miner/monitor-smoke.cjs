@@ -79,15 +79,20 @@ async function run() {
     execFileSync("python3", [process.argv[3], root]);
     const fixture = await archiveFixture(root);
     let apiUnavailable = true, originUnavailable = false;
+    let statusGate, secondPageGate;
     const apiRequests = [];
-    server = http.createServer((request, response) => {
+    server = http.createServer(async (request, response) => {
       const url = new URL(request.url, "http://localhost");
       if (url.pathname.startsWith("/api/")) {
         apiRequests.push([request.method, request.url]);
+        const statusRequest = url.pathname === "/api/v2/status";
+        const after = Number(url.searchParams.get("after"));
+        if (statusRequest && statusGate) await statusGate.promise;
+        if (!statusRequest && after === 1 && secondPageGate) await secondPageGate.promise;
         if (apiUnavailable) { response.writeHead(502).end(); return; }
-        const result = url.pathname === "/api/v2/status"
+        const result = statusRequest
           ? {genesis: fixture.genesis, database_ok: true, emission_version: 4, cached_blocks: fixture.rows.length}
-          : {blocks: fixture.rows.filter(row => row.seq > Number(url.searchParams.get("after")))};
+          : {blocks: fixture.rows.filter(row => row.seq > after).slice(0, 1)};
         response.writeHead(200, {"Content-Type": "application/json"}).end(JSON.stringify(result));
         return;
       }
@@ -117,13 +122,26 @@ async function run() {
         page.on("pageerror", error => errors.push(error.message));
         await page.goto(url + "/monitor/");
         await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+        const progress = page.getByRole("progressbar", {name: "Progres verifikasi arsip"});
+        statusGate = Promise.withResolvers();
         await page.locator("#address").fill(publicAddress);
         await page.getByRole("button", {name: "Pantau"}).click();
-        await page.getByText("Arsip jaringan belum dapat diverifikasi.", {exact: false}).waitFor();
+        await progress.waitFor();
+        assert.equal(await progress.getAttribute("value"), null);
+        assert.match(await page.locator("#network-status").textContent(), /Menghubungi relay/);
+        statusGate.resolve();
+        await page.getByText("Relay sementara tidak tersedia (HTTP 502).", {exact: false}).waitFor();
+        assert.equal(await progress.count(), 0);
         assert.ok(await page.locator("#network-figure").isHidden());
         apiUnavailable = false;
+        secondPageGate = Promise.withResolvers();
         await page.getByRole("button", {name: "Perbarui"}).click();
+        await page.getByText("Memuat dan memverifikasi arsip · 1 dari 4 frame.").waitFor();
+        assert.equal(await progress.getAttribute("value"), "1");
+        assert.equal(await progress.getAttribute("max"), "4");
+        secondPageGate.resolve();
         await page.getByText("Snapshot relay terverifikasi", {exact: false}).waitFor();
+        assert.equal(await progress.count(), 0);
         assert.equal(await page.locator(".chart-legend").count(), 2);
         assert.equal(await page.locator(".chart-legend .blocks-key").first().textContent(), "Blok kumulatif");
         assert.equal(await page.locator(".chart-legend .reward-key").first().textContent(), "Reward kumulatif (MSV)");
@@ -144,8 +162,12 @@ async function run() {
         assert.ok(apiRequests.some(([, route]) => route === "/api/v2/blocks?after=0"));
         assert.ok(apiRequests.every(([method, route]) => method === "GET" && !route.includes(publicAddress)));
         await page.waitForFunction(() => !document.getElementById("refresh").disabled);
-        originUnavailable = true;
         apiUnavailable = true;
+        await page.getByRole("button", {name: "Perbarui"}).click();
+        await page.getByText("Relay sementara tidak tersedia (HTTP 502). Menampilkan snapshot terverifikasi.").waitFor();
+        assert.ok(await page.locator("#network-chart").isVisible());
+        await page.waitForFunction(() => !document.getElementById("refresh").disabled);
+        originUnavailable = true;
         await page.goto(url + "/monitor");
         await page.getByText("Snapshot terverifikasi dari perangkat ini.").waitFor();
         assert.equal(page.url(), url + "/monitor/");
@@ -156,8 +178,10 @@ async function run() {
         await page.getByRole("button", {name: "Pantau"}).click();
         await page.getByText("Masukkan alamat publik MAXSAVE yang valid.").waitFor();
         assert.deepEqual(errors, []);
-        console.log(engine.name(), "PASS: daily dual-axis charts, annual estimate, privacy and cached outage");
+        console.log(engine.name(), "PASS: load progress, relay errors, daily charts, privacy and cached outage");
       } finally {
+        statusGate?.resolve();
+        secondPageGate?.resolve();
         await browser.close();
       }
     }
