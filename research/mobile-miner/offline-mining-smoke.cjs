@@ -99,6 +99,11 @@ async function run(){
     await start();
     await page.waitForFunction(()=>document.querySelector("#online-status").textContent.includes("Mining lokal"),null,{timeout:20000});
     assert.ok((await page.evaluate(pending,genesis)).includes(offlineId));
+    await page.waitForFunction(() => {
+     const job = document.querySelector("#online-status").textContent.match(/Mining lokal.*blok (\d+)$/);
+     const height = document.querySelector("#online-height").textContent.match(/^(\d+) · lokal$/);
+     return job && height && Number(job[1]) === Number(height[1]) + 1;
+    }, null, {timeout: 10000});
     await page.waitForFunction(()=>Number(document.querySelector("#hashes").textContent)>0);
     online=true;originUnavailable=false;
     if(browserOffline)await page.context().setOffline(false);
