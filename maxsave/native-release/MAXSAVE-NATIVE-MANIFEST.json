@@ -1,0 +1,8 @@
+{
+  "commit": "2e949b863f5611b224f6b978e07b2d82463a47f7",
+  "sha256": {
+    "maxsave-engine-linux-x64.zip": "2c13f26f72dcb63f6933a40810eff749db16bc29c8ae463aec5507dc825e5ce6",
+    "maxsave-engine-macos-x64.zip": "b0f2683943424e689e9ca5d93ea10be629b746ff8e3aaa2734e7c72223a75ab1",
+    "maxsave-engine-windows-x64.zip": "92a77cb78383464c8ca7dcf4c249eec151cdf596f398577d40c1d6b2e33a13e4"
+  }
+}

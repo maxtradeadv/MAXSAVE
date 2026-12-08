@@ -28,85 +28,9 @@ def native_path():
     return ROOT/name
 
 def ensure_native():
-    import platform
-    import hashlib
-    import io
-    import tempfile
-    import urllib.request
-    import zipfile
-    target=native_path()
-    if platform.machine().lower() not in ("x86_64","amd64"):
-        raise RuntimeError("Paket MAXSAVE untuk arsitektur ini belum tersedia.")
-    packages={
-        "Darwin":("macos-x64","7de89364fe3df3ab708f67709d715d085628a70115200662944c446704bf91ee"),
-        "Linux":("linux-x64","828d5336ceb06808fcc20d8dca0e8720a84d05473892993199dc2ebc146a166e"),
-        "Windows":("windows-x64","b0527d5c38d7267e1cc8c2f6ea924d786f2c652f3c94cac58becd28b11d3272e")}
-    if platform.system() not in packages:raise RuntimeError("Sistem operasi belum didukung.")
-    variant,digest=packages[platform.system()]
-    url="https://github.com/maxtradeadv/MAXSAVE/releases/download/miner-ebc61d8d3d50/maxsave-engine-"+variant+".zip"
-    # Keep the pinned release archive, not a mutable local checksum sidecar.
-    # A pre-existing executable alone is never accepted as proof of provenance.
-    archive_path=target.with_name("maxsave-engine-"+variant+".verified.zip")
-    def valid(data):
-        return len(data)<=2_000_000 and hashlib.sha256(data).hexdigest()==digest
-    # Cache is convenience only. Every source is checked against the code-pinned digest.
-    shared=Path.home()/".cache"/"maxsave"/"native"/digest/archive_path.name
-    def read_archive(path):
-        try:
-            if path.is_symlink() or not path.is_file():return b""
-            with path.open("rb") as handle:return handle.read(2_000_001)
-        except OSError:return b""
-    def save_archive(path,data):
-        path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
-        with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as handle:
-            temporary=Path(handle.name)
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
-        try:os.replace(str(temporary),str(path))
-        finally:
-            if temporary.exists():temporary.unlink()
-    data=read_archive(archive_path)
-    if not valid(data):
-        for candidate in (shared,Path.home()/"Downloads"/("maxsave-engine-"+variant+".zip")):
-            data=read_archive(candidate)
-            if valid(data):
-                print("Menggunakan paket engine MAXSAVE lokal terverifikasi.",flush=True)
-                break
-    if not valid(data):
-        print("Mengunduh engine MAXSAVE...",flush=True)
-        try:
-            with urllib.request.urlopen(url,timeout=60) as response:
-                data=response.read(2_000_001)
-        except OSError as exc:
-            raise RuntimeError("Engine tidak dapat diunduh. Simpan ZIP resmi di Downloads atau cache checkout; SHA-256 tetap wajib. "+str(exc)) from exc
-        if not valid(data):
-            raise RuntimeError("Paket engine MAXSAVE gagal verifikasi checksum.")
-    if not valid(read_archive(archive_path)):save_archive(archive_path,data)
-    # Shared cache failure must not prevent using a verified checkout.
-    try:
-        if not valid(read_archive(shared)):save_archive(shared,data)
-    except OSError:
-        print("Cache engine bersama tidak tersedia; menggunakan cache checkout.",flush=True)
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        item=archive.getinfo(target.name)
-        if item.file_size>5_000_000:raise RuntimeError("Ukuran engine tidak valid.")
-        binary=archive.read(item)
-    if target.is_file() and not target.is_symlink():
-        with target.open("rb") as handle:existing=handle.read(5_000_001)
-        if existing==binary:
-            if os.name!="nt":target.chmod(0o700)
-            return target
-    # Replace unexpected local bytes only with the independently pinned archive member.
-    with tempfile.NamedTemporaryFile(dir=ROOT,delete=False) as tmp:
-        temporary=Path(tmp.name)
-        tmp.write(binary)
-    try:
-        if os.name!="nt":temporary.chmod(0o700)
-        os.replace(str(temporary),str(target))
-    finally:
-        if temporary.exists():temporary.unlink()
-    return target
+    from .native_release import install_native
+    return install_native(native_path())
+
 
 class OnlineSession(WalletSession):
     def __init__(self,key_directory,peer_urls=(),secure_resume=False,*,pq_wallet=False):
