@@ -128,6 +128,8 @@ jobs:
             }
           });
           NODE
+      - name: Check Coin and wallet translation coverage
+        run: node --test tests/web-localization.test.cjs
       - name: Test coin cloud backend
         run: node --test relay/worker.test.mjs
       - name: Install local Durable Object runtime

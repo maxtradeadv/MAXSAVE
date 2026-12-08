@@ -8,23 +8,39 @@ const localized = Array.from(document.querySelectorAll("[data-message]"), elemen
   element,
   original: Array.from(element.childNodes, node => node.cloneNode(true))
 }));
+const localizedAttributes = ["aria-label", "alt"].flatMap(attribute =>
+  Array.from(document.querySelectorAll(`[data-message-${attribute}]`), element => ({
+    element, attribute, key: element.getAttribute(`data-message-${attribute}`),
+    original: element.getAttribute(attribute)
+  }))
+);
 
 function message(key, fallback) {
-  return messages[key][languages.indexOf(language.value)] ?? fallback;
+  return messages[key]?.[languages.indexOf(language.value)] ?? fallback;
+}
+
+function localizedNodes(translation, original) {
+  if (translation === null) return original.map(node => node.cloneNode(true));
+  const slots = original.filter(node => node.nodeType === Node.ELEMENT_NODE);
+  return translation.split(/\{(\d+)\}/).map((part, index) => {
+    if (index % 2 === 0) return part;
+    const node = slots[Number(part)].cloneNode(true);
+    if (node.dataset.inlineMessage) node.textContent = message(node.dataset.inlineMessage, node.textContent);
+    return node;
+  });
 }
 
 function setLanguage(value) {
   language.value = languages.includes(value) ? value : "id";
   document.documentElement.lang = language.value;
   document.documentElement.dir = language.value === "ar" ? "rtl" : "ltr";
-  document.title = "MAXSAVE (MSV) — " + message("title", "Koin untuk semua");
+  const title = message("title", "Koin untuk semua").replace("{0}", " ").replace("{1}", "");
+  document.title = "MAXSAVE (MSV) — " + title;
   for (const {element, original} of localized) {
-    const translation = message(element.dataset.message, null);
-    if (translation === null) {
-      element.replaceChildren(...original.map(node => node.cloneNode(true)));
-    } else {
-      element.textContent = translation;
-    }
+    element.replaceChildren(...localizedNodes(message(element.dataset.message, null), original));
+  }
+  for (const {element, attribute, key, original} of localizedAttributes) {
+    element.setAttribute(attribute, message(key, original));
   }
   status.textContent = "";
 }

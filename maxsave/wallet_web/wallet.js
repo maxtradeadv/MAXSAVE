@@ -12,6 +12,7 @@ const labels = Array.from(document.querySelectorAll("[data-en]"), element => ({
 const codeTag = /<code>(.*?)<\/code>/g;
 const t = (id, en) => language.value === "id" ? id :
   translations[en]?.[languageCodes.indexOf(language.value)] ?? en;
+const formatMessage = (id, en, ...values) => t(id, en).replace(/\{(\d+)\}/g, (_, index) => values[Number(index)]);
 
 function setLanguage(value) {
   language.value = ["en", ...languageCodes].includes(value) ? value : "id";
@@ -147,8 +148,7 @@ function transferDetails(job) {
   if (!job.recipient || !job.atoms) return "";
   const date = formatTransactionTime(job.submitted_at) ||
     t("Waktu pengiriman tidak tercatat", "Submission time unavailable");
-  return date + " · " + formatMsv(job.atoms) +
-    t(" ke ", " to ") + job.recipient;
+  return formatMessage("{0} · {1} ke {2}", "{0} · {1} to {2}", date, formatMsv(job.atoms), job.recipient);
 }
 
 function showHistory(data) {
@@ -209,7 +209,9 @@ function showHistory(data) {
   }
 }
 
+let visibleWallet;
 function show(data) {
+  visibleWallet = data;
   if (data.sync !== undefined) showRelay(data.sync);
   document.querySelector("#network-label").textContent = data.network === "online" ? "MAXSAVE · MSV" : data.network === "discovery-testnet" ?
     t("Testnet Discovery · MSV uji", "Discovery testnet · Test MSV") :
@@ -290,8 +292,12 @@ function show(data) {
   const receipt = document.querySelector("#receipt");
   if (pending) receipt.hidden = true;
   if (data.recipient_balance) {
-    receipt.textContent = "Transfer " + formatMsv(data.confirmed_transfer.atoms) + t(" masuk ke blok ", " was recorded in block ") + data.confirmed_transfer.height +
-      t(". Saldo penerima yang tersedia: ", ". Available recipient balance: ") + formatMsv(data.recipient_balance.spendable_next_block_atoms) + ".";
+    receipt.textContent = formatMessage(
+      "Transfer {0} masuk ke blok {1}. Saldo penerima yang tersedia: {2}.",
+      "Transfer of {0} recorded in block {1}. Available recipient balance: {2}.",
+      formatMsv(data.confirmed_transfer.atoms), data.confirmed_transfer.height,
+      formatMsv(data.recipient_balance.spendable_next_block_atoms)
+    );
     receipt.hidden = false;
   }
 }
@@ -306,6 +312,22 @@ function showExpiredSession() {
   status.textContent = t("Sesi wallet sudah berakhir. Muat ulang halaman sebelum mengirim.",
                          "The wallet session has ended. Reload the page before sending.");
   document.querySelector("#session-recovery").hidden = false;
+}
+
+function walletError(message) {
+  switch (message) {
+    case "Wallet tidak bisa dibuka. Periksa kata sandi.":
+      return t("Wallet tidak bisa dibuka. Periksa kata sandi.", "The wallet could not be opened. Check the password.");
+    case "Wallet ML-DSA-65 tidak bisa dibuka. Periksa kata sandi dan dukungan cryptography.":
+      return t("Wallet ML-DSA-65 tidak bisa dibuka. Periksa kata sandi dan dukungan cryptography.",
+               "The ML-DSA-65 wallet could not be opened. Check the password and cryptography support.");
+    case "Wallet sudah ada.":
+      return t("Wallet sudah ada.", "The wallet already exists.");
+    case "Data lokal tidak dapat dibaca atau disimpan.":
+      return t("Data lokal tidak dapat dibaca atau disimpan.", "Local data could not be read or saved.");
+    default:
+      return message || t("Operasi gagal.", "Operation failed.");
+  }
 }
 
 async function request(action, body, signal) {
@@ -324,7 +346,7 @@ async function request(action, body, signal) {
     throw error;
   }
   if (!response.ok) {
-    const error = new Error(data.error || t("Operasi gagal.", "Operation failed."));
+    const error = new Error(walletError(data.error));
     if (data.code === "insufficient_spendable_balance") {
       error.insufficientBalance = true;
       error.message = insufficientBalance(data.available_atoms, data.requested_atoms);
@@ -339,6 +361,7 @@ async function request(action, body, signal) {
 let sendQueued = false;
 let checkingSend = false;
 let lastSendJob;
+let visibleSendJob = null;
 let activeRequestId;
 let reviewedTransfer = null;
 const sendForm = document.querySelector("#send");
@@ -349,6 +372,14 @@ const confirmationButton = confirmationForm.querySelector('button[type="submit"]
 const confirmationPassword = confirmationForm.elements.namedItem("password");
 const sendProgress = document.querySelector("#send-progress");
 const passwordStatus = document.querySelector("#password-status");
+let passwordChanged = false;
+
+function showPasswordChanged() {
+  passwordStatus.textContent = t(
+    "Kata sandi berhasil diganti. Gunakan kata sandi baru untuk transfer berikutnya.",
+    "Password changed. Use the new password for your next transfer."
+  );
+}
 
 function updateTransferButtons() {
   sendButton.disabled = confirmationButton.disabled = !transferReady || sendQueued || busy || sessionExpired;
@@ -379,6 +410,7 @@ function requestId() {
 }
 
 function showSendNotice(state, message) {
+  visibleSendJob = null;
   sendProgress.dataset.state = state;
   sendProgress.textContent = message;
   sendProgress.hidden = false;
@@ -396,7 +428,10 @@ function showSendJob(job, force = false) {
   if (reviewedTransfer && (sendQueued || reviewWasAccepted)) closeTransferReview();
   updateTransferButtons();
   sendProgress.hidden = !job;
-  if (!job) return;
+  if (!job) {
+    visibleSendJob = null;
+    return;
+  }
 
   let message;
   if (sendQueued) {
@@ -415,6 +450,7 @@ function showSendJob(job, force = false) {
   }
   const details = transferDetails(job);
   showSendNotice(job.state, details ? details + " · " + message : message);
+  visibleSendJob = job;
 }
 
 async function requestWithDeadline(action, body, timeout) {
@@ -439,6 +475,7 @@ async function call(action, body) {
                                  "Checking the password before queuing the transfer…"));
   }
   if (action === "password") {
+    passwordChanged = false;
     passwordStatus.textContent = t("Memeriksa kata sandi…", "Checking the password…");
     passwordStatus.hidden = false;
   }
@@ -446,9 +483,8 @@ async function call(action, body) {
   try {
     const data = action === "send" ? await requestWithDeadline("send-queue", body, 12000) : await request(action, body);
     if (action === "password") {
-      passwordStatus.textContent = t(
-        "Kata sandi berhasil diganti. Gunakan kata sandi baru untuk transfer berikutnya.",
-        "Password changed. Use the new password for your next transfer.");
+      passwordChanged = true;
+      showPasswordChanged();
     } else if (action !== "send") {
       show(data);
     }
@@ -606,13 +642,14 @@ language.addEventListener("change", () => {
   }
   setLanguage(language.value);
   if (atoms) amount.value = formatAmount(atoms);
-  renderTransferReview();
+  if (visibleWallet) show(visibleWallet);
+  if (visibleSendJob) showSendJob(visibleSendJob);
+  if (passwordChanged) showPasswordChanged();
   try {
     localStorage.setItem("maxsave.wallet.language", language.value);
   } catch {
     // The choice still applies to the current tab.
   }
-  renderedHistory = "";
   if (sessionExpired) showExpiredSession();
   else call("status", {});
 });
@@ -634,9 +671,8 @@ setInterval(async () => {
       sendQueued = false;
       activeRequestId = undefined;
       updateTransferButtons();
-      sendProgress.dataset.state = "failed";
-      sendProgress.textContent = t("Status antrean hilang. Periksa riwayat sebelum mengirim ulang.",
-                                  "Queue status is unavailable. Check history before sending again.");
+      showSendNotice("failed", t("Status antrean hilang. Periksa riwayat sebelum mengirim ulang.",
+                                 "Queue status is unavailable. Check history before sending again."));
     }
   } catch (error) {
     if (error.sessionExpired) showExpiredSession();
