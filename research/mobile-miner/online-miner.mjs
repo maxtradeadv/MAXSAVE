@@ -198,9 +198,9 @@ async function run(state,address){
   if(online)retryDelay=SYNC_INTERVAL_MS;
   nextSync=performance.now()+retryDelay;
   if(!online)retryDelay=Math.min(retryDelay*2,MAX_SYNC_RETRY_MS);
-  // Cache replay and a partially received page can advance the verified tip
-  // before a relay failure. Show that local tip even when the API cannot reply.
-  report();
+  // Cache replay can advance the verified tip even when the relay fails.
+  // Keep a previously saved balance until the session has a verified tip.
+  if(online||chain.tip!==chain.id)report();
  }
  async function sync(){
   for(;;){
