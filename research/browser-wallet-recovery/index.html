@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; form-action 'none'">
+  <title>Pemulihan cadangan wallet browser MAXSAVE</title>
+  <link rel="stylesheet" href="../../pwa/styles.css">
+  <script src="./recovery.js" defer></script>
+</head>
+<body>
+  <main>
+    <section>
+      <h2>Pemulihan cadangan wallet browser MAXSAVE</h2>
+      <p>Buka cadangan JSON dari halaman wallet browser lama untuk memverifikasi dan menyalin alamat publik. Gunakan <a href="https://coin.maxsave.workers.dev/#wallet-app">Wallet Online di komputer</a> untuk membuka <code>wallet.pem</code>.</p>
+      <p><label for="backup">Cadangan JSON</label><br><input id="backup" type="file" accept=".json,application/json"></p>
+      <p><label for="unlock-password">Kata sandi cadangan</label><br><input id="unlock-password" type="password" autocomplete="current-password"></p>
+      <button id="restore" type="button">Buka cadangan</button>
+      <p id="restore-notice" role="status"></p>
+      <label for="address">Alamat publik</label>
+      <div class="code">
+        <input id="address" size="32" readonly>
+        <button id="copy-address" type="button">Salin alamat</button>
+      </div>
+      <p id="notice" role="status"></p>
+    </section>
+  </main>
+</body>
+</html>

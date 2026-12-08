@@ -1,12 +1,6 @@
 name: Mobile live API diagnostic
 
 on:
-  push:
-    branches: [main, research/mobile-miner]
-    paths: ['.github/workflows/mobile-api-diagnostic.yml']
-  pull_request:
-    branches: [main, research/mobile-miner]
-    paths: ['.github/workflows/mobile-api-diagnostic.yml']
   workflow_dispatch:
 
 permissions:
@@ -44,9 +38,7 @@ jobs:
 
           coin=https://coin.maxsave.workers.dev
           compare_asset pwa/index.html "$coin/" "$results/coin-index.html"
-          for name in wallet.html sw.js; do
-            compare_asset "pwa/$name" "$coin/$name" "$results/coin-$name"
-          done
+          compare_asset pwa/sw.js "$coin/sw.js" "$results/coin-sw.js"
 
           mobile=https://mobile.maxsave.workers.dev
           compare_asset research/mobile-miner/dashboard.html "$mobile/" "$results/index.html"

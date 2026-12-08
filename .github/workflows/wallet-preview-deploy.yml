@@ -82,10 +82,17 @@ jobs:
             if [[ "$attempt" == 6 ]]; then exit 1; fi
             sleep 3
           done
-          for asset in guide-v37.js languages-v33.js sw.js wallet.html wallet-online.js; do
+          for asset in guide-v37.js languages-v33.js sw.js; do
             curl --fail --location --retry 3 --max-time 20 "https://coin.maxsave.workers.dev/$asset" -o "$RUNNER_TEMP/$asset"
             cmp "pwa/$asset" "$RUNNER_TEMP/$asset"
           done
+          coin=https://coin.maxsave.workers.dev
+          for route in wallet wallet/ wallet.html; do
+            redirect=$(curl -fsS --max-time 15 -o /dev/null -w '%{http_code} %{redirect_url}' "$coin/$route")
+            test "$redirect" = "302 $coin/#wallet-app" || { echo "::error::Unexpected wallet redirect for /$route: $redirect"; exit 1; }
+          done
+          status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$coin/wallet-online.js")
+          test "$status" = 404
       - name: Verify live Coin and Mobile connectivity
         if: inputs.pwa_only == false
         run: |

@@ -95,8 +95,9 @@ jobs:
             [scope, offlinePage],
             [new URL("index.html", scope).href, {redirected: true}]
           ]);
+          const listeners = new Map();
           const {files: assets, loadPage} = vm.runInNewContext(read("sw.js") + "\n({files, loadPage})", {
-            self: {registration: {scope}, addEventListener() {}},
+            self: {registration: {scope}, addEventListener(name, listener) { listeners.set(name, listener); }},
             AbortController, Response, URL, setTimeout, clearTimeout,
             async fetch() { throw new TypeError("Offline"); },
             caches: {
@@ -114,6 +115,16 @@ jobs:
           test("offline navigation returns the cached scope root", async () => {
             for (const page of [scope, new URL("index.html", scope)]) {
               assert.equal(await loadPage(new Request(page)), offlinePage);
+            }
+          });
+          test("old wallet URLs redirect to the desktop guide in the installed PWA", async () => {
+            const guide = new URL("#wallet-app", scope).href;
+            for (const path of ["wallet", "wallet/", "wallet.html"]) {
+              const request = {method: "GET", mode: "navigate", url: new URL(path, scope).href};
+              let redirect;
+              listeners.get("fetch")({request, respondWith(response) { redirect = response; }});
+              assert.equal(redirect.status, 302);
+              assert.equal(redirect.headers.get("location"), guide);
             }
           });
           NODE
