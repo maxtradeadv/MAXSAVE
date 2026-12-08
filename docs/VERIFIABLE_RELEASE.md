@@ -75,8 +75,12 @@ python3 scripts/native-release-manifest.py verify FULL_COMMIT RELEASE_DIR TRUSTE
 
 Use `macos-x64` or `windows-x64` for those packages. The verifier checks the
 signature, the expected full commit, and the selected ZIP's SHA-256 without
-extracting or running it. This is an operator-run release step. The online
-wallet loader continues to use its existing pinned ZIP checksums.
+extracting or running it. The online wallet and miner also verify the bundled
+manifest against the pinned official public key before accepting the selected
+ZIP. A verified archive in the checkout, shared cache, or Downloads works
+offline. On a network outage, a locally available archive from the previous
+pinned release can still be used during an upgrade. A download that fails
+the new release checksum cannot trigger this fallback.
 
 ## Run, compare, and recover without the founder account
 

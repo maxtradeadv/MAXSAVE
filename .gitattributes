@@ -1,0 +1,4 @@
+# Release signatures cover the exact manifest bytes on every checkout.
+maxsave/native-release/MAXSAVE-NATIVE-MANIFEST.json text eol=lf
+maxsave/native-release/MAXSAVE-NATIVE-MANIFEST.json.sig binary
+maxsave/native-release/MAXSAVE-RELEASE-PUBLIC.pem text eol=lf
