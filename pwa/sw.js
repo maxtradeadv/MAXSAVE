@@ -2,9 +2,11 @@
 
 const scope = self.registration.scope;
 const prefix = "maxsave-guide:" + scope + ":";
-const cacheName = prefix + "v43";
+const cacheName = prefix + "v44";
 const navigationTimeout = 2500;
 const cachedHome = new URL("./", scope).href;
+const walletGuide = new URL("./#wallet-app", scope);
+const retiredWalletPaths = ["wallet", "wallet/", "wallet.html"].map(path => new URL(path, scope).pathname);
 const files = ["./", "./styles.css", "./guide-v37.js", "./languages-v33.js",
   "./connection-v29.js", "./manifest.webmanifest",
   "./icon-192.png", "./icon-512.png", "./coin.png"];
@@ -40,6 +42,10 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET" || !event.request.url.startsWith(scope)) return;
   const url = new URL(event.request.url);
   if (event.request.mode === "navigate") {
+    if (retiredWalletPaths.includes(url.pathname)) {
+      event.respondWith(Response.redirect(walletGuide.href, 302));
+      return;
+    }
     event.respondWith(loadPage(event.request));
   } else if (files.some((file) => new URL(file, scope).href === url.href)) {
     event.respondWith(caches.open(cacheName).then(async (cache) =>
