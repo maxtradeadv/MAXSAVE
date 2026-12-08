@@ -1,0 +1,31 @@
+# Local interpreters and dependency caches
+/.venv/
+/.venv-*/
+__pycache__/
+*.py[cod]
+node_modules/
+.wrangler/
+.DS_Store
+
+# Generated builds and verified native downloads
+/build-randomx/
+/mobile-preview/
+/upstream-randomx/
+/softfloat/
+/package/
+/packages/
+/dist/
+/maxsave-rx-light
+/maxsave-rx-light.exe
+/maxsave-engine-*.verified.zip
+
+# Local wallet material and journals
+wallet.pem
+wallet-mldsa65.key
+wallet-security-staging.key
+maxsave-wallet-*.json
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+/community-relay-data/

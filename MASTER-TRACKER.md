@@ -1,4 +1,24 @@
-# MAXSAVE combined master tracker — 2026-11-26
+# MAXSAVE Online release tracker
+
+## Current Online audit — 8 December 2026 (WIB)
+
+Baseline `77a0935`. The [Coin PWA](https://coin.maxsave.workers.dev/), [Mobile Miner](https://mobile.maxsave.workers.dev/), and [Monitor](https://mobile.maxsave.workers.dev/monitor/) are publicly available. A live diagnostic matched the Coin homepage and wallet, the Coin service worker, and the Mobile dashboard assets against the source. Both APIs reported the same Online genesis and returned block pages. [Live diagnostic](https://github.com/maxtradeadv/MAXSAVE/actions/runs/47977181483)
+
+| Area | Verified status | Remaining evidence or work |
+| --- | --- | --- |
+| GitHub | 145 PRs reviewed at this baseline, with 56 merged and 89 closed without merge. Issue #99 is open. `main` combines the desktop and Mobile lines. | The issue checklist still contains the original research status. [PR #125](https://github.com/maxtradeadv/MAXSAVE/pull/125) · [Issue #99](https://github.com/maxtradeadv/MAXSAVE/issues/99) |
+| Consensus and relay | RandomX v2, 60-second baseline, 99-year emission, 99 million MSV cap. Coin stores up to 4,096 frames. The inspected status returned 972 cached frames. Clients verify proof and ledger state locally. | A Cloudflare read-quota outage previously blocked the API. The shipped Mobile gateway list contains the same-origin route. Community peer bootstrap was tested over a private tailnet. A publicly reachable independent archive has yet to be verified. [Relay](relay/worker.mjs) · [Gateway configuration](research/mobile-miner/gateways.mjs) |
+| Desktop miner and wallet | A pinned x64 engine package is checked against its source-pinned SHA-256 digest. Linux x64, Intel macOS, and Windows x64 candidates passed CI. Operator logs confirmed live desktop mining and wallet transfers. | Official signing and physical checks of the signed distribution are pending. The desktop package workflow uses a temporary signing key during rehearsal. [Desktop CI](https://github.com/maxtradeadv/MAXSAVE/actions/runs/47746927385) |
+| Wallet security and formats | The desktop wallet supports Argon2id with AES-256-GCM, and ML-DSA-65 transfers are scheduled at block 1,000. The Mobile Miner accepts legacy 64-character hex reward addresses. | End-to-end evidence using a public ML-DSA-65 transfer after activation remains pending. Desktop opens `wallet.pem` and the ML-DSA profile. Browser JSON backups have their own restore page and lack a supported desktop import or spending path. [Activation](maxsave/online-wallet-upgrade.mjs) · [Browser backup](pwa/wallet.html) |
+| Mobile Miner and Monitor | Native/WASM proof parity, browser ledger and transaction parity, offline resume, and incremental progress passed Chromium and WebKit CI. Operator logs show iPhone 12 hashing in Safari and Home Screen, including offline after synchronization. Monitor derives two cumulative charts from the verified archive. | Physical Android and cross-device evidence, an iPhone-mined block accepted on the public chain, and long-duration memory/thermal observations remain pending. The browser verifier caps its index at 10,000 entries. [Mobile CI](https://github.com/maxtradeadv/MAXSAVE/actions/runs/47935732065) |
+
+The public preview is operating. The findings above keep formal release readiness open until the remaining operational, distribution, and device checks have evidence.
+
+## Historical snapshots
+
+The following checkpoints preserve the original test evidence and the status reported at each checkpoint. The Online audit above records the current status.
+
+### 26 November 2026 baseline
 
 Status: **Wallet READY FOR MOBILE INTEGRATION; mobile baseline green; production HOLD.**
 This is a documentation-only snapshot, not authorization to merge or deploy.
