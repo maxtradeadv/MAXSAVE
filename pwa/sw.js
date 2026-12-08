@@ -2,12 +2,12 @@
 
 const scope = self.registration.scope;
 const prefix = "maxsave-guide:" + scope + ":";
-const cacheName = prefix + "v44";
+const cacheName = prefix + "v45";
 const navigationTimeout = 2500;
 const cachedHome = new URL("./", scope).href;
 const walletGuide = new URL("./#wallet-app", scope);
 const retiredWalletPaths = ["wallet", "wallet/", "wallet.html"].map(path => new URL(path, scope).pathname);
-const files = ["./", "./styles.css", "./guide-v37.js", "./languages-v33.js",
+const files = ["./", "./styles.css", "./guide-v38.js", "./languages-v34.js",
   "./connection-v29.js", "./manifest.webmanifest",
   "./icon-192.png", "./icon-512.png", "./coin.png"];
 
