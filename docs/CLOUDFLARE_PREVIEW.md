@@ -4,7 +4,7 @@ Konfigurasi [Wrangler](../wrangler.jsonc) menargetkan Worker `coin` pada
 subdomain akun `maxsave.workers.dev`. URL PWA adalah
 [coin.maxsave.workers.dev](https://coin.maxsave.workers.dev/). Direktori
 asetnya `pwa/`. Wallet Python dan data wallet tetap berjalan di komputer
-masing-masing. Workflow GitHub Actions menjalankan tes dan simulasi deploy.
+masing-masing. [PWA Mobile](https://mobile.maxsave.workers.dev/) dan [Monitor](https://mobile.maxsave.workers.dev/monitor/) memakai paket dari konfigurasi Mobile tersendiri. [Konfigurasi Mobile](../wrangler.mobile.jsonc)
 
 ## Periksa secara lokal
 
@@ -18,39 +18,21 @@ npx --yes wrangler@4.166.0 dev
 
 Buka URL lokal yang dicetak oleh Wrangler. Periksa tampilan dan bahasa,
 instalasi PWA, serta pemuatan ulang tanpa koneksi setelah service worker
-aktif. Jalankan wallet lokal secara terpisah dan periksa tombol **Buka
-Wallet** dengan port bawaan dan port khusus.
+aktif. Jalankan Wallet Online dengan `python -m maxsave.online --open` setelah dependensi Online terpasang, lalu periksa wallet di origin loopback.
 
-## Staging dan publikasi
+## Publikasi Online
 
-Gunakan akun Cloudflare yang mengelola subdomain `maxsave.workers.dev`.
-Login dan periksa akun aktif.
+Rilis publik memakai workflow GitHub Actions dari `main`. Coin memeriksa genesis, relay, dan halaman yang disajikan. Untuk perubahan aset saja, `pwa_only=true` mengharuskan kode Worker dan resource runtime cocok dengan versi aktif sebelum lalu lintas dipindahkan. Mobile membangun ulang WASM dan cache aset, lalu memverifikasi halaman Monitor dan API.
 
 ```bash
-npx --yes wrangler@4.166.0 login
-npx --yes wrangler@4.166.0 whoami
-```
-
-Worker `maxsave-preview` adalah sumber PWA sebelum migrasi. Untuk uji
-perubahan berikutnya, staging memakai
-[maxsave-preview.maxsave.workers.dev](https://maxsave-preview.maxsave.workers.dev/).
-
-```bash
-npx --yes wrangler@4.166.0 deploy --name maxsave-preview
-```
-
-Jalankan deploy dari commit yang ingin dirilis. Perintah berikut membuat
-atau memperbarui Worker `coin` dan memublikasikan semua aset PWA.
-
-```bash
-npx --yes wrangler@4.166.0 deploy
+gh workflow run wallet-preview-deploy.yml --ref main
+gh workflow run mobile-research.yml --ref main -f deploy_mobile=true
+gh workflow run mobile-api-diagnostic.yml --ref main
 ```
 
 Pastikan halaman awal, `sw.js`, `manifest.webmanifest`, dan skrip yang
 dirujuk HTML disajikan dari `coin.maxsave.workers.dev`. Buka URL baru
-secara online sebelum menguji reload offline. Jika PWA lama dipasang
-dari domain staging, pasang ulang dari URL baru agar memakai cache
-dan ikon dari origin baru.
+secara online sebelum menguji reload offline. Publikasi aset dan kesehatan API diperiksa sebagai hasil terpisah. Kuota baca Durable Objects bisa menghentikan API walau halaman berhasil disajikan.
 
 ## Rollback
 

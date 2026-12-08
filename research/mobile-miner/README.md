@@ -1,29 +1,29 @@
 # MAXSAVE Mobile Miner — research tracker
 
-Goal: opt-in CPU mining on iPhone 12 Safari and Android browsers, using the identical RandomX v2 proof and existing network. No mainnet changes until verification.
+Goal: opt-in foreground CPU mining on mobile using the same RandomX v2 proof and Online network as desktop. [Mobile Miner](https://mobile.maxsave.workers.dev/) and [Monitor](https://mobile.maxsave.workers.dev/monitor/) are public previews. Builds use `main`.
 
 | ID | Activity | Status | Acceptance |
 |---|---|---|---|
 | M01 | Inspect native engine, header, key and PWA policy | DONE | RandomX V2, 120-byte header, 32-byte epoch key, big-endian digest comparison; pinned upstream aaafe71322df6602c21a5c72937ac284724ae561 |
-| M02 | Isolate mobile experiment | DONE | research/mobile-miner branch; no production deploy |
+| M02 | Isolate mobile experiment | DONE | Experiment began on `research/mobile-miner`. [PR #125](https://github.com/maxtradeadv/MAXSAVE/pull/125) consolidated the release source on `main`. |
 | M03 | WASM light-mode build feasibility | DONE | Compile pinned upstream without native JIT or assembly; report unsupported floating-point semantics rather than alter proof |
 | M04 | Native/WASM parity | INITIAL 8/8 PASS | Identical hashes for native vectors and varied headers, keys, nonces; include floating-point rounding edge cases |
 | M05 | Safari worker benchmark | BROWSER CI PASS | Explicit user start/stop, one worker, memory and responsiveness; no hidden/background mining |
-| M06 | Browser consensus verifier | HEADER PARITY PASS; LEDGER PENDING | Independently validate history, cumulative work, difficulty activation, reward and epoch key |
-| M07 | Mobile job and submission | TODO | Construct canonical payload/header; reject stale or invalid proofs; no trusted remote PoW substitution |
-| M08 | Wallet UI integration | TODO | Public address only; no private keys transmitted; verified balance |
-| M09 | Real iPhone 12 test | TODO | Record iOS version, memory, H/s, thermal observations and suspend behavior |
-| M10 | Android and desktop interop | TODO | Cross-client proof, chain and balance parity; reconnect and stop tests |
-| M11 | Production review and deployment | BLOCKED | All parity and safety gates pass; separate review before production merge |
+| M06 | Browser consensus verifier | PASS CI | Header, ledger, reward, difficulty, work, and signed transaction parity. |
+| M07 | Mobile job and submission | PASS CI | Candidate construction, local validation, submission and offline outbox exercised in browser fixtures. An accepted public-chain block originating on a physical phone remains open. |
+| M08 | Wallet address and verified balance | IMPLEMENTED | Miner accepts a public 64-character hex reward address. Monitor accepts legacy hex and valid `msv1…` transfer addresses. Signing stays in Wallet Online. |
+| M09 | Real iPhone 12 test | PARTIAL | Operator reports online and cached offline hashing in Safari and Home Screen. Sustained thermal and memory testing remains open. |
+| M10 | Android and desktop interop | PENDING PHYSICAL TEST | Android device evidence and a transfer independently verified across both clients remain open. |
+| M11 | Public preview deployment | LIVE | Static assets and relay verified. Formal release gates tracked in [MASTER-TRACKER.md](../../MASTER-TRACKER.md). |
 
-Important feasibility risk: RandomX uses dynamic floating-point rounding modes; WebAssembly floating-point instructions use fixed round-to-nearest semantics. A straightforward compilation may fail or produce incorrect hashes. No mining or publishing unless bit-exact proof parity is demonstrated. Light mode requires roughly 256 MiB cache plus VM/runtime overhead. Browser memory limits and foreground suspension must be tested on actual devices. No hashrate estimate yet.
+RandomX uses dynamic floating-point rounding modes. The current build uses SoftFloat for exact parity with native vectors. Light mode needs roughly 256 MiB for the cache plus VM/runtime overhead. Use the [physical iPhone baseline](OPTIMIZATION.md) for device measurements.
 
 Initial scope: isolated research only. No changes to genesis, rewards, existing wallet, relay, production PWA or difficulty.
 
-## Verified progress
-SoftFloat-backed WASM matched all eight native RandomX V2 diagnostic hashes in run 45760127465. This is initial parity, not exhaustive consensus verification. Browser smoke tests and a bounded opt-in benchmark package are now submitted to CI. No deployment to the live network; real iPhone testing remains pending.
+## Early feasibility evidence
+SoftFloat-backed WASM matched all eight native RandomX V2 diagnostic hashes in run 45760127465. Browser smoke tests and a bounded opt-in benchmark package went to CI at this stage.
 
-Browser CI passed Chromium (2.44 H/s) and WebKit (2.31 H/s) on GitHub runners in run 45767013080; these are not iPhone measurements. Header parity passed 2,100 Python reference vectors in run 45779380165 using mock proof to isolate header rules. Reward, transactions, full ledger verification and integrated live RandomX replay remain pending. No production deployment.
+Browser CI passed Chromium (2.44 H/s) and WebKit (2.31 H/s) on GitHub runners in run 45767013080. Header parity passed 2,100 Python reference vectors in run 45779380165 using mock proof to isolate header rules. Integrated proof and ledger coverage followed in [later CI](https://github.com/maxtradeadv/MAXSAVE/actions/runs/47935732065).
 
 ## Independent gateway failover
 

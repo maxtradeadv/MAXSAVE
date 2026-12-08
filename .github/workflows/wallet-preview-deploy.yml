@@ -82,7 +82,7 @@ jobs:
             if [[ "$attempt" == 6 ]]; then exit 1; fi
             sleep 3
           done
-          for asset in guide-v37.js languages-v33.js sw.js wallet.html; do
+          for asset in guide-v37.js languages-v33.js sw.js wallet.html wallet-online.js; do
             curl --fail --location --retry 3 --max-time 20 "https://coin.maxsave.workers.dev/$asset" -o "$RUNNER_TEMP/$asset"
             cmp "pwa/$asset" "$RUNNER_TEMP/$asset"
           done

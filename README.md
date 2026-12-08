@@ -2,17 +2,18 @@
 
 **Dig Smart, Not Just Fast.**
 
-MAXSAVE is an experimental independent Layer-1 cryptocurrency research project exploring CPU-accessible Proof of Work and discovery-style variable mining rewards. **No production consensus, secure randomness mechanism, or mainnet exists yet.** All parameters are proposals subject to research and review.
+MAXSAVE is an independent Layer-1 research project. **MAXSAVE Online** is the public RandomX v2 network used by the desktop tools and Mobile PWA. Its current deployment is a public preview, with final release checks tracked separately.
 
 [Public preview and test evidence](docs/PUBLIC_PREVIEW.md)
 
 ## Gunakan MAXSAVE Online
 
-- [PWA desktop dan wallet](https://coin.maxsave.workers.dev/)
+- [PWA Coin dan panduan desktop](https://coin.maxsave.workers.dev/)
 - [Mining mobile untuk Safari dan Home Screen](https://mobile.maxsave.workers.dev/)
+- [Monitor Mining](https://mobile.maxsave.workers.dev/monitor/)
 - [Panduan instalasi dan Wallet Online](https://coin.maxsave.workers.dev/#install)
 
-Untuk mining RandomX melalui terminal, gunakan checkout default repositori ini dan Python 3.12 atau lebih baru.
+Untuk mining RandomX melalui terminal, gunakan branch `main` dan Python 3.12 atau lebih baru. Paket engine otomatis tersedia untuk Linux x64, macOS Intel, dan Windows x64.
 Wallet dibuka di browser lokal. Setelah wallet terbuka, salin perintah miner yang memuat alamat publik kamu dan jalankan di Terminal lain.
 
 ```bash
@@ -26,16 +27,15 @@ python3 -m venv .venv
 Transfer ML-DSA-65 dijadwalkan mulai blok 1.000. Perbarui checkout dan dependensi
 Online, lalu jalankan ulang wallet, miner, atau peer sebelum blok tersebut.
 Jika `.venv` masih memakai Python lama, buat ulang dengan Python 3.12 atau lebih baru.
-Wallet Ed25519 tetap bisa dipakai dengan alamat dan saldo yang ada.
+Wallet Ed25519 tetap bisa dipakai dengan alamat dan saldo yang ada. Mobile Miner menerima alamat mining hex 64 karakter. Monitor juga bisa mencari alamat transfer `msv1…`.
 
-## Research principles
+## Online parameters and research principles
 
-- Proposed hard cap: **99,000,000 MSV**; any eventual consensus implementation must enforce it.
-- Approximate target horizon: **99 years** at a proposed **120-second** block interval; not a guarantee.
+- Online supply cap: **99,000,000 MSV**, with a **99-year** emission horizon and a **60-second** baseline block interval. Difficulty adjusts the mining pace.
 - Current proposal: no premine, no founder/developer allocation or special mining privileges.
 - Aim for home-CPU accessibility, while acknowledging ASIC resistance cannot be guaranteed.
 - Jackpot rewards must not be grindable through miner-selected nonces, keys, identities or block withholding.
-- No monetary launch, listings, mainnet, or security claims are authorized by this prototype.
+- Formal release readiness and outstanding security and device verification are tracked in [MASTER-TRACKER.md](MASTER-TRACKER.md).
 
 ## Project layout
 

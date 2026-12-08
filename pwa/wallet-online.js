@@ -28,7 +28,7 @@ $("create").onclick=async()=>{
   const backup={format:"MAXSAVE-WEB-WALLET-1",address,iterations,salt:b64(salt),iv:b64(iv),ciphertext:b64(ciphertext)};
   const url=URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:"application/json"}));
   const a=document.createElement("a");a.href=url;a.download="maxsave-wallet-"+address.slice(0,12)+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  $("address").value=address;$("notice").textContent="Cadangan dibuat. Pastikan file berhasil disimpan sebelum mining.";
+  $("address").value=address;$("notice").textContent="Cadangan JSON dibuat. Simpan file dan kata sandi untuk membuka alamat ini kembali di browser.";
  }catch(e){$("notice").textContent="Gagal membuat wallet. Browser perlu mendukung WebCrypto Ed25519: "+e.message;}
  finally{if(plain)plain.fill(0);$("password").value="";$("confirm").value="";$("create").disabled=false;}
 };

@@ -1,10 +1,12 @@
-# Pratinjau publik MAXSAVE
+# Pratinjau publik MAXSAVE Online
 
-MAXSAVE dapat dicoba sebagai prototipe untuk menambang dan mengirim MSV
-uji. Buka [PWA MAXSAVE](https://coin.maxsave.workers.dev/) atau
-[panduan wallet dan mining](FIRST_MINING.md). Profil
-`testnet` memakai genesis dan penyimpanan sendiri. MSV uji hanya berlaku
-di rantai uji tersebut dan tidak mewakili dana nyata.
+MAXSAVE Online memakai RandomX v2 dan genesis Online yang sama di desktop, Mobile Miner, dan Monitor. Gunakan branch `main` serta Python 3.12 atau lebih baru untuk Wallet Online dan miner terminal. Buka [panduan Coin](https://coin.maxsave.workers.dev/), [Mining Mobile](https://mobile.maxsave.workers.dev/), atau [Monitor Mining](https://mobile.maxsave.workers.dev/monitor/).
+
+Wallet Online menyimpan kunci di komputer dan mengirim transaksi yang sudah ditandatangani. Miner memasukkan transfer dari antrean ke blok. Mobile Miner memakai alamat publik hex 64 karakter. Monitor membaca dan memverifikasi arsip untuk menampilkan blok dan reward kumulatif, termasuk dari snapshot lokal saat relay tidak tersedia. [Status dan bukti terkini](../MASTER-TRACKER.md)
+
+## Riwayat pengujian profil lokal dan testnet
+
+Catatan berikut memakai [profil dan panduan testnet lama](FIRST_MINING.md), yang memiliki genesis serta penyimpanan terpisah dari MAXSAVE Online.
 
 ## Bukti uji per 22 November 2026
 
@@ -31,11 +33,9 @@ Simpan kata sandi dan file `wallet.pem` di perangkat masing-masing.
 Lihat [metode dan hasil benchmark](TESTNET_RECONNECT_BENCHMARK.md) dan
 [prosedur staging PWA di Cloudflare](CLOUDFLARE_PREVIEW.md).
 
-## Sebelum membuka node ke internet
+## Rencana historis sebelum MAXSAVE Online tersedia
 
-Prototipe saat ini mengirim blok ke peer yang dikonfigurasi melalui VPN
-privat. Uji Tailscale mengukur jalur privat tersebut. Untuk membuka testnet
-kepada peserta internet, pekerjaan berikut masih terbuka:
+Pada tahap ini prototipe mengirim blok ke peer yang dikonfigurasi melalui VPN privat. Rencana di bawah mencatat sasaran pengujian saat itu:
 
 - Tetapkan profil testnet publik dan prosedur reset agar peserta dapat
   mengenali genesis serta versi yang benar.
