@@ -246,14 +246,27 @@ jobs:
           for asset in monitor.mjs mining-stats.mjs timeline-chart.mjs monitor.css manifest.webmanifest; do
             verify_asset "$asset" "$asset"
           done
-      - name: Verify live mobile API against coin network
+      - name: Verify the live Mobile relay serves the Online network
         run: |
-          curl --fail --retry 5 --retry-delay 3 --max-time 20 https://mobile.maxsave.workers.dev/api/v2/status -o /tmp/mobile-status.json
-          curl --fail --retry 3 --max-time 20 https://coin.maxsave.workers.dev/api/v2/status -o /tmp/coin-status.json
-          python3 -c 'import json; a=json.load(open("/tmp/mobile-status.json")); b=json.load(open("/tmp/coin-status.json")); assert a["genesis"]==b["genesis"] and a["database_ok"] is True and a["emission_version"]==4; print("Live mobile API OK")'
-          curl --fail --retry 3 --max-time 20 "https://mobile.maxsave.workers.dev/api/v2/blocks?after=0" -o /tmp/mobile-blocks.json
-          curl --fail --retry 3 --max-time 20 "https://mobile.maxsave.workers.dev/api/v2/mempool?after=0" -o /tmp/mobile-mempool.json
-          python -c 'import json; a=json.load(open("/tmp/mobile-mempool.json")); b=json.load(open("/tmp/coin-status.json")); assert a["genesis"]==b["genesis"] and a["validated_ledger"] is False and isinstance(a["packages"],list) and len(a["packages"])<=8'
-          python3 -c 'import json; assert isinstance(json.load(open("/tmp/mobile-blocks.json"))["blocks"],list)'
-          curl --fail --retry 5 --max-time 20 https://mobile.maxsave.workers.dev/online-wallet-policy.mjs -o /tmp/maxsave-live-wallet-policy.mjs
+          origin=https://mobile.maxsave.workers.dev
+          route=/api/v2
+          status=$(curl -sS --max-time 20 -D /tmp/mobile-api-headers -o /tmp/mobile-status.json \
+            -w '%{http_code}' "$origin$route/status")
+          case "$status" in
+            200) ;;
+            408|429|500|502|503|504)
+              tr -d '\r' </tmp/mobile-api-headers | grep -iFx 'X-MAXSAVE-Backup-Route: /backup/api/v2/'
+              route=/backup/api/v2
+              curl --fail --retry 3 --max-time 20 "$origin$route/status" -o /tmp/mobile-status.json
+              ;;
+            *) printf '::error::Unexpected Mobile relay HTTP %s\n' "$status"; exit 1 ;;
+          esac
+          genesis=$(node --input-type=module -e 'import {genesis} from "./mobile-preview/header-chain.mjs"; console.log(await genesis())')
+          python3 -c 'import json,sys; a=json.load(open("/tmp/mobile-status.json")); assert a["genesis"]==sys.argv[1] and a["database_ok"] is True and a["emission_version"]==4' "$genesis"
+          curl --fail --retry 3 --max-time 20 "$origin$route/blocks?after=0" -o /tmp/mobile-blocks.json
+          curl --fail --retry 3 --max-time 20 "$origin$route/mempool?after=0" -o /tmp/mobile-mempool.json
+          python3 -c 'import json,sys; a=json.load(open("/tmp/mobile-mempool.json")); assert a["genesis"]==sys.argv[1] and a["validated_ledger"] is False and isinstance(a["packages"],list) and len(a["packages"])<=8' "$genesis"
+          python3 -c 'import json; rows=json.load(open("/tmp/mobile-blocks.json"))["blocks"]; assert isinstance(rows,list) and len(rows)<=8'
+          curl --fail --retry 5 --max-time 20 "$origin/online-wallet-policy.mjs" -o /tmp/maxsave-live-wallet-policy.mjs
           cmp mobile-preview/online-wallet-policy.mjs /tmp/maxsave-live-wallet-policy.mjs
+          printf 'Verified the Online network on %s\n' "$route"
