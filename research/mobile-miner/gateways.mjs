@@ -42,7 +42,7 @@ export async function readGatewayJSON(response, limit = 800000) {
  }
 }
 
-export async function requestGateway(base, path, {body, signal, genesis, verified, markVerified}) {
+export async function requestGateway(base, path, {body, signal, genesis, verified, markVerified, announceBackup}) {
  const request=(route,data)=>fetch(base+route,{
   method:data?"POST":"GET",headers:data?{"Content-Type":"application/json"}:{},
   body:data?JSON.stringify(data):undefined,signal,cache:"no-store",
@@ -50,6 +50,9 @@ export async function requestGateway(base, path, {body, signal, genesis, verifie
  });
  async function read(route, data) {
   const response = await request(route, data);
+  if (base === "/api/v2/" && response.headers.get("X-MAXSAVE-Backup-Route") === "/backup/api/v2/") {
+   announceBackup?.();
+  }
   if (!response.ok) {
    const retryable = [408,429,500,502,503,504].includes(response.status);
    const error = retryable ? new TypeError("HTTP " + response.status) : new Error("Relay HTTP " + response.status);
@@ -71,6 +74,13 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
  const gateways=gatewayBases(values);
  let index=0, verified=false;
  const base=()=>gateways[index];
+ function select(next){index=next;verified=false;onSwitch();}
+ function tryBackup(){
+  const backup=gateways.indexOf("/backup/api/v2/");
+  if(base()!=="/api/v2/"||backup===-1)return false;
+  select(backup);
+  return true;
+ }
 
  async function api(path,body,{retry=true}={}){
   let delay=1000;
@@ -85,6 +95,7 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
     return await requestGateway(base(),route,{
      body,signal:controller.signal,genesis:genesis(),verified,
      markVerified:()=>{verified=true;},
+     announceBackup:()=>{if(gateways.length===1)gateways.push("/backup/api/v2/");},
     });
    }catch(error){
     check();
@@ -93,11 +104,7 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
     const alternate=gateways.length>1&&(error.name==="SyntaxError"||!verified||relayFull);
     if(!retryable&&!alternate)throw error;
     const uncertainSubmission=gateways.length>1&&!!body;
-    if(gateways.length>1){
-     index=(index+1)%gateways.length;
-     verified=false;
-     onSwitch();
-    }
+    if(gateways.length>1)select((index+1)%gateways.length);
     onRetry(path,error,uncertainSubmission||!retry?0:delay);
     if(uncertainSubmission||!retry)return null;
    }finally{
@@ -108,5 +115,5 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
    delay=Math.min(delay*2,30000);
   }
  }
- return {base,api};
+ return {base,api,tryBackup};
 }

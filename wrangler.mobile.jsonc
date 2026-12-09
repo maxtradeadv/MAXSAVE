@@ -6,7 +6,8 @@
     "directory": "./mobile-preview",
     "binding": "ASSETS",
     "run_worker_first": [
-      "/api/*"
+      "/api/*",
+      "/backup/api/*"
     ]
   },
   "main": "research/mobile-miner/mobile-relay.mjs",

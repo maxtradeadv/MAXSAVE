@@ -167,7 +167,7 @@ jobs:
       - name: Install desktop reference dependencies
         run: python -m pip install -r requirements-local.txt
       - name: Test mobile gateway transport
-        run: node --test research/mobile-miner/gateways.test.mjs research/mobile-miner/proof-cache.test.mjs research/mobile-miner/chainstate-cache.test.mjs research/mobile-miner/proof-worker.test.mjs
+        run: node --test research/mobile-miner/gateways.test.mjs research/mobile-miner/mobile-relay.test.mjs research/mobile-miner/proof-cache.test.mjs research/mobile-miner/chainstate-cache.test.mjs research/mobile-miner/proof-worker.test.mjs
       - name: Compare browser and desktop header rules
         run: |
           python research/mobile-miner/header_vectors.py > /tmp/header-vectors.json
