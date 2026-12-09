@@ -7,7 +7,7 @@ export function gatewayBases(values) {
   throw new Error("Configure one to four mobile gateways");
  }
  return [...new Set(values.map(value => {
-  if (value === "/api/v2/") return value;
+  if (value === "/api/v2/" || value === "/backup/api/v2/") return value;
   const url = new URL(value);
   if (url.protocol !== "https:" || url.username || url.password || url.search ||
       url.hash || url.pathname !== "/api/v2/") {
@@ -89,7 +89,8 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
    }catch(error){
     check();
     const retryable=error instanceof TypeError||error.name==="AbortError";
-    const alternate=gateways.length>1&&(error.name==="SyntaxError"||!verified);
+    const relayFull=path==="blocks"&&!!body&&error.status===507;
+    const alternate=gateways.length>1&&(error.name==="SyntaxError"||!verified||relayFull);
     if(!retryable&&!alternate)throw error;
     const uncertainSubmission=gateways.length>1&&!!body;
     if(gateways.length>1){

@@ -28,13 +28,15 @@ Browser CI passed Chromium (2.44 H/s) and WebKit (2.31 H/s) on GitHub runners in
 ## Independent gateway failover
 
 Configure the preview package's `GATEWAY_BASES` in `gateways.mjs` with one
-to four endpoint bases. Keep `/api/v2/` to use the existing same-origin
-route, or specify independent HTTPS bases ending in `/api/v2/`. An
+to four endpoint bases. Use `/api/v2/` and `/backup/api/v2/` when a private
+same-origin proxy serves both routes, or specify independent HTTPS bases
+ending in `/api/v2/`. An
 independent gateway must allow the PWA origin through CORS on status, block,
 and mempool reads and on JSON block submission.
 The miner validates the network identity before using a gateway, omits
 credentials, and rejects redirects. On a retryable failure it tries the
-next configured gateway. Block pagination restarts at zero, and the
+next configured gateway. A block submission that receives HTTP 507 also
+switches when there is an alternate gateway. Block pagination restarts at zero, and the
 session stops writing to the original gateway's frame cache after failover.
 Every accepted frame still passes existing local proof and ledger checks.
 After an uncertain block submission the miner resynchronizes before

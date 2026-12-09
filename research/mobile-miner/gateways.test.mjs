@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import {createGatewayClient,gatewayBases,readGatewayJSON,requestGateway} from "./gateways.mjs";
 
 test("gateway configuration accepts the local API and explicit HTTPS peers",()=>{
- assert.deepEqual(gatewayBases(["/api/v2/","https://peer.example/api/v2/","/api/v2/"]),
-  ["/api/v2/","https://peer.example/api/v2/"]);
+ assert.deepEqual(gatewayBases(["/api/v2/","/backup/api/v2/","https://peer.example/api/v2/","/api/v2/"]),
+  ["/api/v2/","/backup/api/v2/","https://peer.example/api/v2/"]);
  for(const value of ["http://peer.example/api/v2/","https://user@peer.example/api/v2/",
   "https://peer.example/api/v2/?mode=redirect","https://peer.example/api/"]){
   assert.throws(()=>gatewayBases([value]),/Invalid mobile gateway/);
@@ -43,8 +43,8 @@ test("JSON reads enforce a byte limit for streamed gateway responses",async()=>{
  await assert.rejects(readGatewayJSON(new Response(bytes),bytes.length-1),/too large/);
 });
 
-for (const method of ["GET","POST"]) {
- test(method+" failure switches journals and reads the backup from cursor zero",async()=>{
+for (const [method,status] of [["GET",503],["POST",503],["POST",507]]) {
+ test(method+" HTTP "+status+" switches journals and reads the backup from cursor zero",async()=>{
   const original=globalThis.fetch, requests=[];
   let cursor=25, resets=0;
   globalThis.fetch=async(url,options)=>{
@@ -52,7 +52,8 @@ for (const method of ["GET","POST"]) {
    if(url.endsWith("/status")){
     return Response.json({genesis:"expected",emission_version:4,database_ok:true});
    }
-   if(url.startsWith("/api/"))return new Response(null,{status:503});
+   if(url.startsWith("/api/"))return new Response(null,{status});
+   if(options.method==="POST")return Response.json({cached:true});
    return Response.json({blocks:[{seq:1}]});
   };
   try {
@@ -74,8 +75,29 @@ for (const method of ["GET","POST"]) {
     "GET https://backup.example/api/v2/status",
     "GET https://backup.example/api/v2/blocks?after=0",
    ]);
+   if(method==="POST"){
+    assert.deepEqual(await client.api("blocks",{data:"candidate"}),{cached:true});
+    assert.equal(requests.at(-1),"POST https://backup.example/api/v2/blocks");
+   }
   } finally {
    globalThis.fetch=original;
   }
  });
 }
+
+test("a single full gateway reports HTTP 507 and keeps its journal cursor",async()=>{
+ const original=globalThis.fetch;
+ globalThis.fetch=async(url)=>url.endsWith("/status")
+  ?Response.json({genesis:"expected",emission_version:4,database_ok:true})
+  :new Response(null,{status:507});
+ try {
+  const client=createGatewayClient(["/api/v2/"],{
+   genesis:()=>"expected",cursor:()=>25,signal:new AbortController().signal,
+   check(){},sleep:async()=>{},onRetry(){},
+   onSwitch(){assert.fail("Single gateway switched journals");},
+  });
+  await assert.rejects(client.api("blocks",{data:"candidate"},{retry:false}),{status:507});
+ } finally {
+  globalThis.fetch=original;
+ }
+});
