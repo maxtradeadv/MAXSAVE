@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Expose only the authenticated MAXSAVE Mobile relay routes from the iMac."""
+import argparse
+from hmac import compare_digest
+from http.client import HTTPConnection, HTTPException
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import secrets
+import socket
+import subprocess
+import sys
+import time
+from threading import BoundedSemaphore
+from urllib.parse import urlsplit
+
+GENESIS = "c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389"
+UPSTREAM_PORT = 18444
+PORT = 18448
+TLS_PORT = 8443
+LABEL = "org.maxsave.mobile-relay-bridge"
+DATA = Path.home() / ".maxsave-mobile-relay-bridge"
+TAILSCALE = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+ROUTE = re.compile(r"/api/v2/(status|blocks|mempool)")
+CURSOR = re.compile(r"after=[0-9]{1,15}")
+TOKEN = re.compile(r"[0-9a-f]{64}")
+MAX_BODY = 90_000
+MAX_RESPONSE = 800_000
+
+
+def relay_request(method, path, body, upstream_port, authorization=None):
+    connection = HTTPConnection("127.0.0.1", upstream_port, timeout=8)
+    try:
+        headers = {"Content-Type": "application/json"} if body is not None else {}
+        if authorization is not None:
+            headers["Authorization"] = "Bearer " + authorization
+        connection.request(method, path, body=body, headers=headers)
+        response = connection.getresponse()
+        data = response.read(MAX_RESPONSE + 1)
+        if not 200 <= response.status <= 599 or len(data) > MAX_RESPONSE:
+            raise ValueError("Respons relay lokal tidak valid.")
+        return response.status, data
+    finally:
+        connection.close()
+
+
+class BridgeServer(ThreadingHTTPServer):
+    def __init__(self, token, port=PORT, upstream_port=UPSTREAM_PORT):
+        if not TOKEN.fullmatch(token):
+            raise ValueError("Token relay harus 64 karakter hex.")
+        self.authorization = "Bearer " + token
+        self.upstream_port = upstream_port
+        self.slots = BoundedSemaphore(8)
+        super().__init__(("127.0.0.1", port), Handler)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            request.settimeout(5)
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def reply(self, status, body):
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self.forward()
+
+    def do_POST(self):
+        self.forward()
+
+    def forward(self):
+        headers = self.headers.get_all("Authorization", [])
+        if len(headers) != 1 or not compare_digest(headers[0].encode("latin-1"),
+                                                   self.server.authorization.encode("ascii")):
+            return self.reply(401, b'{"error":"Unauthorized"}')
+        url = urlsplit(self.path)
+        route = ROUTE.fullmatch(url.path)
+        if not route or url.scheme or url.netloc or url.fragment:
+            return self.reply(404, b'{"error":"Route unavailable"}')
+        if self.command == "POST" and route[1] != "blocks":
+            return self.reply(405, b'{"error":"Method not allowed"}')
+        if url.query and (self.command == "POST" or route[1] == "status" or not CURSOR.fullmatch(url.query)):
+            return self.reply(400, b'{"error":"Invalid cursor"}')
+        body = None
+        if self.command == "POST":
+            lengths = self.headers.get_all("Content-Length", [])
+            if self.headers.get("Transfer-Encoding") is not None or len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,5}", lengths[0]):
+                return self.reply(400, b'{"error":"Invalid body length"}')
+            count = int(lengths[0])
+            if not 1 <= count <= MAX_BODY:
+                return self.reply(413, b'{"error":"Invalid body size"}')
+            body = self.rfile.read(count)
+            if len(body) != count:
+                return self.reply(400, b'{"error":"Incomplete body"}')
+        try:
+            status, raw = relay_request(self.command, self.path, body, self.server.upstream_port)
+        except (OSError, HTTPException, ValueError):
+            return self.reply(502, b'{"error":"Local relay unavailable"}')
+        self.reply(status, raw)
+
+
+def check_upstream():
+    status, raw = relay_request("GET", "/api/v2/status", None, UPSTREAM_PORT)
+    value = json.loads(raw)
+    if status != 200 or value.get("database_ok") is not True or value.get("genesis") != GENESIS:
+        raise RuntimeError("Relay iMac port 18444 belum siap untuk MAXSAVE Online.")
+    return value
+
+
+def wait_for_bridge(token):
+    for _ in range(10):
+        try:
+            unauthorized, _ = relay_request("GET", "/api/v2/status", None, PORT)
+            status, raw = relay_request("GET", "/api/v2/status", None, PORT, token)
+            if unauthorized == 401 and status == 200 and json.loads(raw).get("genesis") == GENESIS:
+                return
+        except (OSError, HTTPException, ValueError):
+            pass
+        time.sleep(0.5)
+    raise RuntimeError(f"Gateway lokal belum siap. Periksa {DATA / 'bridge-error.log'}.")
+
+
+def install():
+    if sys.platform != "darwin":
+        raise RuntimeError("Jalankan pemasangan di macOS.")
+    upstream = check_upstream()
+    state = json.loads(subprocess.check_output([TAILSCALE, "status", "--json"], timeout=20))
+    host = state.get("Self", {}).get("DNSName", "").rstrip(".")
+    if state.get("BackendState") != "Running" or not host.endswith(".ts.net"):
+        raise RuntimeError("Hubungkan Tailscale di iMac.")
+    raw = subprocess.check_output([TAILSCALE, "serve", "status", "--json"], timeout=20)
+    config = (json.loads(raw) or {}) if raw.strip() else {}
+    address = f"{host}:{TLS_PORT}"
+    web = config.get("Web", {}).get(address)
+    existing = config.get("TCP", {}).get(str(TLS_PORT))
+    if (existing or web) and (
+        web != {"Handlers": {"/": {"Proxy": f"http://127.0.0.1:{PORT}"}}}
+        or not (existing or {}).get("HTTPS")
+        or not config.get("AllowFunnel", {}).get(address)
+    ):
+        raise RuntimeError(f"Port HTTPS {TLS_PORT} Tailscale sudah dipakai layanan lain.")
+
+    DATA.mkdir(mode=0o700, exist_ok=True)
+    token_file = DATA / "relay-token"
+    try:
+        descriptor = os.open(token_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        if not TOKEN.fullmatch(token_file.read_text().strip()):
+            raise RuntimeError(f"Format token relay rusak di {token_file}.")
+    else:
+        with os.fdopen(descriptor, "w") as file:
+            file.write(secrets.token_hex(32) + "\n")
+
+    script = DATA / "imac-relay-bridge.py"
+    src = Path(__file__).resolve()
+    plist = Path.home() / "Library/LaunchAgents" / (LABEL + ".plist")
+    settings = {
+        "Label": LABEL, "ProgramArguments": [sys.executable, "-B", str(script), "serve"],
+        "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 15,
+        "StandardOutPath": str(DATA / "bridge.log"),
+        "StandardErrorPath": str(DATA / "bridge-error.log"),
+    }
+    domain = f"gui/{os.getuid()}"
+    job = f"{domain}/{LABEL}"
+    if plist.is_file() and plistlib.loads(plist.read_bytes()) != settings:
+        raise RuntimeError(f"LaunchAgent {plist} sudah memakai konfigurasi lain.")
+    if not plist.exists():
+        plist.parent.mkdir(parents=True, exist_ok=True)
+        with plist.open("xb") as file:
+            plistlib.dump(settings, file)
+    loaded = subprocess.run(["/bin/launchctl", "print", job],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+    if loaded.returncode != 0:
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", PORT))
+        if src != script:
+            script.write_bytes(src.read_bytes())
+        subprocess.run(["/bin/launchctl", "bootstrap", domain, str(plist)], timeout=20, check=True)
+    wait_for_bridge(token_file.read_text().strip())
+    if not existing:
+        subprocess.run([TAILSCALE, "funnel", "--bg", f"--https={TLS_PORT}",
+                        f"http://127.0.0.1:{PORT}"], timeout=60, check=True)
+    print(f"Gateway Mobile: https://{address}")
+    print(f"Arsip lokal: blok {upstream.get('local_height')} · frame {upstream.get('journal_sequence')}")
+    print(f"Token Worker tersimpan di {token_file}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("install", "serve"))
+    args = parser.parse_args()
+    try:
+        if args.command == "install":
+            install()
+        else:
+            token = (DATA / "relay-token").read_text().strip()
+            check_upstream()
+            with BridgeServer(token) as server:
+                server.serve_forever()
+    except (OSError, RuntimeError, ValueError, HTTPException, subprocess.SubprocessError) as error:
+        parser.exit(1, f"Gateway Mobile iMac: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

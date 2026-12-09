@@ -1,5 +1,5 @@
 // Explicit foreground opt-in. All accepted blocks use actual consensus and proof.
-import {HeaderChain,hex,unhex,sha,concat,bytes,integer} from "./header-chain.mjs";
+import {HeaderChain,decode,hex,unhex,sha,concat,bytes,integer} from "./header-chain.mjs";
 import {nextLedger,balance,selectPackages} from "./ledger.mjs";
 import {onlineWalletPolicy} from "./online-wallet-policy.mjs";
 import {openCache,OUTBOX_LIMIT} from "./block-cache.mjs";
@@ -78,7 +78,8 @@ async function run(state,address){
  let seq=0,worker=null,chain,cursor=0,cache=null,nextSync=0,retryDelay=SYNC_INTERVAL_MS;
  const m=state.metrics,ownBlocks=new Set();
  let cacheDisabled=false,pendingPayload=null,storage=null,online=false;
- const outbox=new Map(),echoed=new Set(),acknowledged=new Set();
+ const outbox=new Map(),deferred=new Map(),echoed=new Set(),acknowledged=new Set();
+ const pendingCount=()=>outbox.size+deferred.size;
  const gateway=createGatewayClient(GATEWAY_BASES,{
   genesis:()=>chain.id, cursor:()=>cursor, signal:state.abort.signal, check, sleep,
   onSwitch(){
@@ -155,8 +156,8 @@ async function run(state,address){
 
   const local=online?"":" · lokal";
   el("online-height").textContent=String(tip.height)+local;
-  el("online-balance").textContent=fmt(b.spendable)+" MSV"+(outbox.size?" · sementara":local);
-  if(online&&!outbox.size){try{localStorage.setItem(rememberKey(address),JSON.stringify({amount:fmt(b.spendable),height:tip.height}));}catch{}}
+  el("online-balance").textContent=fmt(b.spendable)+" MSV"+(pendingCount()?" · sementara":local);
+  if(online&&!pendingCount()){try{localStorage.setItem(rememberKey(address),JSON.stringify({amount:fmt(b.spendable),height:tip.height}));}catch{}}
   let paid=0n;for(let entry=tip;entry.height>0;entry=chain.entries.get(entry.parent)){if(ownBlocks.has(entry.parent)){const coin=entry.state?.coins.get(entry.id+":reward");if(coin?.owner===address)paid+=coin.atoms;}}
   el("session-reward").textContent=fmt(paid)+" MSV";
  }
@@ -184,7 +185,7 @@ async function run(state,address){
   }
  }
  async function persistVerifiedProgress(force=false){
-  if(!checkpoint||!cache||outbox.size||cursor<=savedCursor)return;
+  if(!checkpoint||!cache||pendingCount()||cursor<=savedCursor)return;
   if(!force&&savedCursor>0&&cursor-savedCursor<16)return;
   try{
    if(await checkpoint.save(chain,cursor)){
@@ -213,13 +214,14 @@ async function run(state,address){
    const bySeq=new Map(result.blocks.map(row=>[row.seq,row]));
    await acceptFrames(frames,async frame=>{
     const row=bySeq.get(frame.seq);
+    const pending=outbox.has(row.id)||deferred.has(row.id);
     let persisted=false;
-    if(cache){try{await cache.remember(row,outbox.has(row.id));persisted=true;}catch{cache=null;}}
-    if(outbox.has(row.id)){
+    if(cache){try{await cache.remember(row,pending);persisted=true;}catch{cache=null;}}
+    if(pending){
      echoed.add(row.id);
      // Keep durable ancestry if this gateway's frames cannot be stored.
      if(!storage||persisted){
-      outbox.delete(row.id);echoed.delete(row.id);
+      outbox.delete(row.id);deferred.delete(row.id);echoed.delete(row.id);
      }
     }
     display("Sinkronisasi · height "+chain.entries.get(chain.tip).height+" · cursor "+cursor);
@@ -270,6 +272,15 @@ async function run(state,address){
    chain=await HeaderChain.create(verifyProof,verifyLedger);cursor=0;savedCursor=0;
   }
  }
+ async function restorePending(){
+  for(const [id,{row,raw,payload,parent}] of deferred){
+   check();
+   if(!chain.entries.has(parent))continue;
+   const entry=await chain.accept(raw,payload,now());check();
+   if(entry.id!==id||entry.height!==row.height)throw Error("Invalid local outbox");
+   deferred.delete(id);outbox.set(id,row);ownBlocks.add(id);
+  }
+ }
  if(storage){
   const rows=await storage.pending();
   if(rows.length>OUTBOX_LIMIT)throw Error("Outbox limit");
@@ -277,14 +288,17 @@ async function run(state,address){
   for(const row of rows){
    check();
    if(typeof row.data!=="string"||row.data.length>87600||!Number.isSafeInteger(row.height))throw Error("Invalid local outbox");
-   const data=from64(row.data);
-   const entry=await chain.accept(data.slice(0,120),data.slice(120),now());
-   if(entry.id!==row.id||entry.height!==row.height)throw Error("Invalid local outbox");
-   outbox.set(row.id,row);ownBlocks.add(row.id);
+   const data=from64(row.data),raw=data.slice(0,120),payload=data.slice(120);
+   if(hex(await sha(await sha(raw)))!==row.id)throw Error("Invalid local outbox");
+   deferred.set(row.id,{row,raw,payload,parent:decode(raw).parent});
   }
+  await restorePending();
  }
  async function reconcile(){
   if(!await sync())return false;
+  await restorePending();
+  // A previous backup session can leave a candidate whose parent is absent from Coin.
+  if(deferred.size&&gateway.tryBackup()){finishSync(false);return false;}
   for(const row of outbox.values()){
    if(echoed.has(row.id))continue;
    let ack;
@@ -339,7 +353,7 @@ async function run(state,address){
 
  while(true){
   check();if(performance.now()>=nextSync)await reconcile();
-  if((!online&&!storage)||outbox.size>=OUTBOX_LIMIT){await sleep(1000);continue;}
+  if((!online&&!storage)||pendingCount()>=OUTBOX_LIMIT){await sleep(1000);continue;}
   const parent=chain.entries.get(chain.tip),t=now();
   if(t<=parent.timestamp){await sleep(1000);continue;}
   const {target,key}=await chain.context(parent.id);

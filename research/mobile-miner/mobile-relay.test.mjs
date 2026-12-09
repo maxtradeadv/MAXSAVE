@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import relay from "./mobile-relay.mjs";
+import {createGatewayClient} from "./gateways.mjs";
+
+const worker = "https://mobile.example";
+const token = "a".repeat(64);
+const env = {
+ IMAC_RELAY_URL:"https://backup.example.ts.net:8443",
+ IMAC_RELAY_TOKEN:token,
+ COIN:{fetch:async()=>Response.json({error:"quota"},{status:503})},
+};
+const request = (path,init)=>new Request(worker + path,init);
+
+test("backup is advertised even if Coin fails and stays hidden without credentials",async()=>{
+ const configured = await relay.fetch(request("/api/v2/status"),env);
+ assert.equal(configured.status,503);
+ assert.equal(configured.headers.get("X-MAXSAVE-Backup-Route"),"/backup/api/v2/");
+ const unconfigured = {...env,IMAC_RELAY_TOKEN:undefined};
+ const primary = await relay.fetch(request("/api/v2/status"),unconfigured);
+ assert.equal(primary.headers.get("X-MAXSAVE-Backup-Route"),null);
+ assert.equal((await relay.fetch(request("/backup/api/v2/status"),unconfigured)).status,503);
+});
+
+test("same-origin first failure applies the announced backup and checks its genesis",async()=>{
+ const original = globalThis.fetch;
+ const requests = [];
+ globalThis.fetch = async url=>{
+  requests.push(url);
+  if(url.startsWith("/api/v2/")){
+   return Response.json({error:"quota"},{status:503,headers:{"X-MAXSAVE-Backup-Route":"/backup/api/v2/"}});
+  }
+  return Response.json(url.endsWith("/status")
+   ?{genesis:"expected",emission_version:4,database_ok:true}
+   :{blocks:[]});
+ };
+ let cursor = 31;
+ try {
+  const api = createGatewayClient(["/api/v2/"],{
+   genesis:()=>"expected",cursor:()=>cursor,signal:new AbortController().signal,
+   check(){},sleep:async()=>{},onSwitch(){cursor=0;},onRetry(){},
+  }).api;
+  assert.equal(await api("blocks",undefined,{retry:false}),null);
+  assert.deepEqual(await api("blocks"),{blocks:[]});
+  assert.deepEqual(requests,["/api/v2/status","/backup/api/v2/status","/backup/api/v2/blocks?after=0"]);
+ } finally {
+  globalThis.fetch = original;
+ }
+});
+
+test("only allowed routes reach the relay and it receives the Worker credential",async()=>{
+ const original = globalThis.fetch;
+ const requests = [];
+ globalThis.fetch = async(url,init)=>{
+  requests.push({url:url.href,init});
+  return new Response(null,{status:302,headers:{Location:"https://outside.example"}});
+ };
+ try {
+  assert.equal((await relay.fetch(request("/backup/api/v2/block"),env)).status,405);
+  assert.equal((await relay.fetch(request("/backup/api/v2/status?after=0"),env)).status,400);
+  assert.equal((await relay.fetch(request("/backup/api/v2/mempool",{method:"POST",body:"a"}),env)).status,405);
+  assert.equal((await relay.fetch(request("/backup/api/v2/blocks",{method:"POST",body:"a".repeat(90001)}),env)).status,413);
+  assert.equal(requests.length,0);
+  const response = await relay.fetch(request("/backup/api/v2/blocks",{method:"POST",body:"{}",
+   headers:{Authorization:"Bearer public-input"}}),env);
+  assert.equal(response.status,502);
+  assert.equal(requests[0].url,"https://backup.example.ts.net:8443/api/v2/blocks");
+  assert.equal(requests[0].init.headers.Authorization,"Bearer " + token);
+  assert.equal(requests[0].init.redirect,"manual");
+  assert.equal(new TextDecoder().decode(requests[0].init.body),"{}");
+ } finally {
+  globalThis.fetch = original;
+ }
+});

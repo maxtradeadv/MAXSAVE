@@ -1,22 +1,89 @@
-// Same-origin forwarding only; no independent ledger or credentials.
-export default {async fetch(request,env){
- const url=new URL(request.url);
- if(!url.pathname.startsWith("/api/"))return env.ASSETS.fetch(request);
- const status=url.pathname==="/api/v2/status",blocks=url.pathname==="/api/v2/blocks";
- const mempool=url.pathname==="/api/v2/mempool";
- if(!(status||blocks||mempool)||!(request.method==="GET"||blocks&&request.method==="POST"))return new Response("Not allowed",{status:405});
- const upstream=new URL(url.pathname+url.search,"https://coin.maxsave.workers.dev");
- const headers={"Accept":"application/json"};
- let body;
- if(request.method==="POST"){
-  body=await request.text();if(body.length>100000)return new Response("Too large",{status:413});
-  headers["Content-Type"]="application/json";
- }
+const coinOrigin = "https://coin.maxsave.workers.dev";
+const backupPrefix = "/backup";
+const backupHeader = "X-MAXSAVE-Backup-Route";
+const apiRoute = /^\/api\/v2\/(status|blocks|mempool)$/;
+
+function backupRelay(env) {
+ const token = env.IMAC_RELAY_TOKEN;
+ if (!/^[0-9a-f]{64}$/.test(token || "") || !env.IMAC_RELAY_URL) return null;
  try {
-  const response=await env.COIN.fetch(new Request(upstream,{method:request.method,headers,body,redirect:"manual"}));
-  if(response.status>=300&&response.status<400)return Response.json({error:"Unexpected coin redirect"},{status:502});
-  return response;
- } catch(e) {
-  return Response.json({error:"Coin service binding failed",detail:String(e).slice(0,240)},{status:502,headers:{"Cache-Control":"no-store"}});
+  const endpoint = new URL(env.IMAC_RELAY_URL);
+  if (endpoint.protocol !== "https:" || endpoint.pathname !== "/" || endpoint.username ||
+      endpoint.password || endpoint.search || endpoint.hash ||
+      !endpoint.hostname.endsWith(".ts.net") || endpoint.port !== "8443") return null;
+  return {origin:endpoint.origin,token};
+ } catch {
+  return null;
  }
+}
+
+async function limitedBody(request, limit) {
+ if (!request.body) return new Uint8Array();
+ const reader = request.body.getReader();
+ const buffer = new Uint8Array(limit);
+ let length = 0;
+ try {
+  for (;;) {
+   const {value,done} = await reader.read();
+   if (done) return buffer.subarray(0,length);
+   if (length + value.byteLength > limit) {
+    void reader.cancel().catch(()=>{});
+    return null;
+   }
+   buffer.set(value,length);
+   length += value.byteLength;
+  }
+ } finally {
+  reader.releaseLock();
+ }
+}
+
+async function forward(request, env, url, path, backup) {
+ const route = apiRoute.exec(path)?.[1];
+ if (!route || !(request.method === "GET" || route === "blocks" && request.method === "POST")) {
+  return new Response("Not allowed",{status:405});
+ }
+ if (backup && url.search && (request.method === "POST" || route === "status" ||
+     !/^\?after=[0-9]{1,15}$/.test(url.search))) {
+  return new Response("Invalid cursor",{status:400});
+ }
+ const headers = {"Accept":"application/json"};
+ let body;
+ if (request.method === "POST") {
+  body = await limitedBody(request,backup ? 90000 : 100000);
+  if (body === null) return new Response("Too large",{status:413});
+  headers["Content-Type"] = "application/json";
+ }
+ if (backup) headers.Authorization = "Bearer " + backup.token;
+ const upstream = new URL(path + url.search,backup?.origin ?? coinOrigin);
+ try {
+  const init = {method:request.method,headers,body,redirect:"manual"};
+  const response = backup
+   ? await fetch(upstream,{...init,signal:AbortSignal.timeout(8000)})
+   : await env.COIN.fetch(new Request(upstream,init));
+  if (response.status >= 300 && response.status < 400) {
+   return Response.json({error:"Unexpected relay redirect"},{status:502});
+  }
+  return response;
+ } catch (error) {
+  return backup
+   ? Response.json({error:"Backup relay unavailable"},{status:502})
+   : Response.json({error:"Coin service binding failed",detail:String(error).slice(0,240)},{status:502});
+ }
+}
+
+// Only a successfully configured edge can advertise the same-origin backup.
+export default {async fetch(request,env){
+ const url = new URL(request.url);
+ const backup = url.pathname.startsWith(backupPrefix + "/api/");
+ if (!backup && !url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
+ const relay = backupRelay(env);
+ if (backup && !relay) return Response.json({error:"Backup relay unavailable"},{status:503});
+ const path = backup ? url.pathname.slice(backupPrefix.length) : url.pathname;
+ const response = await forward(request,env,url,path,backup ? relay : null);
+ const headers = new Headers(response.headers);
+ headers.delete(backupHeader);
+ headers.set("Cache-Control","no-store");
+ if (!backup && relay) headers.set(backupHeader,backupPrefix + "/api/v2/");
+ return new Response(response.body,{status:response.status,headers});
 }};

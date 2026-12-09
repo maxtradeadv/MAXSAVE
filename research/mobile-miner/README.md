@@ -48,6 +48,26 @@ compatible block history. This change covers miner transport while the PWA
 is open. Installation or recovery during an origin outage and cross-host
 gateway acceptance require separate verification.
 
+### Activating the iMac gateway for the public Worker
+
+The Mobile Worker can advertise `/backup/api/v2/` when its
+`IMAC_RELAY_URL` and `IMAC_RELAY_TOKEN` variables are configured. It
+attaches the token server-side. The browser keeps using same-origin requests
+and independently checks the alternate's genesis and block proofs.
+
+Run `python3 imac-relay-bridge.py install` on the relay iMac. The installer
+checks the Online journal on loopback port 18444 and starts a separate
+LaunchAgent. Tailscale Funnel on port 8443 exposes the authenticated bridge.
+The existing private Tailscale Serve route continues to serve desktop peers.
+
+Use the reported HTTPS origin for `IMAC_RELAY_URL`. Set
+`IMAC_RELAY_TOKEN` as a Worker secret from
+`~/.maxsave-mobile-relay-bridge/relay-token`. Verify the HTTPS backup status
+and confirm that its genesis and verified height match the expected archive.
+The gateway forwards status, block and mempool reads and block submissions.
+The iMac peer validates and persists the submitted block using the same
+RandomX and ledger checks as desktop.
+
 ### Opening the installed dashboard during an origin outage
 
 The mobile package registers a service worker that caches the dashboard,
