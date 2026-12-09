@@ -108,7 +108,7 @@ jobs:
       - name: Package public online dashboard (remove internal test fixtures)
         run: |
           cp research/mobile-miner/dashboard.html mobile-preview/index.html
-          cp research/mobile-miner/manifest.webmanifest mobile-preview/
+          cp research/mobile-miner/{manifest.webmanifest,offline-register.js} mobile-preview/
           cp -r research/mobile-miner/monitor mobile-preview/
           cp research/mobile-miner/mobile-headers mobile-preview/_headers
           cp pwa/{coin,icon-192,icon-512}.png mobile-preview/
@@ -204,6 +204,17 @@ jobs:
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::CLOUDFLARE_ACCOUNT_ID is missing"; exit 1; }
           test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)" || { echo "::error::Stale build; refusing deployment"; exit 1; }
           npx --yes wrangler@4.166.0 deploy --config wrangler.mobile.jsonc
+      - name: Verify deployed dashboard and content security policy
+        run: |
+          for route in / /proof-worker.js; do
+            asset="${route#/}"
+            curl -fsS --retry 5 --retry-delay 3 --max-time 15 \
+              -D /tmp/maxsave-mobile-headers "https://mobile.maxsave.workers.dev$route" -o /tmp/maxsave-mobile-asset
+            cmp "mobile-preview/${asset:-index.html}" /tmp/maxsave-mobile-asset
+            expected=$(awk -v route="$route" '$0 == route {getline; sub(/^  /, ""); print; exit}' mobile-preview/_headers)
+            test -n "$expected"
+            tr -d '\r' </tmp/maxsave-mobile-headers | grep -iFx "$expected"
+          done
       - name: Verify the deployed mining monitor
         run: |
           verify_asset() {

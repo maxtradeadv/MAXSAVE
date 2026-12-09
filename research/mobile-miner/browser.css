@@ -3,3 +3,4 @@ body{margin:0;background:#141414;color:#eee;font:16px system-ui,sans-serif}main{
 
 .dashboard .brand{display:flex;align-items:center;gap:14px}.brand img{object-fit:contain;flex:none}.brand small{margin-top:4px}
 .dashboard #dual-worker:disabled{opacity:.45}
+.dashboard .worker-option{display:flex;align-items:flex-start;gap:8px}.dashboard #dual-worker{width:auto;margin:3px 0 0;flex:none;accent-color:#c29a30}

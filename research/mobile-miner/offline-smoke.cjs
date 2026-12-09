@@ -11,6 +11,7 @@ const source=path.resolve(process.argv[2]);
 const packager=process.argv[3]||path.join(__dirname,"package-offline.py");
 const proof=process.argv[4]?JSON.parse(fs.readFileSync(process.argv[4],"utf8")):null;
 let root;
+let policies;
 const mime={".html":"text/html",".js":"application/javascript",".mjs":"application/javascript",
  ".css":"text/css",".wasm":"application/wasm",".png":"image/png",".webmanifest":"application/manifest+json"};
 let outage=false;
@@ -25,7 +26,9 @@ const server=http.createServer((request,response)=>{
  if(!/^\/(?:monitor\/)?[a-zA-Z0-9_.-]+$/.test(filename)){response.writeHead(404).end();return;}
  const asset=path.join(root,filename.slice(1));
  if(!fs.existsSync(asset)){response.writeHead(404).end();return;}
- response.writeHead(200,{"Content-Type":mime[path.extname(asset)]||"application/octet-stream"});
+ const headers={"Content-Type":mime[path.extname(asset)]||"application/octet-stream"};
+ if(policies.has(request.url))headers["Content-Security-Policy"]=policies.get(request.url);
+ response.writeHead(200,headers);
  fs.createReadStream(asset).pipe(response);
 });
 
@@ -54,6 +57,13 @@ async function run(){
   });
   await new Promise(resolve=>gateway.listen(0,"127.0.0.1",resolve));
   const bases=["/api/v2/","https://127.0.0.1:"+gateway.address().port+"/api/v2/"];
+  policies=new Map([...fs.readFileSync(path.join(root,"_headers"),"utf8")
+   .matchAll(/^(\/\S*)\n {2}Content-Security-Policy: (.+)$/gm)]
+   .map(([,route,policy])=>[route,policy]));
+  const policy=policies.get("/");
+  assert.ok(policy?.includes("connect-src 'self';"));
+  assert.ok(policies.has("/proof-worker.js"));
+  policies.set("/",policy.replace("connect-src 'self';",`connect-src 'self' ${new URL(bases[1]).origin};`));
   const config=path.join(root,"gateways.mjs");
   fs.writeFileSync(config,fs.readFileSync(config,"utf8")
    .replace(/^export const GATEWAY_BASES = .*;$/m,"export const GATEWAY_BASES = "+JSON.stringify(bases)+";"));
@@ -69,8 +79,32 @@ async function run(){
     const page=await browser.newPage({ignoreHTTPSErrors:true});
     await page.goto(origin);
     await page.waitForFunction(()=>navigator.serviceWorker.controller!==null, null, {timeout:15000});
+    assert.equal(await page.evaluate(()=>{
+     const tag=document.createElement("script");
+     tag.textContent="document.body.dataset.inlineScript = 'executed'";
+     document.body.append(tag);
+     return document.body.dataset.inlineScript;
+    }),undefined,"The dashboard must block inline scripts");
     const apiStatus=()=>page.evaluate(async()=> (await fetch("/api/v2/status")).status);
     assert.equal(await apiStatus(),200);
+    const checkProof=async offline=>{
+     if(!proof)return;
+     const computed=await page.evaluate(async({key,raw,offline})=>{
+      const {createProofWorker}=await import("./proof-worker-client.mjs");
+      const handle=await createProofWorker(offline);
+      if(handle.cached!==offline){handle.close();throw Error("Unexpected RandomX worker source");}
+      const hash=id=>new Promise((resolve,reject)=>{
+       const finish=(callback,value)=>{clearTimeout(timer);callback(value);};
+       const timer=setTimeout(()=>finish(reject,Error("Cached RandomX proof timed out")),60000);
+       handle.worker.onmessage=({data})=>data.error?finish(reject,Error(data.error)):finish(resolve,data.digest);
+       handle.worker.onerror=error=>finish(reject,Error(error.message));
+       try{handle.post({id,key,raw});}catch(error){finish(reject,error);}
+      });
+      try{return [await hash(1),await hash(2)];}finally{handle.close();}
+     },{key:proof.key,raw:proof.rows[0].raw,offline});
+     assert.deepEqual(computed,[proof.rows[0].digest,proof.rows[0].digest]);
+    };
+    await checkProof(false);
     outage=true;
     await page.goto(origin+"/index.html");
     assert.equal(await page.locator("#online-start").isEnabled(),true);
@@ -82,21 +116,8 @@ async function run(){
     assert.deepEqual(cached.bases,bases);
     assert.equal(cached.wasmBytes,fs.statSync(path.join(root,"mobile-probe.wasm")).size);
     assert.equal(await apiStatus(),503);
+    await checkProof(true);
     if(proof){
-     const computed=await page.evaluate(async({key,raw})=>{
-      const {createProofWorker}=await import("./proof-worker-client.mjs");
-      const handle=await createProofWorker(true);
-      if(!handle.cached){handle.close();throw Error("Worker did not start from verified cached assets");}
-      const hash=id=>new Promise((resolve,reject)=>{
-       const finish=(callback,value)=>{clearTimeout(timer);callback(value);};
-       const timer=setTimeout(()=>finish(reject,Error("Cached RandomX proof timed out")),60000);
-       handle.worker.onmessage=({data})=>data.error?finish(reject,Error(data.error)):finish(resolve,data.digest);
-       handle.worker.onerror=error=>finish(reject,Error(error.message));
-       try{handle.post({id,key,raw});}catch(error){finish(reject,error);}
-      });
-      try{return [await hash(1),await hash(2)];}finally{handle.close();}
-     },{key:proof.key,raw:proof.rows[0].raw});
-     assert.deepEqual(computed,[proof.rows[0].digest,proof.rows[0].digest]);
      await assert.rejects(page.evaluate(async()=>{
       const {createProofWorker}=await import("./proof-worker-client.mjs");
       const name=(await caches.keys()).find(key=>key.startsWith("maxsave-mobile-shell-"));
