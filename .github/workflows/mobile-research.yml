@@ -206,15 +206,28 @@ jobs:
           npx --yes wrangler@4.166.0 deploy --config wrangler.mobile.jsonc
       - name: Verify deployed dashboard and content security policy
         run: |
+          verify_dashboard_asset() {
+            local route="$1" asset="$2" expected="${3:-}" attempt
+            for attempt in {1..8}; do
+              if curl -fsS --max-time 15 -H 'Cache-Control: no-cache' \
+                   -D /tmp/maxsave-mobile-headers "https://mobile.maxsave.workers.dev$route" -o /tmp/maxsave-mobile-asset &&
+                 cmp -s "mobile-preview/$asset" /tmp/maxsave-mobile-asset &&
+                 { [ -z "$expected" ] || tr -d '\r' </tmp/maxsave-mobile-headers | grep -iFx "$expected"; }; then
+                return 0
+              fi
+              sleep 4
+            done
+            printf '::error::Live mobile asset or policy did not match the build: %s\n' "$route"
+            return 1
+          }
           for route in / /proof-worker.js; do
             asset="${route#/}"
-            curl -fsS --retry 5 --retry-delay 3 --max-time 15 \
-              -D /tmp/maxsave-mobile-headers "https://mobile.maxsave.workers.dev$route" -o /tmp/maxsave-mobile-asset
-            cmp "mobile-preview/${asset:-index.html}" /tmp/maxsave-mobile-asset
             expected=$(awk -v route="$route" '$0 == route {getline; sub(/^  /, ""); print; exit}' mobile-preview/_headers)
             test -n "$expected"
-            tr -d '\r' </tmp/maxsave-mobile-headers | grep -iFx "$expected"
+            verify_dashboard_asset "$route" "${asset:-index.html}" "$expected"
           done
+          verify_dashboard_asset /online-miner.mjs online-miner.mjs
+          verify_dashboard_asset /offline-register.js offline-register.js
       - name: Verify the deployed mining monitor
         run: |
           verify_asset() {
