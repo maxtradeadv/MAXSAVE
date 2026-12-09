@@ -14,6 +14,7 @@ const enc=new TextEncoder(),now=()=>BigInt(Math.floor(Date.now()/1000));
 const b64=b=>btoa(Array.from(b,x=>String.fromCharCode(x)).join(""));
 const from64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const SYNC_INTERVAL_MS=10000, MAX_SYNC_RETRY_MS=60000;
 let active=null,warm=null;
 const rememberKey=address=>"maxsave-mobile-balance-v4-"+address;
 function restoreBalance(address){try{const b=JSON.parse(localStorage.getItem(rememberKey(address)));if(b&&/^\d+\.\d{8}$/.test(b.amount)&&Number.isSafeInteger(b.height)&&b.height>=0){el("online-balance").textContent=b.amount+" MSV · cache";el("online-height").textContent=b.height+" · cache";}}catch{}}
@@ -74,7 +75,8 @@ function stop(reason="Dihentikan"){
 if(el("copy-summary"))el("copy-summary").onclick=async()=>{try{await navigator.clipboard.writeText(el("summary-text").textContent);el("copy-status").textContent="Disalin";}catch{el("copy-status").textContent="Pilih dan salin teks summary secara manual.";}};
 async function run(state,address){
  const check=()=>{if(state.cancelled||document.hidden)throw Error("Stopped");};
- let seq=0,worker=null,chain,cursor=0,cache=null,lastSync=0;const m=state.metrics;const ownBlocks=new Set();
+ let seq=0,worker=null,chain,cursor=0,cache=null,nextSync=0,retryDelay=SYNC_INTERVAL_MS;
+ const m=state.metrics,ownBlocks=new Set();
  let cacheDisabled=false,pendingPayload=null,storage=null,online=false;
  const outbox=new Map(),echoed=new Set(),acknowledged=new Set();
  const gateway=createGatewayClient(GATEWAY_BASES,{
@@ -151,8 +153,9 @@ async function run(state,address){
  function report(){
   const tip=chain.entries.get(chain.tip),b=balance(tip,address);
 
-  el("online-height").textContent=String(tip.height);
-  el("online-balance").textContent=fmt(b.spendable)+" MSV"+(outbox.size?" · sementara":"");
+  const local=online?"":" · lokal";
+  el("online-height").textContent=String(tip.height)+local;
+  el("online-balance").textContent=fmt(b.spendable)+" MSV"+(outbox.size?" · sementara":local);
   if(online&&!outbox.size){try{localStorage.setItem(rememberKey(address),JSON.stringify({amount:fmt(b.spendable),height:tip.height}));}catch{}}
   let paid=0n;for(let entry=tip;entry.height>0;entry=chain.entries.get(entry.parent)){if(ownBlocks.has(entry.parent)){const coin=entry.state?.coins.get(entry.id+":reward");if(coin?.owner===address)paid+=coin.atoms;}}
   el("session-reward").textContent=fmt(paid)+" MSV";
@@ -190,11 +193,20 @@ async function run(state,address){
    }else m.checkpointStatus="Belum tersimpan · checkpoint kosong atau melebihi batas";
   }catch(error){m.checkpointStatus="Penyimpanan gagal · "+(error.name||"Error");}
  }
+ function finishSync(available){
+  online=available;
+  if(online)retryDelay=SYNC_INTERVAL_MS;
+  nextSync=performance.now()+retryDelay;
+  if(!online)retryDelay=Math.min(retryDelay*2,MAX_SYNC_RETRY_MS);
+  // Cache replay can advance the verified tip even when the relay fails.
+  // Keep a previously saved balance until the session has a verified tip.
+  if(online||chain.tip!==chain.id)report();
+ }
  async function sync(){
   for(;;){
    check();
    const result=await api("blocks",undefined,{retry:false});
-   if(result===null){online=false;lastSync=performance.now();return false;}
+   if(result===null){finishSync(false);return false;}
    if(!Array.isArray(result.blocks)||result.blocks.length>8)throw Error("Invalid relay page");
    if(!result.blocks.length)break;
    const frames=await Promise.all(result.blocks.map(prepareRow));
@@ -214,7 +226,7 @@ async function run(state,address){
    });
    await persistVerifiedProgress();
   }
-  check();online=true;report();lastSync=performance.now();
+  check();finishSync(true);
   await persistVerifiedProgress(true);
   const retained=new HeaderChain(chain.id,verifyProof,verifyLedger);retained.entries=new Map(chain.entries);retained.tip=chain.tip;warm={chain:retained,cursor,gateway:gateway.base()};
   return true;
@@ -283,7 +295,7 @@ async function run(state,address){
     if(error.message!=="Relay HTTP 409"&&error.message!=="Relay HTTP 507")throw error;
     break;
    }
-   if(ack===null){online=false;break;}
+   if(ack===null){finishSync(false);break;}
    if(ack.cached!==true||ack.id!==row.id)throw Error("Relay did not acknowledge block");
    if(!acknowledged.has(row.id)){acknowledged.add(row.id);m.accepted++;}
   }
@@ -292,7 +304,7 @@ async function run(state,address){
  }
  m.replayMs=performance.now()-replayStart;const syncStart=performance.now();
  display("Sinkronisasi blok tambahan · cursor "+cursor);
- while(!await reconcile()&&(!storage||chain.tip===chain.id)){check();await sleep(1000);}
+ while(!await reconcile()&&(!storage||chain.tip===chain.id)){check();await sleep(Math.max(0,nextSync-performance.now()));}
  m.apiMs=performance.now()-m.started;m.syncMs=performance.now()-syncStart;m.readyMs=performance.now()-m.started;
  async function paymentPayload(parent){
   if(pendingPayload?.parent===parent.id&&performance.now()-pendingPayload.at<10000)return pendingPayload.payload;
@@ -326,7 +338,7 @@ async function run(state,address){
  let singleMs=0,singleCount=0,dualMs=0,dualCount=0;
 
  while(true){
-  check();if(performance.now()-lastSync>=10000)await reconcile();
+  check();if(performance.now()>=nextSync)await reconcile();
   if((!online&&!storage)||outbox.size>=OUTBOX_LIMIT){await sleep(1000);continue;}
   const parent=chain.entries.get(chain.tip),t=now();
   if(t<=parent.timestamp){await sleep(1000);continue;}
@@ -337,7 +349,7 @@ async function run(state,address){
   const seed=crypto.getRandomValues(new Uint8Array(8));let nonce=integer(seed);
   display((online?"Mining online":"Mining lokal · reward sementara")+" · blok "+(parent.height+1));
   for(let n=0;n<32;){
-   check();if(now()-t>=60n||performance.now()-lastSync>=10000)break;
+   check();if(now()-t>=60n||performance.now()>=nextSync)break;
    const raw=concat(prefix,bytes(nonce,8)),begin=performance.now();
    let results;
    const useDual=dual&&singleCount>=4&&n<31;

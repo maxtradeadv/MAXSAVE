@@ -6,7 +6,7 @@ const root = new URL(self.registration.scope);
 const index = new URL("index.html", root);
 const monitor = new URL("monitor/", root);
 const ASSETS = [
- "./", "browser.css", "manifest.webmanifest", "coin.png",
+ "./", "browser.css", "offline-register.js", "manifest.webmanifest", "coin.png",
  "icon-180.png", "icon-192.png", "icon-512.png", "online-miner.mjs",
  "header-chain.mjs", "ledger.mjs", "emission.mjs", "online-wallet-policy.mjs", "block-cache.mjs",
  "worker-policy.mjs", "parallel-replay.mjs", "gateways.mjs",
