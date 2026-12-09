@@ -78,22 +78,29 @@ async function run() {
       "self.onmessage=({data})=>self.postMessage({id:data.id,digest:new Uint8Array(32)});");
     execFileSync("python3", [process.argv[3], root]);
     const fixture = await archiveFixture(root);
-    let apiUnavailable = true, originUnavailable = false;
+    let apiUnavailable = true, originUnavailable = false, announceBackup = false, failAfterFirst = false;
     let statusGate, secondPageGate;
     const apiRequests = [];
     server = http.createServer(async (request, response) => {
       const url = new URL(request.url, "http://localhost");
-      if (url.pathname.startsWith("/api/")) {
+      const endpoint = /^(\/backup)?\/api\/v2\/(status|blocks)$/.exec(url.pathname);
+      if (endpoint) {
         apiRequests.push([request.method, request.url]);
-        const statusRequest = url.pathname === "/api/v2/status";
+        const backup = !!endpoint[1];
+        const statusRequest = endpoint[2] === "status";
         const after = Number(url.searchParams.get("after"));
+        const headers = {"Content-Type": "application/json"};
+        if (!backup && announceBackup) headers["X-MAXSAVE-Backup-Route"] = "/backup/api/v2/";
         if (statusRequest && statusGate) await statusGate.promise;
         if (!statusRequest && after === 1 && secondPageGate) await secondPageGate.promise;
-        if (apiUnavailable) { response.writeHead(502).end(); return; }
+        if (!backup && (apiUnavailable || failAfterFirst && !statusRequest && after > 0)) {
+          response.writeHead(502, headers).end(); return;
+        }
         const result = statusRequest
-          ? {genesis: fixture.genesis, database_ok: true, emission_version: 4, cached_blocks: fixture.rows.length}
+          ? {genesis: fixture.genesis, database_ok: true, emission_version: 4,
+            [backup ? "journal_sequence" : "cached_blocks"]: fixture.rows.length}
           : {blocks: fixture.rows.filter(row => row.seq > after).slice(0, 1)};
-        response.writeHead(200, {"Content-Type": "application/json"}).end(JSON.stringify(result));
+        response.writeHead(200, headers).end(JSON.stringify(result));
         return;
       }
       if (originUnavailable) { response.writeHead(503).end(); return; }
@@ -114,6 +121,8 @@ async function run() {
     for (const engine of engines) {
       apiUnavailable = true;
       originUnavailable = false;
+      announceBackup = false;
+      failAfterFirst = false;
       apiRequests.length = 0;
       const browser = await engine.launch({executablePath: process.env.MAXSAVE_CHROMIUM_PATH});
       try {
@@ -167,6 +176,23 @@ async function run() {
         await page.getByText("Relay sementara tidak tersedia (HTTP 502). Menampilkan snapshot terverifikasi.").waitFor();
         assert.ok(await page.locator("#network-chart").isVisible());
         await page.waitForFunction(() => !document.getElementById("refresh").disabled);
+        announceBackup = true;
+        const backupStart = apiRequests.length;
+        await page.getByRole("button", {name: "Perbarui"}).click();
+        await page.getByText("Snapshot relay cadangan terverifikasi.").waitFor();
+        await page.waitForFunction(() => !document.getElementById("refresh").disabled);
+        assert.deepEqual(apiRequests.slice(backupStart, backupStart + 3), [
+          ["GET", "/api/v2/status"], ["GET", "/backup/api/v2/status"], ["GET", "/backup/api/v2/blocks?after=0"],
+        ]);
+        await page.locator("#network-chart").press("End");
+        assert.equal(await page.locator("#network-point").textContent(), networkPoint);
+        await page.evaluate(async () => {
+          // Only the alternate checkpoint is available during offline reopen.
+          const {genesis} = await import("/header-chain.mjs");
+          const {openCache} = await import("/block-cache.mjs");
+          const storage = await openCache(await genesis() + "-monitor");
+          try { await storage.clear(); } finally { storage.close(); }
+        });
         originUnavailable = true;
         await page.goto(url + "/monitor");
         await page.getByText("Snapshot terverifikasi dari perangkat ini.").waitFor();
@@ -178,7 +204,22 @@ async function run() {
         await page.getByRole("button", {name: "Pantau"}).click();
         await page.getByText("Masukkan alamat publik MAXSAVE yang valid.").waitFor();
         assert.deepEqual(errors, []);
-        console.log(engine.name(), "PASS: load progress, relay errors, daily charts, privacy and cached outage");
+        await page.close();
+
+        apiUnavailable = false;
+        originUnavailable = false;
+        failAfterFirst = true;
+        const partial = await browser.newPage();
+        await partial.goto(url + "/monitor/");
+        const partialStart = apiRequests.length;
+        await partial.getByRole("button", {name: "Perbarui"}).click();
+        await partial.getByText("Snapshot relay cadangan terverifikasi.").waitFor();
+        assert.deepEqual(apiRequests.slice(partialStart, partialStart + 5), [
+          ["GET", "/api/v2/status"], ["GET", "/api/v2/blocks?after=0"], ["GET", "/api/v2/blocks?after=1"],
+          ["GET", "/backup/api/v2/status"], ["GET", "/backup/api/v2/blocks?after=0"],
+        ]);
+        assert.ok(apiRequests.every(([method, route]) => method === "GET" && !route.includes(publicAddress)));
+        console.log(engine.name(), "PASS: relay failover during status and archive replay, cached backup, daily charts and privacy");
       } finally {
         statusGate?.resolve();
         secondPageGate?.resolve();
