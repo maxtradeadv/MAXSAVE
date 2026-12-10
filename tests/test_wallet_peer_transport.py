@@ -21,6 +21,26 @@ from maxsave.online_wallet import OnlineSession, node
 from maxsave.wallet import Wallet
 
 class WalletPeerTransportTest(unittest.TestCase):
+    @staticmethod
+    def load_bridge():
+        path = Path(__file__).resolve().parents[1]/"research/mobile-miner/imac-relay-bridge.py"
+        spec = importlib.util.spec_from_file_location("imac_relay_bridge", path)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        return bridge
+
+    def test_bridge_probe_waits_past_launchagent_throttle_and_reports_stage(self):
+        bridge = self.load_bridge()
+        status = {"genesis": bridge.GENESIS, "database_ok": True}
+        with patch.object(bridge, "check_bridge", side_effect=[RuntimeError("port 18448 · branch · HTTP 404"), status]), \
+                patch.object(bridge.time, "monotonic", side_effect=[0, 16]), \
+                patch.object(bridge.time, "sleep") as sleep:
+            self.assertEqual(bridge.wait_for_bridge("a"*64), status)
+            sleep.assert_called_once_with(2)
+        with patch.object(bridge, "relay_request", return_value=(404,b"{}")), \
+                self.assertRaisesRegex(RuntimeError, "port 18444 · branch · HTTP 404"):
+            bridge.check_health(bridge.UPSTREAM_PORT, "branch")
+
     def test_package_failover(self):
         g=bytes(32)
         p=PeerClient(["https://a.example/api/v2/","https://b.example/api/v2/"],g)
@@ -43,10 +63,7 @@ class WalletPeerTransportTest(unittest.TestCase):
         s.close()
 
     def test_coin_outage_bootstraps_wallet_and_miner_and_delivers_payment(self):
-        path = Path(__file__).resolve().parents[1]/"research/mobile-miner/imac-relay-bridge.py"
-        spec = importlib.util.spec_from_file_location("imac_relay_bridge", path)
-        bridge = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(bridge)
+        bridge = self.load_bridge()
         token = "a"*64
         password = "fixture-password"
         now = int(time())
@@ -120,6 +137,8 @@ class WalletPeerTransportTest(unittest.TestCase):
                         return json.loads(data)
 
                     try:
+                        with patch.object(bridge, "PORT", gateway.server_port):
+                            self.assertEqual(bridge.check_bridge(token)["local_height"], 7)
                         denied, _ = bridge.relay_request(
                             "GET", "/api/v2/branch?id="+node.GENESIS.hex(), None, gateway.server_port)
                         self.assertEqual(denied, 401)
