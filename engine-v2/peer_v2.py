@@ -19,6 +19,7 @@ from maxsave.public_mempool import package_bytes, package_id
 
 MAX_PAGE=8
 MAX_BODY=800000
+PUBLIC_BACKUP_URL = "https://mobile.maxsave.workers.dev/backup/api/v2/"
 
 class PeerConnection:
     """Bound the caller's wait and interrupt connected sockets on expiry."""
@@ -87,7 +88,8 @@ def lan_address(value):
 
 def peer_url(value,*,allow_lan=False):
     u=urlsplit(value)
-    if u.scheme not in ("http","https") or not u.hostname or u.username or u.password or u.query or u.fragment or u.path.rstrip("/")!="/api/v2":
+    recognized_path = u.path.rstrip("/") == "/api/v2" or value.rstrip("/") == PUBLIC_BACKUP_URL.rstrip("/")
+    if u.scheme not in ("http","https") or not u.hostname or u.username or u.password or u.query or u.fragment or not recognized_path:
         raise ValueError("invalid configured peer")
     if u.scheme=="http" and u.hostname not in ("127.0.0.1","::1","localhost"):
         if not (allow_lan and lan_address(u.hostname)):raise ValueError("non-loopback peer requires HTTPS or explicit research LAN mode")
@@ -104,6 +106,7 @@ class PeerClient:
         self.request_lock = Lock()
         self.cursors={u:0 for u in self.urls}
         self.resumed=set()
+        self.verified_tips={}
 
     def request(self,url,path,body=None):
         data=None if body is None else json.dumps(body,separators=(",",":")).encode("ascii")
@@ -116,7 +119,8 @@ class PeerClient:
             previous = self.requests.get(url)
             if previous is not None and not previous.done():
                 raise TimeoutError("previous peer request is still closing")
-            transport = PeerConnection(url, self.timeout)
+            timeout = max(self.timeout, 10) if url == PUBLIC_BACKUP_URL else self.timeout
+            transport = PeerConnection(url, timeout)
             result = Future()
             self.requests[url] = result
 
@@ -131,7 +135,7 @@ class PeerClient:
             Thread(target=fetch, daemon=True).start()
         try:
             # Python 3.8 futures raise a different TimeoutError from sockets.
-            done, _ = wait((result,), timeout=self.timeout)
+            done, _ = wait((result,), timeout=timeout)
             if not done:
                 raise TimeoutError("peer request deadline exceeded")
             raw = result.result()
@@ -260,11 +264,12 @@ class PeerClient:
         # A valid peer can be behind or on another validated branch.
         return journal.chain._header_entry(block_id).height == height
 
-    def sync(self,journal,now,max_pages=8):
+    def sync(self,journal,now,max_pages=8,*,only=None):
         """Independent cursors; only advance after validation. Other peers survive failure."""
         reachable=0
         ancestor_budget=[16]
-        for url in self.urls:
+        for url in self.urls if only is None else (only,):
+            self.verified_tips.pop(url, None)
             try:
                 status=self.request(url,"status")
                 if status.get("genesis")!=self.genesis or status.get("emission_version")!=4 or status.get("database_ok") is not True:
@@ -300,6 +305,8 @@ class PeerClient:
                         if isinstance(journal,ResearchJournal):journal.save_peer_progress(url,seq,header.block_id)
                         self.cursors[url]=seq
                 if caught_up and self._verified_peer_tip(journal, status):
+                    if {"local_tip", "local_height"} <= status.keys():
+                        self.verified_tips[url] = bytes.fromhex(status["local_tip"])
                     reachable += 1
             except (OSError,ValueError,KeyError,TypeError,AttributeError,RecursionError):
                 # Do not skip failed row. Other peers can supply missing ancestors.
@@ -319,13 +326,14 @@ class PeerClient:
             except (OSError,ValueError,KeyError,TypeError): continue
         return accepted
 
-    def flush_deliveries(self,journal):
+    def flush_deliveries(self,journal,*,only=None):
         """Bounded per-peer retry; one failed endpoint cannot block another."""
-        for url in self.urls:
+        urls = self.urls if only is None else (only,)
+        for url in urls:
             for ident,raw,payload in journal.pending_peer_delivery(url):
                 if not self.publish(raw,payload,only=url):break
                 journal.acknowledge_peer_delivery(url,ident)
-        journal.finish_peer_deliveries(self.urls)
+        journal.finish_peer_deliveries(urls)
 
     def publish_package(self,package):
         from maxsave.public_mempool import broadcast
@@ -337,10 +345,10 @@ class PeerClient:
             except (OSError,ValueError,KeyError,TypeError,AttributeError,RecursionError):continue
         return accepted
 
-    def packages(self):
+    def packages(self, *, only=None):
         from maxsave.public_mempool import fetch_packages
         seen=set(); out=[]
-        for url in self.urls:
+        for url in self.urls if only is None else (only,):
             try:
                 packages=fetch_packages(lambda path:self.request(url,path),bytes.fromhex(self.genesis))
                 for package in packages:

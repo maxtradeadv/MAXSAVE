@@ -7,7 +7,7 @@ from hashlib import sha256
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from pow_header_candidate import ResearchHeader
 from pow_journal import ResearchJournal
-from peer_v2 import PeerClient
+from peer_v2 import PeerClient, PUBLIC_BACKUP_URL
 from peer_discovery import bootstrap_peers
 from randomx_native_session import NativeSession, RECOVERABLE_NATIVE_ERRORS
 from mining_scheduler import MiningScheduler
@@ -26,6 +26,11 @@ INITIAL_TARGET=(1<<242)-1
 POW_LIMIT=(1<<248)-1
 URL="https://coin.maxsave.workers.dev/api/v2/"
 RETRYABLE_HTTP_ERRORS=(408,429,500,502,503,504)
+
+def coin_at_capacity(status):
+    limit = status.get("cache_limit")
+    count = status.get("cached_blocks")
+    return type(limit) is int and type(count) is int and count >= limit
 
 def api(path,body=None,*,retry=False):
     data=None if body is None else json.dumps(body,separators=(",",":")).encode()
@@ -89,9 +94,12 @@ class CloudMinerRelay(PeerClient):
     """Use bounded requests and the durable outbox with the legacy relay's page format."""
 
     def __init__(self, url):
-        super().__init__((url,), GENESIS, timeout=3)
+        super().__init__((url, PUBLIC_BACKUP_URL), GENESIS, timeout=3)
         self.url = self.urls[0]
         self.cached_blocks = set()
+        self.backup_active = False
+        self.backup_ready = False
+        self.coin_full = False
 
     def get(self, path):
         try:
@@ -104,12 +112,49 @@ class CloudMinerRelay(PeerClient):
             return None
 
     def sync(self, journal, now):
+        try:
+            primary_ready = self.sync_coin(journal)
+        except (OSError, ValueError, KeyError, TypeError):
+            primary_ready = False
+        saved_backup = journal.load_peer_progress(PUBLIC_BACKUP_URL)
+        self.backup_active = self.backup_active or not primary_ready or self.coin_full or saved_backup is not None
+        if not self.backup_active:
+            return primary_ready
+
+        backup_ready = (bool(super().sync(journal, now, only=PUBLIC_BACKUP_URL))
+                        and PUBLIC_BACKUP_URL in self.verified_tips)
+        if backup_ready and not self.backup_ready:
+            # The native relay may be missing blocks from just before the outage.
+            active = journal.chain.active_path()
+            active_ids = set(active)
+            common = self.verified_tips[PUBLIC_BACKUP_URL]
+            while common != GENESIS and common not in active_ids:
+                common = journal.chain._header_entry(common).parent
+            if common != journal.chain.tip:
+                start = 0 if common == GENESIS else active.index(common) + 1
+                journal.enqueue_deliveries(active[start:])
+            print("[net] iMac backup · verified relay synchronized", flush=True)
+        self.backup_ready = backup_ready
+        return (primary_ready and not self.coin_full) or backup_ready
+
+    def flush_deliveries(self, journal):
+        backup_seen = self.backup_ready or journal.load_peer_progress(PUBLIC_BACKUP_URL) is not None
+        super().flush_deliveries(journal, only=None if backup_seen else self.url)
+        if journal.pending_peer_delivery(self.url, limit=1):
+            # The relay can still serve reads when writes hit their own quota.
+            self.backup_active = True
+
+    def packages(self):
+        return super().packages(only=None if self.backup_ready else self.url)
+
+    def sync_coin(self, journal):
         status = self.get("status")
         if status is None:
             return False
         if (status.get("genesis") != GENESIS.hex() or status.get("database_ok") is not True
                 or status.get("token_required") is not False or status.get("emission_version") != 4):
             raise ValueError("MAXSAVE Online cloud unavailable or wrong network")
+        self.coin_full = coin_at_capacity(status)
         next_report = time.monotonic() + 5
         while True:
             page = self.get("blocks?after=" + str(self.cursors[self.url]))

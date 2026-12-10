@@ -79,12 +79,8 @@ def main(argv=None):
         from peer_discovery import bootstrap_peers
         urls=bootstrap_peers(a.peer,a.peer_seeds,data_dir=a.data_dir,cloud_gateway=node.URL,include_gateway=a.cloud_gateway)
         if a.no_cloudflare and not urls:p.error("--no-cloudflare requires configured peers")
-        if not urls and not a.mine:
-            status=node.api("status")
-            if status.get("genesis")!=node.GENESIS.hex() or not status.get("database_ok") or status.get("emission_version")!=4:
-                raise RuntimeError("MAXSAVE Online belum siap untuk versi terbaru.")
-        ensure_native()
         if a.mine:
+            ensure_native()
             flags=[flag for url in urls for flag in ("--peer",url)]
             if a.light:flags.append("--light")
             if a.threads is not None:flags.extend(["--threads",str(a.threads)])

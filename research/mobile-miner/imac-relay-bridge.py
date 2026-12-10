@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Expose only the authenticated MAXSAVE Mobile relay routes from the iMac."""
+"""Expose the authenticated MAXSAVE backup relay routes from the iMac."""
 import argparse
 from hmac import compare_digest
 from http.client import HTTPConnection, HTTPException
@@ -13,6 +13,7 @@ import secrets
 import socket
 import subprocess
 import sys
+from tempfile import NamedTemporaryFile
 import time
 from threading import BoundedSemaphore
 from urllib.parse import urlsplit
@@ -24,15 +25,17 @@ TLS_PORT = 8443
 LABEL = "org.maxsave.mobile-relay-bridge"
 DATA = Path.home() / ".maxsave-mobile-relay-bridge"
 TAILSCALE = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
-ROUTE = re.compile(r"/api/v2/(status|blocks|mempool)")
+ROUTE = re.compile(r"/api/v2/(status|blocks|mempool|branch|block)")
 CURSOR = re.compile(r"after=[0-9]{1,15}")
+BRANCH_QUERY = re.compile(r"id=[0-9a-f]{64}(?:&id=[0-9a-f]{64}){0,11}")
+BLOCK_QUERY = re.compile(r"id=[0-9a-f]{64}")
 TOKEN = re.compile(r"[0-9a-f]{64}")
 MAX_BODY = 90_000
 MAX_RESPONSE = 800_000
 
 
-def relay_request(method, path, body, upstream_port, authorization=None):
-    connection = HTTPConnection("127.0.0.1", upstream_port, timeout=8)
+def relay_request(method, path, body, upstream_port, authorization=None, *, timeout=8):
+    connection = HTTPConnection("127.0.0.1", upstream_port, timeout=timeout)
     try:
         headers = {"Content-Type": "application/json"} if body is not None else {}
         if authorization is not None:
@@ -101,9 +104,17 @@ class Handler(BaseHTTPRequestHandler):
         route = ROUTE.fullmatch(url.path)
         if not route or url.scheme or url.netloc or url.fragment:
             return self.reply(404, b'{"error":"Route unavailable"}')
-        if self.command == "POST" and route[1] != "blocks":
+        operation = route[1]
+        if self.command == "POST" and operation not in ("blocks", "mempool"):
             return self.reply(405, b'{"error":"Method not allowed"}')
-        if url.query and (self.command == "POST" or route[1] == "status" or not CURSOR.fullmatch(url.query)):
+        if operation == "branch":
+            valid_query = BRANCH_QUERY.fullmatch(url.query)
+        elif operation == "block":
+            valid_query = BLOCK_QUERY.fullmatch(url.query)
+        else:
+            valid_query = not url.query or (self.command == "GET" and operation != "status"
+                                            and CURSOR.fullmatch(url.query))
+        if not valid_query:
             return self.reply(400, b'{"error":"Invalid cursor"}')
         body = None
         if self.command == "POST":
@@ -123,31 +134,72 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(status, raw)
 
 
-def check_upstream():
-    status, raw = relay_request("GET", "/api/v2/status", None, UPSTREAM_PORT)
-    value = json.loads(raw)
-    if status != 200 or value.get("database_ok") is not True or value.get("genesis") != GENESIS:
-        raise RuntimeError("Relay iMac port 18444 belum siap untuk MAXSAVE Online.")
+def check_health(port, operation, token=None, *, timeout=8):
+    path = "/api/v2/status" if operation == "status" else "/api/v2/branch?id=" + GENESIS
+    stage = f"port {port} · {operation}"
+    try:
+        status, raw = relay_request("GET", path, None, port, token, timeout=timeout)
+    except (OSError, HTTPException, ValueError) as error:
+        raise RuntimeError(f"{stage} · {error}") from error
+    if status != 200:
+        raise RuntimeError(f"{stage} · HTTP {status}")
+    try:
+        value = json.loads(raw)
+    except ValueError as error:
+        raise RuntimeError(f"{stage} · respons JSON tidak valid") from error
+    valid = isinstance(value, dict) and value.get("genesis") == GENESIS
+    if operation == "status":
+        valid = valid and value.get("database_ok") is True
+    else:
+        valid = valid and value.get("common") == GENESIS and isinstance(value.get("blocks"), list)
+    if not valid:
+        raise RuntimeError(f"{stage} · respons jaringan tidak cocok")
     return value
 
 
-def wait_for_bridge(token):
-    for _ in range(10):
+def check_bridge(token, *, require_branch=True):
+    try:
+        unauthorized, _ = relay_request("GET", "/api/v2/status", None, PORT, timeout=2)
+    except (OSError, HTTPException, ValueError) as error:
+        raise RuntimeError(f"port {PORT} · pemeriksaan akses · {error}") from error
+    if unauthorized != 401:
+        raise RuntimeError(f"port {PORT} · akses tanpa token mengembalikan HTTP {unauthorized} (harus 401)")
+    value = check_health(PORT, "status", token, timeout=2)
+    if require_branch:
+        check_health(PORT, "branch", token, timeout=2)
+    return value
+
+
+def wait_for_bridge(token, *, require_branch=True):
+    # LaunchAgent can wait for its 15-second throttle after a restart.
+    deadline = time.monotonic() + 45
+    while True:
         try:
-            unauthorized, _ = relay_request("GET", "/api/v2/status", None, PORT)
-            status, raw = relay_request("GET", "/api/v2/status", None, PORT, token)
-            if unauthorized == 401 and status == 200 and json.loads(raw).get("genesis") == GENESIS:
-                return
-        except (OSError, HTTPException, ValueError):
-            pass
-        time.sleep(0.5)
-    raise RuntimeError(f"Gateway lokal belum siap. Periksa {DATA / 'bridge-error.log'}.")
+            return check_bridge(token, require_branch=require_branch)
+        except RuntimeError as error:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError(f"{error}. Log: {DATA / 'bridge-error.log'}") from error
+            time.sleep(min(2, remaining))
+
+
+def replace_script(script, content):
+    temporary = None
+    try:
+        with NamedTemporaryFile(dir=script.parent, delete=False) as file:
+            temporary = Path(file.name)
+            file.write(content)
+        os.replace(temporary, script)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def install():
     if sys.platform != "darwin":
         raise RuntimeError("Jalankan pemasangan di macOS.")
-    upstream = check_upstream()
+    upstream = check_health(UPSTREAM_PORT, "status")
+    check_health(UPSTREAM_PORT, "branch")
     state = json.loads(subprocess.check_output([TAILSCALE, "status", "--json"], timeout=20))
     host = state.get("Self", {}).get("DNSName", "").rstrip(".")
     if state.get("BackendState") != "Running" or not host.endswith(".ts.net"):
@@ -174,6 +226,7 @@ def install():
     else:
         with os.fdopen(descriptor, "w") as file:
             file.write(secrets.token_hex(32) + "\n")
+    token = token_file.read_text().strip()
 
     script = DATA / "imac-relay-bridge.py"
     src = Path(__file__).resolve()
@@ -194,13 +247,32 @@ def install():
             plistlib.dump(settings, file)
     loaded = subprocess.run(["/bin/launchctl", "print", job],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+    previous = script.read_bytes() if script.exists() else None
+    content = src.read_bytes()
+    changed = previous != content
     if loaded.returncode != 0:
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", PORT))
-        if src != script:
-            script.write_bytes(src.read_bytes())
-        subprocess.run(["/bin/launchctl", "bootstrap", domain, str(plist)], timeout=20, check=True)
-    wait_for_bridge(token_file.read_text().strip())
+    elif previous is None:
+        raise RuntimeError(f"Script LaunchAgent tidak ditemukan di {script}.")
+    if changed:
+        replace_script(script, content)
+    try:
+        if loaded.returncode != 0:
+            subprocess.run(["/bin/launchctl", "bootstrap", domain, str(plist)], timeout=20, check=True)
+        elif changed:
+            subprocess.run(["/bin/launchctl", "kickstart", "-k", job], timeout=20, check=True)
+        wait_for_bridge(token)
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        if changed and loaded.returncode == 0:
+            replace_script(script, previous)
+            subprocess.run(["/bin/launchctl", "kickstart", "-k", job], timeout=20, check=True)
+            try:
+                wait_for_bridge(token, require_branch=False)
+            except RuntimeError as rollback_error:
+                raise RuntimeError(f"Pembaruan gagal ({error}). Pemeriksaan rollback gagal ({rollback_error}).") from error
+            raise RuntimeError(f"Pembaruan gagal ({error}). Bridge sebelumnya sudah aktif kembali.") from error
+        raise
     if not existing:
         subprocess.run([TAILSCALE, "funnel", "--bg", f"--https={TLS_PORT}",
                         f"http://127.0.0.1:{PORT}"], timeout=60, check=True)
@@ -211,16 +283,24 @@ def install():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("install", "serve"))
+    parser.add_argument("command", choices=("install", "serve", "diagnose"))
     args = parser.parse_args()
     try:
         if args.command == "install":
             install()
-        else:
+        elif args.command == "serve":
             token = (DATA / "relay-token").read_text().strip()
-            check_upstream()
+            check_health(UPSTREAM_PORT, "status")
             with BridgeServer(token) as server:
                 server.serve_forever()
+        else:
+            upstream = check_health(UPSTREAM_PORT, "status")
+            print(f"Relay lokal {UPSTREAM_PORT} · blok {upstream.get('local_height')}", flush=True)
+            check_health(UPSTREAM_PORT, "branch")
+            print(f"Relay lokal {UPSTREAM_PORT} · branch OK", flush=True)
+            token = (DATA / "relay-token").read_text().strip()
+            check_bridge(token)
+            print(f"Bridge {PORT} · autentikasi, status dan branch OK")
     except (OSError, RuntimeError, ValueError, HTTPException, subprocess.SubprocessError) as error:
         parser.exit(1, f"Gateway Mobile iMac: {error}\n")
 

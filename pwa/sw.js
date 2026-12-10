@@ -5,6 +5,7 @@ const prefix = "maxsave-guide:" + scope + ":";
 const cacheName = prefix + "v45";
 const navigationTimeout = 2500;
 const cachedHome = new URL("./", scope).href;
+const guidePaths = [new URL(cachedHome).pathname, new URL("index.html", scope).pathname];
 const walletGuide = new URL("./#wallet-app", scope);
 const retiredWalletPaths = ["wallet", "wallet/", "wallet.html"].map(path => new URL(path, scope).pathname);
 const files = ["./", "./styles.css", "./guide-v38.js", "./languages-v34.js",
@@ -27,6 +28,9 @@ async function loadPage(request) {
   const timeout = setTimeout(() => controller.abort(), navigationTimeout);
   try {
     const response = await fetch(request, {signal: controller.signal});
+    if (response.status >= 500 && guidePaths.includes(new URL(request.url).pathname)) {
+      return (await caches.match(cachedHome, {cacheName})) || response;
+    }
     // Keep the deadline active if the server sends headers but stalls the HTML.
     await response.clone().arrayBuffer();
     return response;

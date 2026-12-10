@@ -20,7 +20,7 @@ ENGINE=ROOT/"engine-v2"
 if str(ENGINE) not in sys.path:sys.path.insert(0,str(ENGINE))
 import online_node as node
 from pow_journal import ResearchJournal
-from peer_v2 import PeerClient
+from peer_v2 import PeerClient, PUBLIC_BACKUP_URL
 import pow_chain_candidate
 
 def native_path():
@@ -137,13 +137,41 @@ class OnlineSession(WalletSession):
         self.tip=tip
         self.verified_address=address
         self.verified_at=time.monotonic()
-        self._update(**fields,balance_verified=True,balance_cached=False,sync_state="connected",**self._payment_fields(jobs))
+        self._update(**fields,balance_verified=True,balance_cached=False,sync_state="connected",sync_error=None,**self._payment_fields(jobs))
 
-    def _sync_worker(self,address):
+    def _sync_coin(self, journal):
         import base64
         from pow_header_candidate import ResearchHeader
+
+        cursor=journal.db.execute("SELECT seq FROM wallet_relay_cursor WHERE id=1").fetchone()[0]
+        status=node.api("status")
+        if status.get("genesis")!=node.GENESIS.hex() or status.get("database_ok") is not True or status.get("token_required") is not False or status.get("emission_version")!=4:
+            raise ValueError("Identitas jaringan Online tidak cocok.")
+        self._invalidate(sync_state="syncing",sync_total=status.get("cached_blocks"))
+        while not self.stop_event.is_set():
+            rows=node.api("blocks?after="+str(cursor))["blocks"]
+            if not isinstance(rows,list) or len(rows)>8:raise ValueError("Halaman blok relay tidak valid.")
+            if not rows:return status
+            for row in rows:
+                if self.stop_event.is_set():return
+                if type(row["seq"]) is not int or row["seq"]!=cursor+1:
+                    raise ValueError("Riwayat relay tidak lengkap; sinkronisasi dihentikan.")
+                if not isinstance(row.get("data"),str) or len(row["data"])>87600:raise ValueError("Ukuran blok relay tidak valid.")
+                raw=base64.b64decode(row["data"],validate=True)
+                if ResearchHeader.decode(raw[:120]).block_id.hex()!=row["id"]:
+                    raise ValueError("Identitas blok relay tidak cocok.")
+                journal.accept(raw[:120],raw[120:],local_time=int(time.time()))
+                cursor=row["seq"]
+                with journal.db:
+                    journal.db.execute("UPDATE wallet_relay_cursor SET seq=? WHERE id=1",(cursor,))
+                self._update(sync_height=journal.chain.entries[journal.chain.tip].height,sync_cursor=cursor)
+
+    def _sync_worker(self,address):
         from chainstate_store import runtime_checkpoint
         delay=2
+        default_relay = not self.peer_urls
+        peers = PeerClient(self.peer_urls or (PUBLIC_BACKUP_URL,), node.GENESIS)
+        backup_active = False
         while not self.stop_event.is_set():
             try:
                 native=ensure_native()
@@ -156,37 +184,26 @@ class OnlineSession(WalletSession):
                             journal.db.execute("INSERT OR IGNORE INTO wallet_relay_cursor VALUES (1,0)")
                         cursor=journal.db.execute("SELECT seq FROM wallet_relay_cursor WHERE id=1").fetchone()[0]
                         self._update(sync_height=journal.chain.entries[journal.chain.tip].height,sync_cursor=cursor)
-                        peers=PeerClient(self.peer_urls,node.GENESIS) if self.peer_urls else None
+                        if default_relay and journal.load_peer_progress(PUBLIC_BACKUP_URL) is not None:
+                            backup_active = True
                         while not self.stop_event.is_set():
-                            if peers is not None:
-                                self._invalidate(sync_state="syncing")
-                                if not peers.sync(journal,int(time.time())):
+                            coin_ready = False
+                            if default_relay:
+                                try:
+                                    status = self._sync_coin(journal)
+                                    if self.stop_event.is_set():return
+                                    coin_ready = True
+                                    backup_active = backup_active or node.coin_at_capacity(status)
+                                except (OSError, ValueError, TypeError, KeyError) as exc:
+                                    backup_active = True
+                                    self._update(sync_error=str(exc))
+                            if not default_relay or backup_active:
+                                self._invalidate(sync_state="syncing", sync_total=None)
+                                peer_ready = peers.sync(journal, int(time.time()))
+                                self._update(sync_height=journal.chain.entries[journal.chain.tip].height)
+                                if not (coin_ready or peer_ready):
                                     if self.stop_event.wait(2):return
                                     continue
-                                self._update(sync_height=journal.chain.entries[journal.chain.tip].height)
-                            else:
-                                status=node.api("status")
-                                if status.get("genesis")!=node.GENESIS.hex() or status.get("database_ok") is not True or status.get("token_required") is not False or status.get("emission_version")!=4:
-                                    raise ValueError("Identitas jaringan Online tidak cocok.")
-                                self._invalidate(sync_state="syncing",sync_total=status.get("cached_blocks"))
-                                while not self.stop_event.is_set():
-                                    rows=node.api("blocks?after="+str(cursor))["blocks"]
-                                    if not isinstance(rows,list) or len(rows)>8:raise ValueError("Halaman blok relay tidak valid.")
-                                    if not rows:break
-                                    for row in rows:
-                                        if self.stop_event.is_set():return
-                                        if type(row["seq"]) is not int or row["seq"]<=cursor:
-                                            raise ValueError("Cursor relay tidak valid.")
-                                        if row["seq"]!=cursor+1:raise ValueError("Riwayat relay tidak lengkap; sinkronisasi dihentikan.")
-                                        if not isinstance(row.get("data"),str) or len(row["data"])>87600:raise ValueError("Ukuran blok relay tidak valid.")
-                                        raw=base64.b64decode(row["data"],validate=True)
-                                        if ResearchHeader.decode(raw[:120]).block_id.hex()!=row["id"]:
-                                            raise ValueError("Identitas blok relay tidak cocok.")
-                                        journal.accept(raw[:120],raw[120:],local_time=int(time.time()))
-                                        with journal.db:
-                                            journal.db.execute("UPDATE wallet_relay_cursor SET seq=? WHERE id=1",(row["seq"],))
-                                        cursor=row["seq"]
-                                        self._update(sync_height=journal.chain.entries[journal.chain.tip].height,sync_cursor=cursor)
                             if self.stop_event.is_set():return
                             with self.payment_lock:
                                 if self._wallet_address()!=address:raise ValueError("Identitas wallet berubah; buka ulang wallet.")
@@ -200,8 +217,16 @@ class OnlineSession(WalletSession):
                                 if job["state"] != "queued" or not package:
                                     continue
                                 try:
-                                    if peers is None:broadcast(node.api, package, node.GENESIS)
-                                    elif not peers.publish_package(package):raise ValueError("No peer acknowledged signed package")
+                                    accepted = False
+                                    if coin_ready:
+                                        try:
+                                            broadcast(node.api, package, node.GENESIS)
+                                            accepted = True
+                                        except (OSError, ValueError, TypeError, KeyError):
+                                            backup_active = True
+                                    if (not default_relay or backup_active) and not self.stop_event.is_set():
+                                        accepted = bool(peers.publish_package(package)) or accepted
+                                    if not accepted:raise ValueError("No peer acknowledged signed package")
                                 except Exception as exc:
                                     relay_error = str(exc)
                             self._update(mempool_relay_error=relay_error)
