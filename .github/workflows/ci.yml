@@ -137,6 +137,10 @@ jobs:
             const request = new Request(scope, {headers: {"Test-Status": "503"}});
             assert.equal(await loadPage(request), offlinePage);
           });
+          test("navigation to an API URL preserves its HTTP error", async () => {
+            const request = new Request(new URL("api/v2/status", scope), {headers: {"Test-Status": "503"}});
+            assert.equal((await loadPage(request)).status, 503);
+          });
           test("old wallet URLs redirect to the desktop guide in the installed PWA", async () => {
             const guide = new URL("#wallet-app", scope).href;
             for (const path of ["wallet", "wallet/", "wallet.html"]) {

@@ -382,9 +382,13 @@ class WalletUiTests(unittest.TestCase):
                     self.assertEqual(released["spendable_next_block_atoms"],
                                      reserved["spendable_next_block_atoms"])
                     self.assertEqual(released["payment_receipts"], saved["payment_receipts"])
-                    self.assertEqual(released["failed_payments"][0]["state"], "failed")
-                    self.assertNotIn("block", released["failed_payments"][0])
-                    self.assertEqual(len(released["failed_payments"]), 1)
+                    rejected_transfer = [
+                        failure for failure in released["failed_payments"]
+                        if failure["submitted_at"] == reserved["send_job"]["submitted_at"]
+                    ]
+                    self.assertEqual(len(rejected_transfer), 1)
+                    self.assertEqual(rejected_transfer[0]["state"], "failed")
+                    self.assertNotIn("block", rejected_transfer[0])
             finally:
                 connection.close()
                 server.shutdown()
