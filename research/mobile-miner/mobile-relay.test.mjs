@@ -56,9 +56,10 @@ test("only allowed routes reach the relay and it receives the Worker credential"
   return new Response(null,{status:302,headers:{Location:"https://outside.example"}});
  };
  try {
-  assert.equal((await relay.fetch(request("/backup/api/v2/block"),env)).status,405);
+  assert.equal((await relay.fetch(request("/backup/api/v2/block"),env)).status,400);
   assert.equal((await relay.fetch(request("/backup/api/v2/status?after=0"),env)).status,400);
-  assert.equal((await relay.fetch(request("/backup/api/v2/mempool",{method:"POST",body:"a"}),env)).status,405);
+  assert.equal((await relay.fetch(request("/api/v2/mempool",{method:"POST",body:"a"}),env)).status,405);
+  assert.equal((await relay.fetch(request("/backup/api/v2/branch?id="+"a".repeat(64)+"&after=0"),env)).status,400);
   assert.equal((await relay.fetch(request("/backup/api/v2/blocks",{method:"POST",body:"a".repeat(90001)}),env)).status,413);
   assert.equal(requests.length,0);
   const response = await relay.fetch(request("/backup/api/v2/blocks",{method:"POST",body:"{}",
@@ -68,6 +69,28 @@ test("only allowed routes reach the relay and it receives the Worker credential"
   assert.equal(requests[0].init.headers.Authorization,"Bearer " + token);
   assert.equal(requests[0].init.redirect,"manual");
   assert.equal(new TextDecoder().decode(requests[0].init.body),"{}");
+ } finally {
+  globalThis.fetch = original;
+ }
+});
+
+test("backup serves desktop branch lookups and forwards signed mempool packages",async()=>{
+ const original = globalThis.fetch;
+ const requests = [];
+ globalThis.fetch = async (url,init)=>{
+  requests.push({url,init});
+  return Response.json({ok:true});
+ };
+ try {
+  const id = "1".repeat(64);
+  const lookup = "/api/v2/branch?id=" + id + "&id=" + "2".repeat(64);
+  const mempool = "/api/v2/mempool";
+  assert.equal((await relay.fetch(request("/backup" + lookup),env)).status,200);
+  assert.equal((await relay.fetch(request("/backup/api/v2/block?id=" + id),env)).status,200);
+  assert.equal((await relay.fetch(request("/backup" + mempool,{method:"POST",body:"{}"}),env)).status,200);
+  assert.deepEqual(requests.map(({url,init})=>[url.pathname+url.search,init.method,init.headers.Authorization]),[
+   [lookup,"GET","Bearer "+token],["/api/v2/block?id="+id,"GET","Bearer "+token],[mempool,"POST","Bearer "+token],
+  ]);
  } finally {
   globalThis.fetch = original;
  }

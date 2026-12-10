@@ -115,7 +115,7 @@ class DesktopOfflineMiningTest(unittest.TestCase):
                     journal.accept(header.encode(), PAYLOAD, local_time=START)
 
             def request(url, path, body=None):
-                if not online:
+                if url != online_node.URL or not online:
                     raise TimeoutError("relay unavailable")
                 if path == "status":
                     return STATUS

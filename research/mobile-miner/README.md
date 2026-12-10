@@ -59,14 +59,20 @@ Run `python3 imac-relay-bridge.py install` on the relay iMac. The installer
 checks the Online journal on loopback port 18444 and starts a separate
 LaunchAgent. Tailscale Funnel on port 8443 exposes the authenticated bridge.
 The existing private Tailscale Serve route continues to serve desktop peers.
+Before publishing an updated Worker, run the installer with the Python
+interpreter already recorded in the LaunchAgent. It updates the script and
+restarts the existing job only if the script changed.
 
 Use the reported HTTPS origin for `IMAC_RELAY_URL`. Set
 `IMAC_RELAY_TOKEN` as a Worker secret from
 `~/.maxsave-mobile-relay-bridge/relay-token`. Verify the HTTPS backup status
 and confirm that its genesis and verified height match the expected archive.
-The gateway forwards status, block and mempool reads and block submissions.
-The iMac peer validates and persists the submitted block using the same
-RandomX and ledger checks as desktop.
+The backup gateway also serves branch and block lookups and forwards signed
+transaction packages. The iMac validates and persists submitted blocks using
+the same RandomX and ledger checks as desktop. The desktop launcher uses this
+public fallback when Coin is unavailable. Explicit peer lists still use the
+operator's endpoints. The packaged Coin guide is also available at
+`https://mobile.maxsave.workers.dev/guide/` after the Mobile deployment.
 
 ### Opening the installed dashboard during an origin outage
 

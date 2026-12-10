@@ -2,10 +2,10 @@ name: Mobile RandomX feasibility
 on:
   push:
     branches: [main, research/mobile-miner, research/mobile-dual-experiment]
-    paths: ['research/mobile-miner/**', 'research/wallet-security/browser/**', 'maxsave/online-wallet-upgrade.mjs', '.github/workflows/mobile-research.yml', 'wrangler.mobile.jsonc']
+    paths: ['pwa/**', 'research/mobile-miner/**', 'research/wallet-security/browser/**', 'maxsave/online-wallet-upgrade.mjs', '.github/workflows/mobile-research.yml', 'wrangler.mobile.jsonc']
   pull_request:
     branches: [main, research/mobile-miner, research/mobile-dual-experiment]
-    paths: ['research/mobile-miner/**', 'research/wallet-security/browser/**', 'maxsave/online-wallet-upgrade.mjs', '.github/workflows/mobile-research.yml', 'wrangler.mobile.jsonc']
+    paths: ['pwa/**', 'research/mobile-miner/**', 'research/wallet-security/browser/**', 'maxsave/online-wallet-upgrade.mjs', '.github/workflows/mobile-research.yml', 'wrangler.mobile.jsonc']
   workflow_dispatch:
     inputs:
       deploy_mobile:
@@ -119,6 +119,8 @@ jobs:
           rm -f mobile-preview/browser-ui.js mobile-preview/browser-worker.js mobile-preview/proof-integration.mjs mobile-preview/proof-vectors.json mobile-preview/payment-vectors.json
           python3 research/mobile-miner/package-offline.py mobile-preview
           node --check mobile-preview/offline-sw.js
+          mkdir -p mobile-preview/guide
+          cp pwa/*.html pwa/*.js pwa/*.css pwa/*.png pwa/*.webmanifest mobile-preview/guide/
       - name: Verify mobile dashboard during origin outage
         timeout-minutes: 8
         run: |
@@ -228,6 +230,8 @@ jobs:
           done
           verify_dashboard_asset /online-miner.mjs online-miner.mjs
           verify_dashboard_asset /offline-register.js offline-register.js
+          verify_dashboard_asset /guide/ guide/index.html
+          verify_dashboard_asset /guide/sw.js guide/sw.js 'Cache-Control: no-cache'
       - name: Verify the deployed mining monitor
         run: |
           verify_asset() {
@@ -267,6 +271,10 @@ jobs:
           curl --fail --retry 3 --max-time 20 "$origin$route/mempool?after=0" -o /tmp/mobile-mempool.json
           python3 -c 'import json,sys; a=json.load(open("/tmp/mobile-mempool.json")); assert a["genesis"]==sys.argv[1] and a["validated_ledger"] is False and isinstance(a["packages"],list) and len(a["packages"])<=8' "$genesis"
           python3 -c 'import json; rows=json.load(open("/tmp/mobile-blocks.json"))["blocks"]; assert isinstance(rows,list) and len(rows)<=8'
+          if tr -d '\r' </tmp/mobile-api-headers | grep -qiFx 'X-MAXSAVE-Backup-Route: /backup/api/v2/'; then
+            curl --fail --retry 3 --max-time 20 "$origin/backup/api/v2/branch?id=$genesis" -o /tmp/maxsave-branch.json
+            python3 -c 'import json,sys; a=json.load(open("/tmp/maxsave-branch.json")); assert a["genesis"]==a["common"]==sys.argv[1] and 0<=len(a["blocks"])<=8' "$genesis"
+          fi
           curl --fail --retry 5 --max-time 20 "$origin/online-wallet-policy.mjs" -o /tmp/maxsave-live-wallet-policy.mjs
           cmp mobile-preview/online-wallet-policy.mjs /tmp/maxsave-live-wallet-policy.mjs
           printf 'Verified the Online network on %s\n' "$route"

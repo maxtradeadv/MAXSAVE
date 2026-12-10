@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Expose only the authenticated MAXSAVE Mobile relay routes from the iMac."""
+"""Expose the authenticated MAXSAVE backup relay routes from the iMac."""
 import argparse
 from hmac import compare_digest
 from http.client import HTTPConnection, HTTPException
@@ -13,6 +13,7 @@ import secrets
 import socket
 import subprocess
 import sys
+from tempfile import NamedTemporaryFile
 import time
 from threading import BoundedSemaphore
 from urllib.parse import urlsplit
@@ -24,8 +25,10 @@ TLS_PORT = 8443
 LABEL = "org.maxsave.mobile-relay-bridge"
 DATA = Path.home() / ".maxsave-mobile-relay-bridge"
 TAILSCALE = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
-ROUTE = re.compile(r"/api/v2/(status|blocks|mempool)")
+ROUTE = re.compile(r"/api/v2/(status|blocks|mempool|branch|block)")
 CURSOR = re.compile(r"after=[0-9]{1,15}")
+BRANCH_QUERY = re.compile(r"id=[0-9a-f]{64}(?:&id=[0-9a-f]{64}){0,11}")
+BLOCK_QUERY = re.compile(r"id=[0-9a-f]{64}")
 TOKEN = re.compile(r"[0-9a-f]{64}")
 MAX_BODY = 90_000
 MAX_RESPONSE = 800_000
@@ -101,9 +104,17 @@ class Handler(BaseHTTPRequestHandler):
         route = ROUTE.fullmatch(url.path)
         if not route or url.scheme or url.netloc or url.fragment:
             return self.reply(404, b'{"error":"Route unavailable"}')
-        if self.command == "POST" and route[1] != "blocks":
+        operation = route[1]
+        if self.command == "POST" and operation not in ("blocks", "mempool"):
             return self.reply(405, b'{"error":"Method not allowed"}')
-        if url.query and (self.command == "POST" or route[1] == "status" or not CURSOR.fullmatch(url.query)):
+        if operation == "branch":
+            valid_query = BRANCH_QUERY.fullmatch(url.query)
+        elif operation == "block":
+            valid_query = BLOCK_QUERY.fullmatch(url.query)
+        else:
+            valid_query = not url.query or (self.command == "GET" and operation != "status"
+                                            and CURSOR.fullmatch(url.query))
+        if not valid_query:
             return self.reply(400, b'{"error":"Invalid cursor"}')
         body = None
         if self.command == "POST":
@@ -137,11 +148,25 @@ def wait_for_bridge(token):
             unauthorized, _ = relay_request("GET", "/api/v2/status", None, PORT)
             status, raw = relay_request("GET", "/api/v2/status", None, PORT, token)
             if unauthorized == 401 and status == 200 and json.loads(raw).get("genesis") == GENESIS:
-                return
+                branch, raw = relay_request("GET", "/api/v2/branch?id=" + GENESIS, None, PORT, token)
+                if branch == 200 and json.loads(raw).get("common") == GENESIS:
+                    return
         except (OSError, HTTPException, ValueError):
             pass
         time.sleep(0.5)
     raise RuntimeError(f"Gateway lokal belum siap. Periksa {DATA / 'bridge-error.log'}.")
+
+
+def replace_script(script, content):
+    temporary = None
+    try:
+        with NamedTemporaryFile(dir=script.parent, delete=False) as file:
+            temporary = Path(file.name)
+            file.write(content)
+        os.replace(temporary, script)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def install():
@@ -194,13 +219,27 @@ def install():
             plistlib.dump(settings, file)
     loaded = subprocess.run(["/bin/launchctl", "print", job],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+    previous = script.read_bytes() if script.exists() else None
+    content = src.read_bytes()
+    changed = previous != content
     if loaded.returncode != 0:
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", PORT))
-        if src != script:
-            script.write_bytes(src.read_bytes())
-        subprocess.run(["/bin/launchctl", "bootstrap", domain, str(plist)], timeout=20, check=True)
-    wait_for_bridge(token_file.read_text().strip())
+    elif previous is None:
+        raise RuntimeError(f"Script LaunchAgent tidak ditemukan di {script}.")
+    if changed:
+        replace_script(script, content)
+    try:
+        if loaded.returncode != 0:
+            subprocess.run(["/bin/launchctl", "bootstrap", domain, str(plist)], timeout=20, check=True)
+        elif changed:
+            subprocess.run(["/bin/launchctl", "kickstart", "-k", job], timeout=20, check=True)
+        wait_for_bridge(token_file.read_text().strip())
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        if changed and loaded.returncode == 0:
+            replace_script(script, previous)
+            subprocess.run(["/bin/launchctl", "kickstart", "-k", job], timeout=20, check=True)
+        raise
     if not existing:
         subprocess.run([TAILSCALE, "funnel", "--bg", f"--https={TLS_PORT}",
                         f"http://127.0.0.1:{PORT}"], timeout=60, check=True)
