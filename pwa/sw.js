@@ -27,6 +27,9 @@ async function loadPage(request) {
   const timeout = setTimeout(() => controller.abort(), navigationTimeout);
   try {
     const response = await fetch(request, {signal: controller.signal});
+    if (response.status >= 500) {
+      return (await caches.match(cachedHome, {cacheName})) || response;
+    }
     // Keep the deadline active if the server sends headers but stalls the HTML.
     await response.clone().arrayBuffer();
     return response;

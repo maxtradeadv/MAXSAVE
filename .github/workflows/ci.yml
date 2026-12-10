@@ -99,7 +99,11 @@ jobs:
           const {files: assets, loadPage} = vm.runInNewContext(read("sw.js") + "\n({files, loadPage})", {
             self: {registration: {scope}, addEventListener(name, listener) { listeners.set(name, listener); }},
             AbortController, Response, URL, setTimeout, clearTimeout,
-            async fetch() { throw new TypeError("Offline"); },
+            async fetch(request) {
+              const status = request.headers.get("Test-Status");
+              if (status) return new Response(null, {status: Number(status)});
+              throw new TypeError("Offline");
+            },
             caches: {
               async match(request) {
                 return cachedPages.get(new URL(request.url ?? request, scope).href);
@@ -116,6 +120,10 @@ jobs:
             for (const page of [scope, new URL("index.html", scope)]) {
               assert.equal(await loadPage(new Request(page)), offlinePage);
             }
+          });
+          test("navigation uses the cached guide for an upstream server error", async () => {
+            const request = new Request(scope, {headers: {"Test-Status": "503"}});
+            assert.equal(await loadPage(request), offlinePage);
           });
           test("old wallet URLs redirect to the desktop guide in the installed PWA", async () => {
             const guide = new URL("#wallet-app", scope).href;
