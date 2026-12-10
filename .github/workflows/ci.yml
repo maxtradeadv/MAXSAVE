@@ -36,7 +36,19 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install --only-binary=:all: -r requirements-online.txt
       - name: Run tests
-        run: python -B -m unittest discover -s tests -v
+        shell: bash
+        run: |
+          python -B - <<'PY'
+          import sys
+          import unittest
+
+          tests = unittest.defaultTestLoader.discover("tests")
+          result = unittest.TextTestRunner(verbosity=2).run(tests)
+          for test, trace in result.failures + result.errors:
+              detail = trace.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error::{test.id()}: {detail}")
+          sys.exit(not result.wasSuccessful())
+          PY
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.13'
         with:
