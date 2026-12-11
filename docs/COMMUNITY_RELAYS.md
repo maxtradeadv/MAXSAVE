@@ -44,6 +44,8 @@ Worker after the iMac serves `GET /api/v2/peers`.
 
 Before rollout, verify the public /peers route and test between two separate
 tailnets. Start a community node B, wait for its local chain to synchronize,
-and verify that iMac lists B. With Coin and iMac disabled only in a staging
-setup, start desktop C using the discovered B endpoint and verify a valid
-block and a signed transaction reach the intended peer.
+and verify that iMac lists B. Let desktop C learn B while iMac is reachable.
+With Coin and iMac disabled only in staging, restart C and check that it
+revalidates the cached address for B, then verify block and payment delivery.
+To test a brand-new C during the same outage, add B to a reachable seed
+directory before the test.
