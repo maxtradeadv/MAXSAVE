@@ -137,6 +137,7 @@ class CommunityDiscovery:
         return {"genesis": self.network, "peers": ([self.own_url] if self.own_url else []) + list(self.known())}
 
     def poll(self, roots=(), *, announce=False):
+        roots = tuple(roots)
         now = monotonic()
         if now >= self.next_refresh and (self.worker is None or not self.worker.is_alive()):
             self.next_refresh = now + REFRESH_SECONDS
@@ -145,9 +146,14 @@ class CommunityDiscovery:
             if self.later_offers_first:
                 offers = offers[MAX_ADVERTISEMENTS:] + offers[:MAX_ADVERTISEMENTS]
             self.later_offers_first = not self.later_offers_first
-            self.worker = Thread(target=self.refresh, args=(tuple(roots), offers, announce), daemon=True)
+            self.worker = Thread(target=self.refresh, args=(roots, offers, announce), daemon=True)
             self.worker.start()
-        explicit = set(roots)
+        explicit = set()
+        for root in roots:
+            try:
+                explicit.add(public_peer_url(root))
+            except ValueError:
+                continue
         urls = [url for url in self.known() if url not in explicit]
         self.peer_client = refresh_peers(self.peer_client, urls[:MAX_AUTOMATIC], self.genesis, public_only=True)
         return self.peer_client
@@ -165,20 +171,21 @@ class CommunityDiscovery:
 
     def refresh(self, roots, offers, announce=False):
         previous = self.known()
-        sources = list(dict.fromkeys((PUBLIC_BACKUP_URL, *roots, *previous)))[:4]
+        sources = set()
         candidates = []
         for directory in DIRECTORIES:
             try:
                 candidates.extend(self.read_list(directory,""))
             except (OSError, ValueError, RecursionError):
                 continue
-        for source in sources:
+        for source in (PUBLIC_BACKUP_URL, *roots, *previous):
             try:
                 source = public_peer_url(source)
             except ValueError:
                 continue
-            if source == self.own_url:
+            if source == self.own_url or source in sources:
                 continue
+            sources.add(source)
             if announce and self.own_url:
                 try:
                     public_json(source,"peers",{"genesis": self.network, "url": self.own_url})
@@ -187,7 +194,9 @@ class CommunityDiscovery:
             try:
                 candidates.extend(self.read_list(source,"peers"))
             except (OSError, ValueError, RecursionError):
-                continue
+                pass
+            if len(sources) == 4:
+                break
         verified = {key: expiry for key, expiry in self.confirmed.items() if expiry > monotonic()}
         checked = set()
         updated = False

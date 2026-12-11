@@ -87,7 +87,7 @@ class CommunityPeerNetworkTests(unittest.TestCase):
         self.assertEqual(transport.call_args_list[1].args,(DIRECTORIES[1],""))
         discovery.next_refresh = float("inf")
         self.assertTrue(discovery.poll().public_only)
-        self.assertIsNone(discovery.poll((HOSTED,)))
+        self.assertIsNone(discovery.poll(("https://NODE-A.community.example:8443/api/v2/",)))
 
     def test_recent_disk_hint_requires_a_healthy_status_after_restart(self):
         with TemporaryDirectory() as folder:
