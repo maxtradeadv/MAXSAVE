@@ -12,6 +12,7 @@ from urllib.error import HTTPError
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"engine-v2"))
 from peer_service import PeerService
+from peer_discovery import CommunityDiscovery
 from peer_v2 import PeerClient, PUBLIC_BACKUP_URL
 from pow_header_candidate import ResearchHeader
 from pow_journal import ResearchJournal
@@ -63,6 +64,12 @@ class WalletPeerTransportTest(unittest.TestCase):
         s.close()
 
     def test_coin_outage_bootstraps_wallet_and_miner_and_delivers_payment(self):
+        self.run_fallback_payment(PUBLIC_BACKUP_URL)
+
+    def test_wallet_uses_discovered_peer_when_both_official_relays_fail(self):
+        self.run_fallback_payment("https://node.community.example/api/v2/")
+
+    def run_fallback_payment(self, fallback_url):
         bridge = self.load_bridge()
         token = "a"*64
         password = "fixture-password"
@@ -128,7 +135,8 @@ class WalletPeerTransportTest(unittest.TestCase):
                                 return {"blocks":[{"seq":seq,"id":ident.hex(),"data":b64encode(raw+payload).decode()}
                                                   for seq,ident,raw,payload in rows]}
                             self.fail("unexpected Coin request "+route)
-                        self.assertEqual(url, PUBLIC_BACKUP_URL)
+                        if url != fallback_url:
+                            raise HTTPError(url+route, 502, "offline", {}, None)
                         raw = None if body is None else json.dumps(body).encode()
                         status, data = bridge.relay_request(
                             "GET" if raw is None else "POST", "/api/v2/"+route, raw, gateway.server_port, token)
@@ -144,6 +152,8 @@ class WalletPeerTransportTest(unittest.TestCase):
                         self.assertEqual(denied, 401)
                         with closing(OnlineSession(directory)) as wallet, \
                                 patch.object(PeerClient,"request",new=request), \
+                                patch.object(CommunityDiscovery,"poll",return_value=PeerClient(
+                                    [fallback_url],node.GENESIS,public_only=True)), \
                                 patch.object(node,"api",side_effect=HTTPError(node.URL, 502, "quota", {}, None)), \
                                 patch("maxsave.online_wallet.ensure_native",return_value=directory/"test-engine"), \
                                 patch.object(node,"Verifier") as verify:
@@ -152,7 +162,10 @@ class WalletPeerTransportTest(unittest.TestCase):
                             self.assertTrue(miner.sync(mining,now))
                             self.assertEqual(mining.chain.tip,initial_tip)
                             self.assertEqual(miner.cursors[node.URL],0)
-                            self.assertEqual(miner.cursors[PUBLIC_BACKUP_URL],7)
+                            if fallback_url == PUBLIC_BACKUP_URL:
+                                self.assertEqual(miner.cursors[PUBLIC_BACKUP_URL],7)
+                            else:
+                                self.assertEqual(miner.community.cursors[fallback_url],7)
                             wallet.call("open",{"password":password})
                             wait_for_value(lambda:wallet.snapshot["balance_verified"])
                             result = wallet.call("send-queue", {"request_id":"fallback","atoms":"1",
@@ -165,7 +178,7 @@ class WalletPeerTransportTest(unittest.TestCase):
                             miner.flush_deliveries(mining)
                             self.assertEqual(upstream.chain.tip,block.block_id)
                             self.assertTrue(mining.pending_peer_delivery(node.URL))
-                            self.assertFalse(mining.pending_peer_delivery(PUBLIC_BACKUP_URL))
+                            self.assertFalse(mining.pending_peer_delivery(fallback_url))
                             wait_for_value(lambda:wallet.call("send-status",{"request_id":"fallback"})
                                            ["send_job"]["state"] == "succeeded")
                             coin_recovered = True

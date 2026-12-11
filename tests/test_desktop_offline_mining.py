@@ -40,6 +40,11 @@ def frame(header, payload, sequence):
 
 
 class DesktopOfflineMiningTest(unittest.TestCase):
+    def setUp(self):
+        discovery = patch.object(online_node.CommunityDiscovery, "poll", return_value=None)
+        discovery.start()
+        self.addCleanup(discovery.stop)
+
     def test_launcher_starts_miner_without_cloud_preflight(self):
         with TemporaryDirectory() as folder:
             args = ["maxsave.online", "--mine", ADDRESS, "--data-dir", folder, "--light", "--threads", "1"]

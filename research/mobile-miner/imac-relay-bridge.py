@@ -25,7 +25,7 @@ TLS_PORT = 8443
 LABEL = "org.maxsave.mobile-relay-bridge"
 DATA = Path.home() / ".maxsave-mobile-relay-bridge"
 TAILSCALE = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
-ROUTE = re.compile(r"/api/v2/(status|blocks|mempool|branch|block)")
+ROUTE = re.compile(r"/api/v2/(status|blocks|mempool|branch|block|peers)")
 CURSOR = re.compile(r"after=[0-9]{1,15}")
 BRANCH_QUERY = re.compile(r"id=[0-9a-f]{64}(?:&id=[0-9a-f]{64}){0,11}")
 BLOCK_QUERY = re.compile(r"id=[0-9a-f]{64}")
@@ -105,14 +105,14 @@ class Handler(BaseHTTPRequestHandler):
         if not route or url.scheme or url.netloc or url.fragment:
             return self.reply(404, b'{"error":"Route unavailable"}')
         operation = route[1]
-        if self.command == "POST" and operation not in ("blocks", "mempool"):
+        if self.command == "POST" and operation not in ("blocks", "mempool", "peers"):
             return self.reply(405, b'{"error":"Method not allowed"}')
         if operation == "branch":
             valid_query = BRANCH_QUERY.fullmatch(url.query)
         elif operation == "block":
             valid_query = BLOCK_QUERY.fullmatch(url.query)
         else:
-            valid_query = not url.query or (self.command == "GET" and operation != "status"
+            valid_query = not url.query or (self.command == "GET" and operation not in ("status", "peers")
                                             and CURSOR.fullmatch(url.query))
         if not valid_query:
             return self.reply(400, b'{"error":"Invalid cursor"}')
@@ -122,7 +122,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("Transfer-Encoding") is not None or len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,5}", lengths[0]):
                 return self.reply(400, b'{"error":"Invalid body length"}')
             count = int(lengths[0])
-            if not 1 <= count <= MAX_BODY:
+            if not 1 <= count <= (1024 if operation == "peers" else MAX_BODY):
                 return self.reply(413, b'{"error":"Invalid body size"}')
             body = self.rfile.read(count)
             if len(body) != count:

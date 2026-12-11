@@ -1,11 +1,215 @@
-"""Operator-controlled peer seed discovery, not trust in remote advertisements."""
+"""Operator-owned seeds and bounded public peer discovery."""
 import json
+import re
+from concurrent.futures import Future, wait
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from threading import BoundedSemaphore, Thread
+from time import monotonic, time
 from urllib.parse import urlsplit
-from peer_v2 import peer_url
+from peer_v2 import PeerConnection, PUBLIC_BACKUP_URL, peer_url
 
 MAX_SEEDS=8
 MAX_SEED_FILE=16384
+DIRECTORIES = (
+    "https://raw.githubusercontent.com/maxtradeadv/MAXSAVE/main/pwa/peer-directory.json",
+    "https://mobile.maxsave.workers.dev/guide/peer-directory.json",
+)
+MAX_ADVERTISEMENTS = 8
+MAX_OFFERS = 16
+MAX_AUTOMATIC = 3
+REFRESH_SECONDS = 60
+ENTRY_TTL = 900
+DISCOVERY_CONNECTIONS = BoundedSemaphore(4)
+HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def public_peer_url(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 512 or any(not "!" <= c <= "~" for c in value):
+        raise ValueError("invalid public peer endpoint")
+    url = peer_url(value)
+    parsed = urlsplit(url)
+    host = parsed.hostname
+    labels = host.split(".")
+    if (parsed.scheme != "https" or "%" in parsed.netloc or "\\" in url or parsed.port not in (None, 443, 8443, 10000)
+            or len(labels) < 2 or len(host) > 253 or labels[-1].isdigit()
+            or host.endswith((".local", ".localhost", ".internal", ".home.arpa", ".onion"))
+            or any(not HOST_LABEL.fullmatch(label) for label in labels)):
+        raise ValueError("automatic peers require a public HTTPS hostname")
+    port = "" if parsed.port in (None,443) else f":{parsed.port}"
+    return f"https://{host}{port}{parsed.path}"
+
+
+def public_json(url, route="", body=None):
+    data = None if body is None else json.dumps(body, separators=(",",":")).encode("ascii")
+    transport = PeerConnection(url, 4, public_only=True, max_body=MAX_SEED_FILE)
+    if not DISCOVERY_CONNECTIONS.acquire(blocking=False):
+        raise TimeoutError("peer discovery connection limit")
+    response = Future()
+
+    def fetch():
+        try:
+            response.set_result(transport.fetch(url, route, data))
+        except Exception as error:
+            response.set_exception(error)
+        finally:
+            DISCOVERY_CONNECTIONS.release()
+
+    worker = Thread(target=fetch, daemon=True)
+    try:
+        worker.start()
+    except RuntimeError:
+        DISCOVERY_CONNECTIONS.release()
+        raise
+    if not wait((response,), timeout=4).done:
+        transport.abort()
+        raise TimeoutError("peer discovery request deadline")
+    raw = response.result()
+    value = json.loads(raw)
+    if not isinstance(value, dict):
+        raise ValueError("invalid peer directory response")
+    return value
+
+
+class CommunityDiscovery:
+    """Treat directories and gossip as address hints, even on a verified relay."""
+
+    def __init__(self, genesis, own_url=None, *, cache_path=None):
+        self.network = genesis.hex()
+        self.genesis = genesis
+        self.own_url = public_peer_url(own_url) if own_url else None
+        self.confirmed = {}
+        self.offers = {}
+        self.next_refresh = 0
+        self.worker = None
+        self.peer_client = None
+        self.cache_path = cache_path
+        self.later_offers_first = False
+
+    def cached_hints(self):
+        if self.cache_path is None:
+            return ()
+        try:
+            if not 0 <= time() - self.cache_path.stat().st_mtime < ENTRY_TTL:
+                return ()
+            with self.cache_path.open("rb") as stream:
+                raw = stream.read(MAX_SEED_FILE + 1)
+            if len(raw) <= MAX_SEED_FILE:
+                return self.parse_list(json.loads(raw))
+        except (OSError, ValueError, RecursionError):
+            pass
+        return ()
+
+    def save_hints(self):
+        if self.cache_path is None or not self.confirmed:
+            return
+        temporary = None
+        try:
+            with NamedTemporaryFile("w", dir=self.cache_path.parent, encoding="ascii", delete=False) as handle:
+                temporary = Path(handle.name)
+                json.dump({"genesis": self.network, "peers": list(self.confirmed)}, handle)
+            temporary.replace(self.cache_path)
+        except OSError:
+            pass
+        finally:
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+    def accept_offer(self, url):
+        candidate = public_peer_url(url)
+        now = monotonic()
+        self.offers = {key: expiry for key, expiry in self.offers.items() if expiry > now}
+        if candidate in (self.own_url, PUBLIC_BACKUP_URL):
+            return True
+        if candidate in self.offers or len(self.offers) < MAX_OFFERS:
+            self.offers[candidate] = now + ENTRY_TTL
+            return True
+        return False
+
+    def known(self):
+        now = monotonic()
+        return tuple(url for url, expiry in self.confirmed.items() if expiry > now)
+
+    def advertise(self):
+        return {"genesis": self.network, "peers": ([self.own_url] if self.own_url else []) + list(self.known())}
+
+    def poll(self, roots=(), *, announce=False):
+        now = monotonic()
+        if now >= self.next_refresh and (self.worker is None or not self.worker.is_alive()):
+            self.next_refresh = now + REFRESH_SECONDS
+            offers = tuple(key for key, expiry in self.offers.items() if expiry > now)
+            # Alternate halves so a full inbox doesn't starve later offers.
+            if self.later_offers_first:
+                offers = offers[MAX_ADVERTISEMENTS:] + offers[:MAX_ADVERTISEMENTS]
+            self.later_offers_first = not self.later_offers_first
+            self.worker = Thread(target=self.refresh, args=(tuple(roots), offers, announce), daemon=True)
+            self.worker.start()
+        explicit = set(roots)
+        urls = [url for url in self.known() if url not in explicit]
+        self.peer_client = refresh_peers(self.peer_client, urls[:MAX_AUTOMATIC], self.genesis, public_only=True)
+        return self.peer_client
+
+    def read_list(self, url, route):
+        return self.parse_list(public_json(url, route))
+
+    def parse_list(self, reply):
+        if not isinstance(reply, dict) or reply.get("genesis") != self.network:
+            return ()
+        entries = reply.get("peers")
+        if not isinstance(entries, list) or len(entries) > MAX_ADVERTISEMENTS:
+            return ()
+        return entries
+
+    def refresh(self, roots, offers, announce=False):
+        previous = self.known()
+        sources = list(dict.fromkeys((PUBLIC_BACKUP_URL, *roots, *previous)))[:4]
+        candidates = []
+        for directory in DIRECTORIES:
+            try:
+                candidates.extend(self.read_list(directory,""))
+            except (OSError, ValueError, RecursionError):
+                continue
+        for source in sources:
+            try:
+                source = public_peer_url(source)
+            except ValueError:
+                continue
+            if source == self.own_url:
+                continue
+            if announce and self.own_url:
+                try:
+                    public_json(source,"peers",{"genesis": self.network, "url": self.own_url})
+                except (OSError, ValueError, RecursionError):
+                    pass
+            try:
+                candidates.extend(self.read_list(source,"peers"))
+            except (OSError, ValueError, RecursionError):
+                continue
+        verified = {key: expiry for key, expiry in self.confirmed.items() if expiry > monotonic()}
+        checked = set()
+        updated = False
+        for candidate in candidates + list(previous) + list(self.cached_hints()) + list(offers):
+            try:
+                url = public_peer_url(candidate)
+                if url in checked or url in (self.own_url, PUBLIC_BACKUP_URL):
+                    continue
+                if len(checked) == MAX_ADVERTISEMENTS:
+                    break
+                checked.add(url)
+                status = public_json(url,"status")
+            except (OSError, ValueError, RecursionError):
+                continue
+            if (status.get("genesis") == self.network and status.get("database_ok") is True
+                    and status.get("emission_version") == 4 and status.get("branch_locator") is True
+                    and type(status.get("local_height")) is int and status["local_height"] > 0):
+                verified[url] = monotonic() + ENTRY_TTL
+                updated = True
+        self.confirmed = dict(sorted(verified.items(), key=lambda item: item[1], reverse=True)[:MAX_AUTOMATIC])
+        if updated:
+            self.save_hints()
 
 def configured_peers(explicit,seed_file=None,*,exclude_port=None):
     values=list(explicit)
@@ -31,11 +235,11 @@ def configured_peers(explicit,seed_file=None,*,exclude_port=None):
     if len(out)>MAX_SEEDS:raise ValueError("too many configured peers")
     return out
 
-def refresh_peers(client,urls,genesis):
+def refresh_peers(client,urls,genesis,*,public_only=False):
     from peer_v2 import PeerClient
     if not urls:return None
     if client is not None and tuple(urls)==client.urls:return client
-    replacement = PeerClient(urls, genesis, timeout=client.timeout if client else 5)
+    replacement = PeerClient(urls, genesis, timeout=client.timeout if client else 5, public_only=public_only)
     if client is not None:
         retained = set(replacement.urls) & client.cursors.keys()
         for url in retained:

@@ -15,20 +15,22 @@ from maxsave.public_mempool import package_bytes,package_id,validated_packages
 # (listener-wide limit, per socket-source limit) in a 60-second window.
 READ_ADMISSION_LIMITS = (512, 192)
 WRITE_ADMISSION_LIMITS = (32, 24)
+PEER_ADMISSION_LIMITS = (24, 8)
 
 class PeerService(HTTPServer):
-    def __init__(self,address,journal,genesis,*,lan_client=None,handler_class=None):
+    def __init__(self,address,journal,genesis,*,lan_client=None,handler_class=None,discovery=None):
         from peer_v2 import lan_address
         if address[0]!="127.0.0.1" and not (lan_address(address[0]) and lan_address(lan_client)):
             raise ValueError("research service requires loopback or explicit private LAN bind and client")
         self.lan_client=lan_client
         self.journal=journal
         self.genesis=genesis
+        self.discovery=discovery
         self.packages={}
         self.sequence=0
         self.window=0
-        self.admissions = {False: {}, True: {}}
-        self.admission_totals = {False: 0, True: 0}
+        self.admissions = {"read": {}, "write": {}, "peers": {}}
+        self.admission_totals = dict.fromkeys(self.admissions, 0)
         super().__init__(address,handler_class or Handler)
 
     def verify_request(self,request,client_address):
@@ -76,21 +78,22 @@ class PeerService(HTTPServer):
             except (ValueError,TypeError,IndexError,OverflowError,RecursionError):continue
 
 
-    def admit(self, source, *, write):
+    def admit(self, source, *, write, discovery=False):
         window = int(time.monotonic() // 60)
         if window != self.window:
             self.window = window
             for sources in self.admissions.values():
                 sources.clear()
-            self.admission_totals = {False: 0, True: 0}
-        sources = self.admissions[write]
+            self.admission_totals = dict.fromkeys(self.admissions, 0)
+        bucket = "peers" if discovery else ("write" if write else "read")
+        sources = self.admissions[bucket]
         source_count = sources.get(source, 0)
-        global_limit, source_limit = (WRITE_ADMISSION_LIMITS if write
-                                      else READ_ADMISSION_LIMITS)
-        if self.admission_totals[write] >= global_limit or source_count >= source_limit:
+        global_limit, source_limit = (PEER_ADMISSION_LIMITS if discovery else
+                                      (WRITE_ADMISSION_LIMITS if write else READ_ADMISSION_LIMITS))
+        if self.admission_totals[bucket] >= global_limit or source_count >= source_limit:
             return False
         sources[source] = source_count + 1
-        self.admission_totals[write] += 1
+        self.admission_totals[bucket] += 1
         return True
 
 FRAME_TIMEOUT=5.0
@@ -148,11 +151,14 @@ class Handler(BaseHTTPRequestHandler):
             u=urlsplit(self.path)
             if len(self.path)>1024:raise ValueError("path")
             s=self.server
-            if not s.admit(self.client_address[0], write=False):
+            if not s.admit(self.client_address[0], write=False, discovery=u.path=="/api/v2/peers"):
                 return self.reply({"error":"rate limit"},429)
             if u.path=="/api/v2/status":
                 tip=s.journal.chain.entries[s.journal.chain.tip]
                 return self.reply({"genesis":s.genesis.hex(),"emission_version":4,"database_ok":True,"ledger_authority":False,"archive_complete":False,"branch_locator":True,"local_tip":tip.block_id.hex(),"local_height":tip.height,"journal_sequence":s.journal.db.execute("SELECT COALESCE(MAX(seq),0) FROM lab_blocks").fetchone()[0],"local_issued_atoms":str(tip.state.issued if tip.state else 0)})
+            if u.path=="/api/v2/peers":
+                if u.query or s.discovery is None:return self.reply({"error":"not found"},404)
+                return self.reply(s.discovery.advertise())
             if u.path=="/api/v2/branch":
                 # Hash-addressed active suffix; independent of journal sequence.
                 # A matching locator is only a transport hint.
@@ -205,16 +211,23 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError,TypeError,KeyError,OverflowError):self.reply({"error":"invalid request"},400)
     def do_POST(self):
         try:
-            if self.path not in ("/api/v2/blocks","/api/v2/mempool"):return self.reply({"error":"not found"},404)
+            s=self.server
+            offering = self.path == "/api/v2/peers" and s.discovery is not None
+            if self.path not in ("/api/v2/blocks","/api/v2/mempool") and not offering:
+                return self.reply({"error":"not found"},404)
             if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length",[]))!=1:raise ValueError("length")
             n=int(self.headers["Content-Length"])
-            if not 1<=n<=90000:raise ValueError("length")
-            s=self.server
-            if not s.admit(self.client_address[0], write=True):return self.reply({"error":"rate limit"},429)
+            if not 1<=n<=(1024 if offering else 90000):raise ValueError("length")
+            if not s.admit(self.client_address[0], write=True, discovery=offering):
+                return self.reply({"error":"rate limit"},429)
             encoded=self.rfile.read(n)
             if len(encoded)!=n:raise ValueError("truncated peer body")
             self.reception_complete()
             body=json.loads(encoded)
+            if offering:
+                if body.get("genesis") != s.genesis.hex():raise ValueError("network")
+                if not s.discovery.accept_offer(body["url"]):return self.reply({"error":"peer inbox full"},429)
+                return self.reply({"genesis": s.genesis.hex(), "received": True},202)
             if body.get("genesis")!=s.genesis.hex() or body.get("emission_version")!=4:raise ValueError("network")
             data=body["data"]
             if not isinstance(data,str) or len(data)>87600:raise ValueError("frame")

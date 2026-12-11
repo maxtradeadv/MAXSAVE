@@ -120,7 +120,7 @@ jobs:
           python3 research/mobile-miner/package-offline.py mobile-preview
           node --check mobile-preview/offline-sw.js
           mkdir -p mobile-preview/guide
-          cp pwa/*.html pwa/*.js pwa/*.css pwa/*.png pwa/*.webmanifest mobile-preview/guide/
+          cp pwa/*.html pwa/*.js pwa/*.css pwa/*.png pwa/*.webmanifest pwa/peer-directory.json mobile-preview/guide/
       - name: Verify mobile dashboard during origin outage
         timeout-minutes: 8
         run: |
@@ -232,6 +232,7 @@ jobs:
           verify_dashboard_asset /offline-register.js offline-register.js
           verify_dashboard_asset /guide/ guide/index.html
           verify_dashboard_asset /guide/sw.js guide/sw.js 'Cache-Control: no-cache'
+          verify_dashboard_asset /guide/peer-directory.json guide/peer-directory.json
       - name: Verify the deployed mining monitor
         run: |
           verify_asset() {
