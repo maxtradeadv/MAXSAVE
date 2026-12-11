@@ -8,7 +8,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from pow_header_candidate import ResearchHeader
 from pow_journal import ResearchJournal
 from peer_v2 import PeerClient, PUBLIC_BACKUP_URL
-from peer_discovery import bootstrap_peers
+from peer_discovery import bootstrap_peers, CommunityDiscovery
 from randomx_native_session import NativeSession, RECOVERABLE_NATIVE_ERRORS
 from mining_scheduler import MiningScheduler
 from maxsave.ledger import encode_payload
@@ -93,13 +93,16 @@ class Verifier:
 class CloudMinerRelay(PeerClient):
     """Use bounded requests and the durable outbox with the legacy relay's page format."""
 
-    def __init__(self, url):
+    def __init__(self, url, *, cache_path=None):
         super().__init__((url, PUBLIC_BACKUP_URL), GENESIS, timeout=3)
         self.url = self.urls[0]
         self.cached_blocks = set()
         self.backup_active = False
         self.backup_ready = False
         self.coin_full = False
+        self.discovery = CommunityDiscovery(GENESIS, cache_path=cache_path)
+        self.community = None
+        self.community_url = None
 
     def get(self, path):
         try:
@@ -112,6 +115,7 @@ class CloudMinerRelay(PeerClient):
             return None
 
     def sync(self, journal, now):
+        self.community = self.discovery.poll()
         try:
             primary_ready = self.sync_coin(journal)
         except (OSError, ValueError, KeyError, TypeError):
@@ -124,27 +128,47 @@ class CloudMinerRelay(PeerClient):
         backup_ready = (bool(super().sync(journal, now, only=PUBLIC_BACKUP_URL))
                         and PUBLIC_BACKUP_URL in self.verified_tips)
         if backup_ready and not self.backup_ready:
-            # The native relay may be missing blocks from just before the outage.
-            active = journal.chain.active_path()
-            active_ids = set(active)
-            common = self.verified_tips[PUBLIC_BACKUP_URL]
-            while common != GENESIS and common not in active_ids:
-                common = journal.chain._header_entry(common).parent
-            if common != journal.chain.tip:
-                start = 0 if common == GENESIS else active.index(common) + 1
-                journal.enqueue_deliveries(active[start:])
+            self.enqueue_peer_gap(journal, self.verified_tips[PUBLIC_BACKUP_URL])
             print("[net] iMac backup · verified relay synchronized", flush=True)
         self.backup_ready = backup_ready
-        return (primary_ready and not self.coin_full) or backup_ready
+        if (primary_ready and not self.coin_full) or backup_ready:
+            self.community_url = None
+            return True
+        previous = self.community_url
+        self.community_url = None
+        if self.community and self.community.sync(journal, now):
+            self.community_url = next(iter(self.community.verified_tips), None)
+        if self.community_url and previous != self.community_url:
+            self.enqueue_peer_gap(journal, self.community.verified_tips[self.community_url])
+            print(f"[net] Community backup · verified relay {self.community_url}", flush=True)
+        return self.community_url is not None
+
+    @staticmethod
+    def enqueue_peer_gap(journal, common):
+        # A native relay may be missing locally verified blocks from before the outage.
+        active = journal.chain.active_path()
+        active_ids = set(active)
+        while common != GENESIS and common not in active_ids:
+            common = journal.chain._header_entry(common).parent
+        if common != journal.chain.tip:
+            start = 0 if common == GENESIS else active.index(common) + 1
+            journal.enqueue_deliveries(active[start:])
 
     def flush_deliveries(self, journal):
         backup_seen = self.backup_ready or journal.load_peer_progress(PUBLIC_BACKUP_URL) is not None
-        super().flush_deliveries(journal, only=None if backup_seen else self.url)
+        super().flush_deliveries(journal, only=None if backup_seen else self.url,
+                                 finalize=self.community_url is None)
+        if self.community_url:
+            self.community.flush_deliveries(journal, only=self.community_url, finalize=False)
+            official = self.urls if backup_seen else (self.url,)
+            journal.finish_peer_deliveries((*official, self.community_url))
         if journal.pending_peer_delivery(self.url, limit=1):
             # The relay can still serve reads when writes hit their own quota.
             self.backup_active = True
 
     def packages(self):
+        if self.community_url:
+            return self.community.packages(only=self.community_url)
         return super().packages(only=None if self.backup_ready else self.url)
 
     def sync_coin(self, journal):
@@ -222,7 +246,7 @@ def main():
         from urllib.parse import urlsplit
         if any(urlsplit(u).hostname in ("127.0.0.1","localhost","::1") and urlsplit(u).port==a.serve_peer for u in urls):p.error("cannot configure own listener as peer")
     cloud=not urls
-    peers=CloudMinerRelay(URL) if cloud else PeerClient(urls,GENESIS)
+    peers=CloudMinerRelay(URL,cache_path=a.data_dir/"peer-discovered-v2.json") if cloud else PeerClient(urls,GENESIS)
     decode_hex(a.address,32)
     synchronized_once=False
     offline=False
