@@ -55,3 +55,52 @@ export async function acceptArchiveRow(chain, row, cursor, now) {
   }
   return chain.accept(raw, data.subarray(120), now);
 }
+
+// Read-only period totals from the active, locally verified chain.
+// Count each block by its own header timestamp, and reward by its payout timestamp.
+// Buckets are (start, end]; cumulative series reset to zero at the period boundary.
+export const miningPeriods = Object.freeze({"1h": 3600, "3h": 10800, "24h": 86400, "7d": 604800, "30d": 2592000});
+export function summarizeMiningPeriod(chain, address, range, now) {
+  const seconds = Object.hasOwn(miningPeriods, range) ? miningPeriods[range] : 0;
+  if (!seconds || !Number.isSafeInteger(now)) throw new Error("Periode tidak valid.");
+  const start = now - seconds;
+  const count = range === "30d" ? 30 : 24;
+  const buckets = Array.from({length: count}, () => ({
+    network: {blocks: 0, reward: 0n},
+    wallet: address ? {blocks: 0, reward: 0n} : null,
+  }));
+  let entry = chain.entries.get(chain.tip);
+  while (entry.parent) {
+    const parent = chain.entries.get(entry.parent);
+    const timestamp = Number(entry.timestamp);
+    if (timestamp > start && timestamp <= now) {
+      const index = Math.min(count - 1, Math.ceil((timestamp - start) * count / seconds) - 1);
+      const bucket = buckets[index];
+      bucket.network.blocks++;
+      bucket.network.reward += (entry.state?.issued ?? 0n) - (parent.state?.issued ?? 0n);
+      if (address) {
+        if (entry.state?.pendingMiner === address) bucket.wallet.blocks++;
+        const payout = entry.state?.coins.get(entry.id + ":reward");
+        if (payout?.owner === address) bucket.wallet.reward += payout.atoms;
+      }
+    }
+    entry = parent;
+  }
+  const point = (timestamp, network, wallet) => ({
+    day: (timestamp + Number(jakartaOffset)) / Number(secondsPerDay),
+    network: {...network}, wallet: wallet ? {...wallet} : null,
+  });
+  const network = {blocks: 0, reward: 0n};
+  const wallet = address ? {blocks: 0, reward: 0n} : null;
+  const timeline = [point(start, network, wallet)];
+  for (let i = 0; i < count; i++) {
+    network.blocks += buckets[i].network.blocks;
+    network.reward += buckets[i].network.reward;
+    if (wallet) {
+      wallet.blocks += buckets[i].wallet.blocks;
+      wallet.reward += buckets[i].wallet.reward;
+    }
+    timeline.push(point(start + seconds * (i + 1) / count, network, wallet));
+  }
+  return timeline;
+}

@@ -6,8 +6,8 @@ import {openCache} from "../block-cache.mjs";
 import {chainstateCache} from "../chainstate-cache.mjs";
 import {PROOF_REVISION} from "../proof-revision.mjs";
 import {createProofWorker} from "../proof-worker-client.mjs";
-import {acceptArchiveRow, summarizeMining} from "./mining-stats.mjs";
-import {createTimelineChart} from "./timeline-chart.mjs";
+import {acceptArchiveRow, summarizeMining, summarizeMiningPeriod} from "./mining-stats.mjs";
+import {createTimelineChart, formatMSV} from "./timeline-chart.mjs";
 
 const primary = "/api/v2/";
 const backup = "/backup/api/v2/";
@@ -21,6 +21,9 @@ const walletChart = createTimelineChart(el("wallet-figure"), "wallet");
 
 const archives = new Map();
 let snapshot, address, refresh;
+let period = "all";
+const walletKey = "maxsave-monitor-public-wallet";
+const dateTime = new Intl.DateTimeFormat("id-ID", {dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta"});
 
 async function read(archive, path, signal, announceBackup) {
   const deadline = new AbortController();
@@ -70,12 +73,38 @@ function proofSession(signal) {
 }
 
 function render() {
-  if (!hasSnapshot(snapshot)) return;
+  const available = hasSnapshot(snapshot);
+  el("wallet-figure").hidden = !address || !available;
+  el("wallet-totals").hidden = !address || !available;
+  el("wallet-period").hidden = !address || !available || period === "all";
+  el("worker-panel").hidden = !address;
+  el("global-period").hidden = !available || period === "all";
+  if (!available) return;
   const {timeline, yearEnd} = summarizeMining(snapshot.chain, address);
+  const totals = timeline.at(-1);
+  el("global-blocks").textContent = number.format(totals.network.blocks);
+  el("global-reward").textContent = formatMSV(totals.network.reward);
+  const tip = snapshot.chain.entries.get(snapshot.chain.tip);
+  el("snapshot-tip").textContent = "Blok terakhir terverifikasi: " + number.format(tip.height) + " · " +
+    dateTime.format(Number(tip.timestamp) * 1000) + " WIB. Cakupan mengikuti arsip relay terverifikasi.";
+  if (address) {
+    el("wallet-blocks").textContent = number.format(totals.wallet.blocks);
+    el("wallet-reward").textContent = formatMSV(totals.wallet.reward);
+  }
+  const isPeriod = period !== "all";
+  const points = isPeriod ? summarizeMiningPeriod(snapshot.chain, address, period, Math.floor(Date.now() / 1000)) : timeline;
+  if (isPeriod) {
+    const latest = points.at(-1);
+    el("period-blocks").textContent = number.format(latest.network.blocks);
+    el("period-reward").textContent = formatMSV(latest.network.reward);
+    if (address) {
+      el("wallet-period-blocks").textContent = number.format(latest.wallet.blocks);
+      el("wallet-period-reward").textContent = formatMSV(latest.wallet.reward);
+    }
+  }
   el("network-figure").hidden = false;
-  networkChart(timeline, yearEnd);
-  el("wallet-figure").hidden = !address;
-  if (address) walletChart(timeline);
+  networkChart(points, isPeriod ? null : yearEnd, isPeriod);
+  if (address) walletChart(points, null, isPeriod);
 }
 
 function hasSnapshot(archive) {
@@ -227,20 +256,58 @@ const ready = initialize().catch(() => {
   networkStatus.textContent = "Verifier belum siap. Gunakan browser dengan Web Crypto.";
 });
 el("refresh").addEventListener("click", sync);
+function parseAddress(value) {
+  const trimmed = value.trim();
+  return /^[a-fA-F0-9]{64}$/.test(trimmed) ? trimmed.toLowerCase() :
+    (onlineWalletPolicy?.validOwner(trimmed) ? trimmed : null);
+}
+function rememberAddress() {
+  try {
+    if (address && el("remember-wallet").checked) localStorage.setItem(walletKey, address);
+    else localStorage.removeItem(walletKey);
+  } catch { /* Optional local storage. */ }
+}
+try {
+  const saved = localStorage.getItem(walletKey);
+  if (saved && (address = parseAddress(saved))) el("address").value = address;
+} catch { /* Optional local storage. */ }
 el("wallet-form").addEventListener("submit", event => {
   event.preventDefault();
   const input = el("address");
-  const value = input.value.trim();
-  const legacy = /^[a-fA-F0-9]{64}$/.test(value);
-  address = legacy ? value.toLowerCase() : (onlineWalletPolicy?.validOwner(value) ? value : null);
+  address = parseAddress(input.value);
   input.setAttribute("aria-invalid", String(!address));
   el("wallet-status").hidden = !!address;
   el("wallet-status").textContent = address ? "" : "Masukkan alamat publik MAXSAVE yang valid.";
-  if (!address) el("wallet-figure").hidden = true;
-  if (address) {
-    render();
-    void sync();
-  }
+  rememberAddress();
+  render();
+  if (address) void sync();
 });
-document.addEventListener("visibilitychange", () => { if (document.hidden) refresh?.abort(); });
+el("remember-wallet").addEventListener("change", rememberAddress);
+el("forget-wallet").addEventListener("click", () => {
+  address = null;
+  el("address").value = "";
+  el("address").removeAttribute("aria-invalid");
+  el("wallet-status").hidden = true;
+  rememberAddress();
+  render();
+  el("address").focus();
+});
+for (const button of document.querySelectorAll("[data-period]")) {
+  button.addEventListener("click", () => {
+    period = button.dataset.period;
+    for (const candidate of document.querySelectorAll("[data-period]")) {
+      candidate.setAttribute("aria-pressed", String(candidate === button));
+    }
+    render();
+  });
+}
+// One foreground refresh at startup, then every minute. Keep the verified cache
+// during outages; never replace it with sample data or a fake zero.
+void ready.then(sync);
+setInterval(() => { if (!document.hidden && navigator.onLine) void sync(); }, 60000);
+window.addEventListener("online", () => { void sync(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) refresh?.abort();
+  else if (navigator.onLine) void sync();
+});
 if (navigator.serviceWorker) navigator.serviceWorker.register("../offline-sw.js").catch(() => {});

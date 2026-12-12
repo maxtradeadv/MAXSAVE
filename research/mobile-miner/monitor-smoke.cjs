@@ -21,7 +21,7 @@ async function archiveFixture(root) {
   const {nextLedger} = await from("ledger.mjs");
   const {CAP, YEAR, schedule} = await from("emission.mjs");
   const {onlineWalletPolicy} = await from("online-wallet-policy.mjs");
-  const {summarizeMining} = await from("monitor/mining-stats.mjs");
+  const {summarizeMining, summarizeMiningPeriod} = await from("monitor/mining-stats.mjs");
   const chain = await HeaderChain.create(
     async () => new Uint8Array(32),
     (view, parent, payload, id) => nextLedger(view, parent, payload, id, onlineWalletPolicy),
@@ -60,6 +60,20 @@ async function archiveFixture(root) {
     year: 1, blocks: Number(YEAR / 60n) - 3, reward: schedule(CAP)[0].budget - latest.network.reward,
   });
   assert.deepEqual(summarizeMining(chain).timeline.map(point => point.network), timeline.map(point => point.network));
+  const tipTime = Number(time + 7n * 86400n);
+  const recent = summarizeMiningPeriod(chain, publicAddress, "1h", tipTime);
+  assert.equal(recent.length, 25);
+  assert.deepEqual(recent[0].network, {blocks: 0, reward: 0n});
+  assert.equal(recent.at(-1).network.blocks, 1);
+  assert.equal(recent.at(-1).wallet.blocks, 1);
+  assert.equal(recent.at(-1).wallet.reward, reward);
+  const seven = summarizeMiningPeriod(chain, publicAddress, "7d", tipTime);
+  assert.equal(seven.at(-1).network.blocks, 2); // Excludes the block exactly on the boundary.
+  assert.equal(seven.at(-1).wallet.blocks, 2); // Excludes the side branch.
+  const month = summarizeMiningPeriod(chain, publicAddress, "30d", tipTime);
+  assert.deepEqual(month.at(-1).network, latest.network);
+  assert.deepEqual(month.at(-1).wallet, latest.wallet);
+  assert.equal(summarizeMiningPeriod(chain, publicAddress, "1h", tipTime + 3601).at(-1).network.blocks, 0);
   return {genesis: chain.id, rows, reward, network: latest.network};
 }
 
@@ -129,10 +143,10 @@ async function run() {
         const page = await browser.newPage({viewport: {width: 390, height: 844}});
         const errors = [];
         page.on("pageerror", error => errors.push(error.message));
+        statusGate = Promise.withResolvers();
         await page.goto(url + "/monitor/");
         await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
         const progress = page.getByRole("progressbar", {name: "Progres verifikasi arsip"});
-        statusGate = Promise.withResolvers();
         await page.locator("#address").fill(publicAddress);
         await page.getByRole("button", {name: "Pantau"}).click();
         await progress.waitFor();
@@ -167,6 +181,20 @@ async function run() {
         await page.locator("#wallet-chart").press("End");
         assert.ok((await page.locator("#wallet-point").textContent()).endsWith("\n2 blok · " + formatMSV(fixture.reward)));
         await page.locator("#wallet-chart").press("Escape");
+        assert.equal(await page.locator("#global-blocks").textContent(), "3");
+        assert.equal(await page.locator("#global-reward").textContent(), formatMSV(fixture.network.reward));
+        assert.equal(await page.locator("#wallet-blocks").textContent(), "2");
+        assert.equal(await page.locator("#wallet-reward").textContent(), formatMSV(fixture.reward));
+        await page.getByRole("button", {name: "1H", exact: true}).click();
+        assert.equal(await page.locator('[data-period="1h"]').getAttribute("aria-pressed"), "true");
+        assert.ok(await page.locator("#global-period").isVisible());
+        assert.ok(await page.locator("#wallet-period").isVisible());
+        assert.equal(await page.locator("#global-blocks").textContent(), "3");
+        await page.getByRole("button", {name: "ALL", exact: true}).click();
+        assert.ok(await page.locator("#global-period").isHidden());
+        assert.ok(await page.locator("#wallet-period").isHidden());
+        assert.match(await page.locator("#worker-panel").textContent(), /Belum tersedia/);
+        assert.equal(await page.evaluate(() => localStorage.getItem("maxsave-monitor-public-wallet")), publicAddress);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
         assert.ok(apiRequests.some(([, route]) => route === "/api/v2/blocks?after=0"));
         assert.ok(apiRequests.every(([method, route]) => method === "GET" && !route.includes(publicAddress)));
@@ -195,8 +223,13 @@ async function run() {
         });
         originUnavailable = true;
         await page.goto(url + "/monitor");
-        await page.getByText("Snapshot terverifikasi dari perangkat ini.").waitFor();
+        await page.locator("#network-chart").waitFor({state: "visible"});
         assert.equal(page.url(), url + "/monitor/");
+        assert.equal(await page.locator("#address").inputValue(), publicAddress);
+        await page.getByRole("button", {name: "Ganti / hapus wallet"}).click();
+        assert.equal(await page.locator("#address").inputValue(), "");
+        assert.equal(await page.evaluate(() => localStorage.getItem("maxsave-monitor-public-wallet")), null);
+        assert.ok(await page.locator("#wallet-totals").isHidden());
         assert.ok(await page.locator("#network-chart").isVisible());
         await page.locator("#network-chart").press("End");
         assert.equal(await page.locator("#network-point").textContent(), networkPoint);
@@ -210,9 +243,8 @@ async function run() {
         originUnavailable = false;
         failAfterFirst = true;
         const partial = await browser.newPage();
-        await partial.goto(url + "/monitor/");
         const partialStart = apiRequests.length;
-        await partial.getByRole("button", {name: "Perbarui"}).click();
+        await partial.goto(url + "/monitor/");
         await partial.getByText("Snapshot relay cadangan terverifikasi.").waitFor();
         assert.deepEqual(apiRequests.slice(partialStart, partialStart + 5), [
           ["GET", "/api/v2/status"], ["GET", "/api/v2/blocks?after=0"], ["GET", "/api/v2/blocks?after=1"],
