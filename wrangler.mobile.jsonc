@@ -16,5 +16,21 @@
       "binding": "COIN",
       "service": "coin"
     }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "MONITOR_TELEMETRY",
+        "class_name": "MonitorTelemetry"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "monitor-v1",
+      "new_sqlite_classes": [
+        "MonitorTelemetry"
+      ]
+    }
   ]
 }
