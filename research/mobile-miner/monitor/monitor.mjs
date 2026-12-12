@@ -21,6 +21,9 @@ const walletChart = createTimelineChart(el("wallet-figure"), "wallet");
 
 const archives = new Map();
 let snapshot, address, refresh;
+const refreshInterval = 120000;
+let lastRefresh = -Infinity;
+let renderedTip, renderedAddress, renderedPeriod;
 let period = "all";
 const walletKey = "maxsave-monitor-public-wallet";
 const dateTime = new Intl.DateTimeFormat("id-ID", {dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta"});
@@ -80,6 +83,10 @@ function render() {
   el("worker-panel").hidden = !address;
   el("global-period").hidden = !available || period === "all";
   if (!available) return;
+  if (renderedTip === snapshot.chain.tip && renderedAddress === address && renderedPeriod === period && period === 'all') return;
+  renderedTip = snapshot.chain.tip;
+  renderedAddress = address;
+  renderedPeriod = period;
   const {timeline, yearEnd} = summarizeMining(snapshot.chain, address);
   const totals = timeline.at(-1);
   el("global-blocks").textContent = number.format(totals.network.blocks);
@@ -216,8 +223,9 @@ async function refreshArchive(archive, proof, signal, announceBackup) {
   }
 }
 
-async function sync() {
-  if (refresh || document.hidden) return;
+async function sync(force = false) {
+  if (refresh || document.hidden || (!force && performance.now() - lastRefresh < refreshInterval)) return;
+  lastRefresh = performance.now();
   const controller = new AbortController();
   refresh = controller;
   const proof = proofSession(controller.signal);
@@ -255,7 +263,7 @@ async function sync() {
 const ready = initialize().catch(() => {
   networkStatus.textContent = "Verifier belum siap. Gunakan browser dengan Web Crypto.";
 });
-el("refresh").addEventListener("click", sync);
+el("refresh").addEventListener("click", () => void sync(true));
 function parseAddress(value) {
   const trimmed = value.trim();
   return /^[a-fA-F0-9]{64}$/.test(trimmed) ? trimmed.toLowerCase() :
@@ -304,7 +312,7 @@ for (const button of document.querySelectorAll("[data-period]")) {
 // One foreground refresh at startup, then every minute. Keep the verified cache
 // during outages; never replace it with sample data or a fake zero.
 void ready.then(sync);
-setInterval(() => { if (!document.hidden && navigator.onLine) void sync(); }, 60000);
+setInterval(() => { if (!document.hidden && navigator.onLine) void sync(); }, refreshInterval);
 window.addEventListener("online", () => { void sync(); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) refresh?.abort();
