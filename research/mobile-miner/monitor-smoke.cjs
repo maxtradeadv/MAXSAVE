@@ -113,6 +113,18 @@ async function run() {
     const apiRequests = [];
     server = http.createServer(async (request, response) => {
       const url = new URL(request.url, "http://localhost");
+      if(url.pathname==="/api/v2/monitor-telemetry"){
+        apiRequests.push([request.method,request.url]);
+        if(request.headers.authorization!=="Bearer "+"e".repeat(64)){
+          response.writeHead(401).end();return;
+        }
+        const now=Math.floor(Date.now()/1000);
+        const row=(worker,rate)=>({worker,address:publicAddress,timestamp:now,received_at:now,
+          rate_10s:rate,rate_60s:rate,rate_15m:null,peak_hs:rate,total_hashes:1000});
+        response.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"}).end(JSON.stringify({
+          schema:1,source:"miner-reported",ledger_authority:false,ttl_seconds:900,workers:[row("iMac",650),row("MacBook",300)]
+        }));return;
+      }
       if (url.pathname === "/backup/api/v2/monitor-stats") {
         apiRequests.push([request.method,request.url]);
         const tag='"'+"a".repeat(64)+'"';
@@ -306,6 +318,25 @@ async function run() {
         assert.equal(await light.locator("#global-blocks").textContent(),"3");
         assert.equal(workers,0);
         assert.ok(apiRequests.slice(lightStart).every(([method,route])=>method==="GET"&&route==="/backup/api/v2/monitor-stats"));
+        const telemetryStart=apiRequests.length;
+        await light.locator("#telemetry-read-token").fill("f".repeat(64));
+        await light.locator("#telemetry-connect").click();
+        await light.getByText("Telemetry tidak tersedia.",{exact:false}).waitFor();
+        assert.ok(await light.locator("#telemetry-results").isHidden());
+        await light.locator("#telemetry-read-token").fill("e".repeat(64));
+        await light.locator("#telemetry-connect").click();
+        await light.locator("#telemetry-results").waitFor({state:"visible"});
+        assert.equal(await light.locator("#telemetry-count").textContent(),"2");
+        assert.equal(await light.locator("#telemetry-rate").textContent(),"950 H/s (2/2)");
+        assert.equal(await light.locator("#telemetry-workers li").count(),2);
+        assert.equal(await light.locator("#telemetry-read-token").inputValue(),"");
+        assert.equal(await light.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}).includes("e".repeat(64))),false);
+        assert.equal(workers,0);
+        assert.deepEqual(apiRequests.slice(telemetryStart),[
+          ["GET","/api/v2/monitor-telemetry"],["GET","/api/v2/monitor-telemetry"]
+        ]);
+        await light.locator("#telemetry-disconnect").click();
+        assert.ok(await light.locator("#telemetry-results").isHidden());
         await light.close();
         console.log(engine.name(), "PASS: relay failover during status and archive replay, cached backup, daily charts and privacy");
       } finally {
