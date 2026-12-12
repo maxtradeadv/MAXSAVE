@@ -52,10 +52,15 @@ def relay_request(method, path, body, upstream_port, authorization=None, *, time
 
 
 class BridgeServer(ThreadingHTTPServer):
-    def __init__(self, token, port=PORT, upstream_port=UPSTREAM_PORT):
+    def __init__(self, token, port=PORT, upstream_port=UPSTREAM_PORT, telemetry_tokens=None):
         if not TOKEN.fullmatch(token):
             raise ValueError("Token relay harus 64 karakter hex.")
         self.authorization = "Bearer " + token
+        self.telemetry_tokens = telemetry_tokens or {}
+        if self.telemetry_tokens and (set(self.telemetry_tokens) != {"GET", "POST"} or
+                any(not TOKEN.fullmatch(v) for v in self.telemetry_tokens.values()) or
+                len(set(self.telemetry_tokens.values()) | {token}) != 3):
+            raise ValueError("Telemetry requires distinct read, write and relay tokens.")
         self.upstream_port = upstream_port
         self.slots = BoundedSemaphore(8)
         self.telemetry = {}
@@ -352,7 +357,11 @@ def main():
         elif args.command == "serve":
             token = (DATA / "relay-token").read_text().strip()
             check_health(UPSTREAM_PORT, "status")
-            with BridgeServer(token) as server:
+            telemetry_tokens = {}
+            paths = {method: DATA / name for method, name in (("GET", "telemetry-read-token"), ("POST", "telemetry-write-token"))}
+            if any(p.exists() for p in paths.values()):
+                telemetry_tokens = {method: p.read_text().strip() for method, p in paths.items()}
+            with BridgeServer(token, telemetry_tokens=telemetry_tokens) as server:
                 server.serve_forever()
         else:
             upstream = check_health(UPSTREAM_PORT, "status")
