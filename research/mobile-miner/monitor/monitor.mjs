@@ -21,7 +21,8 @@ const walletChart = createTimelineChart(el("wallet-figure"), "wallet");
 
 const archives = new Map();
 let snapshot, address, refresh;
-const refreshInterval = 120000;
+const refreshInterval = 300000;
+let summaryCache;
 let lastRefresh = -Infinity;
 let renderedTip, renderedAddress, renderedPeriod;
 let period = "all";
@@ -87,7 +88,10 @@ function render() {
   renderedTip = snapshot.chain.tip;
   renderedAddress = address;
   renderedPeriod = period;
-  const {timeline, yearEnd} = summarizeMining(snapshot.chain, address);
+  if (!summaryCache || summaryCache.tip !== snapshot.chain.tip || summaryCache.address !== address) {
+    summaryCache = {tip: snapshot.chain.tip, address, ...summarizeMining(snapshot.chain, address)};
+  }
+  const {timeline, yearEnd} = summaryCache;
   const totals = timeline.at(-1);
   el("global-blocks").textContent = number.format(totals.network.blocks);
   el("global-reward").textContent = formatMSV(totals.network.reward);
@@ -255,6 +259,7 @@ async function sync(force = false) {
     progress.hidden = true;
     proof.close();
     render();
+    lastRefresh = performance.now();
     refresh = null;
     el("refresh").disabled = false;
   }
@@ -309,7 +314,7 @@ for (const button of document.querySelectorAll("[data-period]")) {
     render();
   });
 }
-// One foreground refresh at startup, then every minute. Keep the verified cache
+// One foreground refresh at startup, then every five minutes. Keep the verified cache
 // during outages; never replace it with sample data or a fake zero.
 void ready.then(sync);
 setInterval(() => { if (!document.hidden && navigator.onLine) void sync(); }, refreshInterval);
