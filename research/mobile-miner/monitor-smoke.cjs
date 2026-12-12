@@ -109,6 +109,7 @@ async function run() {
     const fixture = await archiveFixture(root);
     let apiUnavailable = true, originUnavailable = false, announceBackup = false, failAfterFirst = false;
     let statusGate, secondPageGate;
+    let lightLegacy=false;
     let lightUnavailable=false, lightConditional=0;
     const apiRequests = [];
     server = http.createServer(async (request, response) => {
@@ -128,12 +129,20 @@ async function run() {
       if (url.pathname === "/backup/api/v2/monitor-stats") {
         apiRequests.push([request.method,request.url]);
         const tag='"'+"a".repeat(64)+'"';
+        if(lightLegacy){response.writeHead(404).end();return;}
         if(lightUnavailable){response.writeHead(503).end();return;}
         if(request.headers["if-none-match"]===tag){lightConditional++;response.writeHead(304,{ETag:tag}).end();return;}
         response.writeHead(200,{"Content-Type":"application/json",ETag:tag}).end(JSON.stringify({
           schema:1,genesis:fixture.genesis,tip:"b".repeat(64),height:3,timestamp:1700000000,
           issued_atoms:"100000000",cumulative_work:"30",sample_blocks:3,sample_seconds:180,
           sample_work:"30",hashrate_hs:30/180,source:"node-reported",ledger_authority:false
+        }));return;
+      }
+      if(lightLegacy && url.pathname==="/backup/api/v2/status"){
+        apiRequests.push([request.method,request.url]);
+        response.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({
+          genesis:fixture.genesis,emission_version:4,database_ok:true,ledger_authority:false,
+          local_tip:"c".repeat(64),local_height:1168,local_issued_atoms:"503077180001"
         }));return;
       }
       const endpoint = /^(\/backup)?\/api\/v2\/(status|blocks)$/.exec(url.pathname);
@@ -176,6 +185,11 @@ async function run() {
       originUnavailable = false;
       announceBackup = false;
       failAfterFirst = false;
+      lightLegacy = false;
+      lightUnavailable = false;
+      lightConditional = 0;
+      statusGate = undefined;
+      secondPageGate = undefined;
       apiRequests.length = 0;
       const browser = await engine.launch({executablePath: process.env.MAXSAVE_CHROMIUM_PATH});
       try {
@@ -299,7 +313,7 @@ async function run() {
         ]);
         assert.ok(apiRequests.every(([method, route]) => method === "GET" && !route.includes(publicAddress)));
         await partial.close();
-        lightUnavailable=false;lightConditional=0;
+        lightUnavailable=false;lightConditional=0;lightLegacy=false;
         const light=await browser.newPage();
         const lightStart=apiRequests.length;
         let workers=0;
@@ -318,6 +332,17 @@ async function run() {
         assert.equal(await light.locator("#global-blocks").textContent(),"3");
         assert.equal(workers,0);
         assert.ok(apiRequests.slice(lightStart).every(([method,route])=>method==="GET"&&route==="/backup/api/v2/monitor-stats"));
+        await light.waitForFunction(()=>!document.getElementById("refresh").disabled);
+        lightLegacy=true;
+        const legacyStart=apiRequests.length;
+        await light.getByRole("button",{name:"Perbarui"}).click();
+        await light.getByText("Node versi lama:",{exact:false}).waitFor();
+        assert.equal(await light.locator("#global-hashrate").textContent(),"—");
+        assert.equal(await light.locator("#global-blocks").textContent(),"1.168");
+        assert.deepEqual(apiRequests.slice(legacyStart),[["GET","/backup/api/v2/monitor-stats"],["GET","/backup/api/v2/status"]]);
+        await light.waitForFunction(()=>!document.getElementById("refresh").disabled);
+        lightLegacy=false;lightUnavailable=false;
+        assert.equal(workers,0);
         const telemetryStart=apiRequests.length;
         await light.locator("#telemetry-read-token").fill("f".repeat(64));
         await light.locator("#telemetry-connect").click();

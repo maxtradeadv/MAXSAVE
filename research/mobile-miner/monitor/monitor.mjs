@@ -311,11 +311,32 @@ function startLightweight() {
         ? typeof v.hashrate_hs === "number" && Number.isFinite(v.hashrate_hs) && v.hashrate_hs >= 0
         : v.hashrate_hs === null);
   }
+  function legacy(v) {
+    if(v?.genesis!==expectedGenesis || v.emission_version!==4 || v.database_ok!==true ||
+       v.ledger_authority!==false || typeof v.local_tip!=="string" || !/^[a-f0-9]{64}$/.test(v.local_tip) ||
+       !integer(v.local_height) || !decimal(v.local_issued_atoms) || BigInt(v.local_issued_atoms)>9900000000000000n)
+      throw Error("Invalid legacy status");
+    return {schema:1,source:"legacy-node-status",ledger_authority:false,genesis:v.genesis,
+      tip:v.local_tip,height:v.local_height,issued_atoms:v.local_issued_atoms};
+  }
+  function validLegacy(v) {
+    try { return v?.schema===1 && v.source==="legacy-node-status" &&
+      legacy({genesis:v.genesis,emission_version:4,database_ok:true,ledger_authority:v.ledger_authority,
+        local_tip:v.tip,local_height:v.height,local_issued_atoms:v.issued_atoms}).tip===v.tip; }
+    catch {return false;}
+  }
   const validTag = tag => typeof tag === "string" && /^"[a-f0-9]{64}"$/.test(tag);
   let data, etag, controller, last = -Infinity, checkedAt;
   function show(v, cached) {
     el("global-blocks").textContent = number.format(v.height);
     el("global-reward").textContent = formatMSV(BigInt(v.issued_atoms));
+    if(v.source==="legacy-node-status"){
+      el("global-hashrate").textContent="—";
+      el("hashrate-sample").textContent="Node versi lama: data work dan waktu blok belum tersedia. Hashrate tidak dapat dihitung.";
+      el("snapshot-tip").textContent=(cached?"Cache · ":"")+"Tip dilaporkan node: "+number.format(v.height)+
+        " · waktu blok tidak tersedia. Bukan verifikasi independen.";
+      return;
+    }
     el("global-hashrate").textContent = v.hashrate_hs === null ? "—" : number.format(Math.round(v.hashrate_hs)) + " H/s";
     el("hashrate-sample").textContent = number.format(v.sample_blocks) + " blok · " +
       number.format(Math.round(v.sample_seconds / 60)) + " menit. Estimasi PoW, bukan telemetry.";
@@ -330,7 +351,7 @@ function startLightweight() {
     const raw = localStorage.getItem(cacheKey);
     if (raw && raw.length <= 8192) {
       const saved = JSON.parse(raw);
-      if (valid(saved.data) && integer(saved.at) && saved.at <= Date.now()) {
+      if ((valid(saved.data) || validLegacy(saved.data)) && integer(saved.at) && saved.at <= Date.now()) {
         data = saved.data; etag = validTag(saved.etag) ? saved.etag : undefined;
         checkedAt = saved.at; show(data,true);
       }
@@ -347,7 +368,13 @@ function startLightweight() {
     el("refresh").disabled = true;
     try {
       const headers = etag && data ? {"If-None-Match":etag} : {};
-      const response = await fetch(backup+"monitor-stats",{headers,cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+      let response = await fetch(backup+"monitor-stats",{headers,cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+      if(response.status===404){
+        response=await fetch(backup+"status",{cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+        if(!response.ok)throw Error("HTTP "+response.status);
+        const raw=await response.text();if(raw.length>8192)throw Error("Oversized status");
+        data=legacy(JSON.parse(raw));etag=undefined;
+      } else
       if (response.status === 304) {
         if (!data || !etag || response.headers.get("ETag") !== etag) throw Error("Invalid conditional response");
       } else {
@@ -366,7 +393,7 @@ function startLightweight() {
       try { localStorage.setItem(cacheKey,JSON.stringify({data,etag,at:checkedAt})); } catch {}
     } catch {
       if (data) show(data,true);
-      networkStatus.textContent = "Statistik node belum tersedia. " + (data ? "Menampilkan cache terakhir." : "Pilih Perbarui untuk mencoba lagi.");
+      networkStatus.textContent = "STALE/OFFLINE · Statistik node belum tersedia. " + (data ? "Menampilkan cache terakhir." : "Pilih Perbarui untuk mencoba lagi.");
     } finally {
       clearTimeout(timer); controller = null; last = performance.now(); el("refresh").disabled = false;
     }
