@@ -25,7 +25,7 @@ TLS_PORT = 8443
 LABEL = "org.maxsave.mobile-relay-bridge"
 DATA = Path.home() / ".maxsave-mobile-relay-bridge"
 TAILSCALE = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
-ROUTE = re.compile(r"/api/v2/(status|blocks|mempool|branch|block)")
+ROUTE = re.compile(r"/api/v2/(status|blocks|mempool|branch|block|monitor-stats)")
 CURSOR = re.compile(r"after=[0-9]{1,15}")
 BRANCH_QUERY = re.compile(r"id=[0-9a-f]{64}(?:&id=[0-9a-f]{64}){0,11}")
 BLOCK_QUERY = re.compile(r"id=[0-9a-f]{64}")
@@ -112,7 +112,7 @@ class Handler(BaseHTTPRequestHandler):
         elif operation == "block":
             valid_query = BLOCK_QUERY.fullmatch(url.query)
         else:
-            valid_query = not url.query or (self.command == "GET" and operation != "status"
+            valid_query = not url.query or (self.command == "GET" and operation not in ("status", "monitor-stats")
                                             and CURSOR.fullmatch(url.query))
         if not valid_query:
             return self.reply(400, b'{"error":"Invalid cursor"}')
