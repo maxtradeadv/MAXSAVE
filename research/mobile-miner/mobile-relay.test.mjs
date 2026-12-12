@@ -148,3 +148,35 @@ test("monitor statistics ETag revalidates exact content without masking outages"
   assert.equal((await conditional()).status,503);
  } finally {globalThis.fetch=original;}
 });
+
+test("private telemetry requires distinct credentials and bounds worker reports",async()=>{
+ const {MonitorTelemetry}=await import("./monitor-telemetry.mjs");
+ const data=new Map();
+ const storage={transaction:async fn=>fn({get:async k=>data.get(k),put:async(k,v)=>data.set(k,structuredClone(v))})};
+ const object=new MonitorTelemetry({storage});
+ const read="b".repeat(64),write="c".repeat(64);
+ const privateEnv={...env,MONITOR_TELEMETRY_READ_TOKEN:read,MONITOR_TELEMETRY_WRITE_TOKEN:write,
+  MONITOR_TELEMETRY:{idFromName:x=>x,get:()=>({fetch:r=>object.fetch(r)})}};
+ const path="/api/v2/monitor-telemetry";
+ const call=(method,token,body,extra="")=>relay.fetch(request(path+extra,{method,
+  headers:token?{Authorization:"Bearer "+token}:{},body:body===undefined?undefined:JSON.stringify(body)}),privateEnv);
+ const report={schema:1,source:"miner-reported",ledger_authority:false,worker:"iMac",address:"d".repeat(64),
+  timestamp:Math.floor(Date.now()/1000),total_hashes:500,rate_10s:100,rate_60s:null,rate_15m:null,peak_hs:120};
+ assert.equal((await relay.fetch(request(path),env)).status,503);
+ assert.equal((await call("GET")).status,401);
+ assert.equal((await call("POST",read,report)).status,401);
+ assert.equal((await call("GET",write)).status,401);
+ assert.equal((await call("GET",read,undefined,"?token=x")).status,400);
+ assert.equal((await call("POST",write,{...report,total_hashes:-1})).status,400);
+ assert.equal((await call("POST",write,{...report,extra:"x".repeat(3000)})).status,400);
+ assert.equal((await call("POST",write,report)).status,200);
+ assert.equal((await call("POST",write,report)).status,429);
+ const snapshot=await (await call("GET",read)).json();
+ assert.equal(snapshot.ledger_authority,false);
+ assert.equal(snapshot.workers.length,1);
+ assert.equal(snapshot.workers[0].total_hashes,500);
+ assert.equal(snapshot.workers[0].worker,"iMac");
+ assert.equal(Object.hasOwn(snapshot.workers[0],"Authorization"),false);
+ data.get("workers")[0].received_at-=901;
+ assert.deepEqual((await (await call("GET",read)).json()).workers,[]);
+});
