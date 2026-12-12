@@ -86,7 +86,7 @@ class ImacTelemetryTests(unittest.TestCase):
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
-                for path, status in (("/monitor/",200),("/monitor/telemetry.js",200),("/api/v2/monitor-telemetry",401)):
+                for path, status in (("/monitor/",200),("/monitor/telemetry.js",200),("/monitor/telemetry.css",200),("/api/v2/monitor-telemetry",401)):
                     conn = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
                     try:
                         conn.request("GET",path)
@@ -96,6 +96,9 @@ class ImacTelemetryTests(unittest.TestCase):
                         self.assertNotIn(b"a"*64,body)
                         if status==200:
                             self.assertIn("default-src 'none'",res.getheader("Content-Security-Policy"))
+                            if path.endswith(".css"):
+                                self.assertTrue(res.getheader("Content-Type").startswith("text/css"))
+                                self.assertIn("style-src 'self'",res.getheader("Content-Security-Policy"))
                     finally:
                         conn.close()
             finally:
