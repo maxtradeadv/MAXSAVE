@@ -86,7 +86,7 @@ class ImacTelemetryTests(unittest.TestCase):
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
-                for path, status in (("/monitor/",200),("/monitor/telemetry.js",200),("/monitor/telemetry.css",200),("/api/v2/monitor-telemetry",401)):
+                for path, status in (("/monitor/",200),("/monitor/?utm_source=chatgpt.com",200),("/monitor/telemetry.js",200),("/monitor/telemetry.js?v=1",200),("/monitor/telemetry.css",200),("/api/v2/monitor-telemetry",401),("/api/v2/monitor-telemetry?utm_source=chatgpt.com",401),("/monitor/unknown?utm_source=chatgpt.com",401)):
                     conn = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
                     try:
                         conn.request("GET",path)
