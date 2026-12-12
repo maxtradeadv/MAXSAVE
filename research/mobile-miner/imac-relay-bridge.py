@@ -5,6 +5,7 @@ from hmac import compare_digest
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import math
 import os
 from pathlib import Path
 import plistlib
@@ -15,7 +16,7 @@ import subprocess
 import sys
 from tempfile import NamedTemporaryFile
 import time
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
 from urllib.parse import urlsplit
 
 GENESIS = "c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389"
@@ -57,6 +58,8 @@ class BridgeServer(ThreadingHTTPServer):
         self.authorization = "Bearer " + token
         self.upstream_port = upstream_port
         self.slots = BoundedSemaphore(8)
+        self.telemetry = {}
+        self.telemetry_lock = Lock()
         super().__init__(("127.0.0.1", port), Handler)
 
     def process_request(self, request, client_address):
@@ -95,12 +98,67 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self.forward()
 
+    def telemetry(self, url):
+        def reply(status, value):
+            self.reply(status, json.dumps(value, separators=(",", ":"), allow_nan=False).encode())
+        if url.query or url.scheme or url.netloc or url.fragment:
+            return reply(400, {"error": "Invalid route"})
+        now = int(time.time())
+        report = None
+        if self.command == "POST":
+            lengths = self.headers.get_all("Content-Length", [])
+            if self.headers.get("Transfer-Encoding") is not None or len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,4}", lengths[0]) or not 1 <= int(lengths[0]) <= 2048:
+                return reply(400, {"error": "Invalid report"})
+            try:
+                report = json.loads(self.rfile.read(int(lengths[0])))
+                if not isinstance(report, dict):
+                    raise ValueError()
+                def counter(v):
+                    return type(v) is int and 0 <= v <= 2**53-1
+                def rate(v):
+                    return v is None or type(v) in (int, float) and 0 <= v <= 1e12 and math.isfinite(v)
+                rates = ("rate_10s", "rate_60s", "rate_15m", "peak_hs")
+                if (type(report.get("schema")) is not int or report["schema"] != 1 or
+                    report.get("source") != "miner-reported" or report.get("ledger_authority") is not False or
+                    not isinstance(report.get("worker"), str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", report["worker"]) or
+                    not isinstance(report.get("address"), str) or not TOKEN.fullmatch(report["address"]) or
+                    not counter(report.get("timestamp")) or abs(report["timestamp"]-now)>300 or
+                    not counter(report.get("total_hashes")) or not all(k in report and rate(report[k]) for k in rates)):
+                    raise ValueError()
+                report = {k:report[k] for k in ("worker","address","timestamp","total_hashes",*rates)}
+                report["received_at"] = now
+            except (ValueError, TypeError, OverflowError, RecursionError):
+                return reply(400, {"error": "Invalid report"})
+        with self.server.telemetry_lock:
+            rows = self.server.telemetry
+            for key in list(rows):
+                if now-rows[key]["received_at"] >= 900:
+                    del rows[key]
+            if report is None:
+                status, value = 200, {"schema":1,"source":"miner-reported","ledger_authority":False,
+                                      "ttl_seconds":900,"workers":list(rows.values())}
+            else:
+                key = (report["worker"],report["address"])
+                previous = rows.get(key)
+                if previous and now-previous["received_at"]<60:
+                    status, value = 429, {"error":"Rate limited"}
+                elif previous and report["timestamp"]<=previous["timestamp"]:
+                    status, value = 409, {"error":"Stale report"}
+                elif previous is None and len(rows)>=32:
+                    status, value = 429, {"error":"Worker capacity reached"}
+                else:
+                    rows[key]=report
+                    status, value = 200, {"ok":True}
+        return reply(status,value)
+
     def forward(self):
         headers = self.headers.get_all("Authorization", [])
         if len(headers) != 1 or not compare_digest(headers[0].encode("latin-1"),
                                                    self.server.authorization.encode("ascii")):
             return self.reply(401, b'{"error":"Unauthorized"}')
         url = urlsplit(self.path)
+        if url.path == "/api/v2/monitor-telemetry":
+            return self.telemetry(url)
         route = ROUTE.fullmatch(url.path)
         if not route or url.scheme or url.netloc or url.fragment:
             return self.reply(404, b'{"error":"Route unavailable"}')
