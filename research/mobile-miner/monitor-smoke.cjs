@@ -44,9 +44,19 @@ async function archiveFixture(root) {
   const time = GENESIS_TIME + 3n * 86400n + 17n * 3600n + 30n;
   const first = await add(chain.id, otherAddress, time);
   const second = await add(first, publicAddress, time + 60n);
+  const beforeAppend = summarizeMining(chain, publicAddress);
+  assert.equal(beforeAppend.timeline.at(-1).wallet.blocks, 1);
   await add(first, publicAddress, time + 61n); // A side branch at equal work.
   const tip = await add(second, publicAddress, time + 7n * 86400n);
   const totals = summarizeMining(chain, publicAddress);
+  assert.equal(beforeAppend.timeline.at(-1).wallet.blocks, 1); // Cached snapshots are not mutated by append.
+  const fresh = Object.assign(Object.create(Object.getPrototypeOf(chain)), chain);
+  assert.deepEqual(totals, summarizeMining(fresh, publicAddress));
+  // Exercise rollback/reorg fallback without changing fixture consensus or archive rows.
+  chain.tip = first;
+  assert.deepEqual(summarizeMining(chain, publicAddress), summarizeMining(Object.assign(Object.create(Object.getPrototypeOf(chain)), chain), publicAddress));
+  chain.tip = tip;
+  assert.deepEqual(summarizeMining(chain, publicAddress), totals);
   const timeline = totals.timeline;
   const reward = chain.entries.get(tip).state.coins.get(tip + ":reward")?.atoms ?? 0n;
   assert.ok(reward > 0n);
