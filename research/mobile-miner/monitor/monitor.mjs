@@ -443,3 +443,75 @@ document.addEventListener("visibilitychange", () => {
 });
 }
 if (navigator.serviceWorker) navigator.serviceWorker.register("../offline-sw.js").catch(() => {});
+
+
+// Private telemetry is independent of both verified and lightweight statistics.
+function startPrivateTelemetry() {
+  let token="", pending=null, last=-Infinity;
+  const status=el("telemetry-status"), results=el("telemetry-results"), list=el("telemetry-workers");
+  const safeCount=v=>Number.isSafeInteger(v)&&v>=0;
+  const safeRate=v=>v===null||(typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=1e12);
+  const formatRate=v=>v===null?"—":number.format(Math.round(v))+" H/s";
+  function clear() {
+    results.hidden=true;list.replaceChildren();
+    el("telemetry-count").textContent=el("telemetry-rate").textContent="—";
+  }
+  async function poll(force=false) {
+    if(!token||pending||document.hidden||!navigator.onLine||(!force&&performance.now()-last<refreshInterval))return;
+    const controller=new AbortController();pending=controller;
+    const timer=setTimeout(()=>controller.abort(),10000);
+    try {
+      const response=await fetch(primary+"monitor-telemetry",{headers:{Authorization:"Bearer "+token},
+        cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+      if(!response.ok)throw Error("HTTP "+response.status);
+      const raw=await response.text();
+      if(raw.length>32768)throw Error("Response too large");
+      const data=JSON.parse(raw);
+      if(data?.schema!==1||data.source!=="miner-reported"||data.ledger_authority!==false||
+        data.ttl_seconds!==900||!Array.isArray(data.workers)||data.workers.length>32)throw Error("Invalid telemetry");
+      const now=Math.floor(Date.now()/1000);
+      if(!data.workers.every(w=>w&&typeof w.worker==="string"&&/^[a-zA-Z0-9_-]{1,32}$/.test(w.worker)&&
+        typeof w.address==="string"&&/^[a-f0-9]{64}$/.test(w.address)&&safeCount(w.total_hashes)&&
+        safeCount(w.received_at)&&[w.rate_10s,w.rate_60s,w.rate_15m,w.peak_hs].every(safeRate)))throw Error("Invalid worker");
+      if(controller.signal.aborted||!token)return;
+      const rows=data.workers.filter(w=>now-w.received_at<900&&w.received_at<=now+300);
+      const rated=rows.filter(w=>w.rate_60s!==null);
+      el("telemetry-count").textContent=number.format(rows.length);
+      el("telemetry-rate").textContent=rated.length?formatRate(rated.reduce((sum,w)=>sum+w.rate_60s,0))+" ("+rated.length+"/"+rows.length+")":"—";
+      list.replaceChildren();
+      for(const w of rows){
+        const item=document.createElement("li");
+        item.textContent=w.worker+" · "+w.address.slice(0,8)+"… · 10s "+formatRate(w.rate_10s)+
+          " · 60s "+formatRate(w.rate_60s)+" · 15m "+formatRate(w.rate_15m)+" · "+number.format(w.total_hashes)+
+          " hashes · laporan "+dateTime.format(w.received_at*1000)+" WIB";
+        list.append(item);
+      }
+      results.hidden=false;
+      status.textContent="Telemetry dilaporkan miner · diperiksa "+dateTime.format(Date.now())+" WIB.";
+    }catch{
+      if(token&&!controller.signal.aborted){clear();status.textContent="Telemetry tidak tersedia. Periksa token atau koneksi.";}
+    }finally{
+      clearTimeout(timer);
+      if(pending===controller){pending=null;last=performance.now();}
+    }
+  }
+  el("telemetry-connect").addEventListener("click",()=>{
+    const input=el("telemetry-read-token"),value=input.value.trim();input.value="";
+    if(!/^[a-f0-9]{64}$/.test(value)){status.textContent="Token baca harus 64 karakter hex lowercase.";return;}
+    pending?.abort();pending=null;clear();token=value;last=-Infinity;
+    el("telemetry-disconnect").disabled=false;void poll(true);
+  });
+  el("telemetry-disconnect").addEventListener("click",()=>{
+    token="";pending?.abort();pending=null;clear();status.textContent="Telemetry diputuskan.";
+    el("telemetry-disconnect").disabled=true;el("telemetry-read-token").value="";
+  });
+  el("refresh").addEventListener("click",()=>void poll(true));
+  setInterval(()=>void poll(),refreshInterval);
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden){pending?.abort();clear();}
+    else {last=-Infinity;void poll();}
+  });
+  window.addEventListener("offline",()=>{pending?.abort();clear();if(token)status.textContent="Offline; telemetry tidak terkini.";});
+  window.addEventListener("online",()=>{last=-Infinity;void poll();});
+}
+startPrivateTelemetry();

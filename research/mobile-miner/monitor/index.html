@@ -97,6 +97,18 @@
         </div>
       </figure>
     </section>
+    <section class="panel" aria-labelledby="private-workers-title">
+      <h2 id="private-workers-title">Worker privat · telemetry</h2>
+      <label for="telemetry-read-token">Token baca monitoring (bukan private key)</label>
+      <div class="lookup"><input id="telemetry-read-token" type="password" maxlength="64" autocomplete="off" spellcheck="false"><button id="telemetry-connect" type="button">Hubungkan</button></div>
+      <button id="telemetry-disconnect" type="button" disabled>Putuskan</button>
+      <p id="telemetry-status" class="details" role="status">Opsional. Token hanya di memori tab.</p>
+      <div id="telemetry-results" hidden>
+        <div class="stat-grid"><div class="stat"><span>Worker melapor (15 menit)</span><strong id="telemetry-count">—</strong></div><div class="stat"><span>Gabungan hashrate 60 detik terakhir yang dilaporkan</span><strong id="telemetry-rate">—</strong></div></div>
+        <ul id="telemetry-workers"></ul>
+        <p class="details">Counter per sesi, bukan saldo atau bukti mining. Worker yang tidak melapor selama 15 menit tidak ditampilkan.</p>
+      </div>
+    </section>
     <section class="panel" aria-labelledby="workers-title" id="worker-panel" hidden>
       <h2 id="workers-title">Hashrate &amp; mining workers</h2>
       <p class="details">Belum tersedia: miner belum mengirim telemetry. Hashrate, total hashes dan jumlah worker tidak dapat diketahui dari blok saja.</p>

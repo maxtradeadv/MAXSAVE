@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import patch, MagicMock
 
 path = Path(__file__).resolve().parents[1] / "research/mobile-miner/desktop-telemetry.py"
 spec = importlib.util.spec_from_file_location("desktop_telemetry", path)
@@ -21,3 +22,17 @@ class DesktopTelemetryTests(unittest.TestCase):
                      "speed 10s/60s/15m 1 2 3 H/s max 4 H/s · 999999999999999999 hashes",
                      "x" * 4097):
             self.assertIsNone(adapter.parse_report(line))
+
+    def test_sender_uses_fixed_https_endpoint_and_header(self):
+        response = MagicMock()
+        response.__enter__.return_value.status = 200
+        with patch.object(adapter.urllib.request, "build_opener") as opener:
+            opener.return_value.open.return_value = response
+            self.assertTrue(adapter.send_report({"total_hashes": 5}, "a" * 64))
+            request = opener.return_value.open.call_args.args[0]
+            self.assertEqual(request.full_url, adapter.ENDPOINT)
+            self.assertEqual(request.get_method(), "POST")
+            self.assertEqual(request.get_header("Authorization"), "Bearer " + "a" * 64)
+            self.assertNotIn(b"a" * 64, request.data)
+            self.assertEqual(opener.return_value.open.call_args.kwargs["timeout"], 5)
+            self.assertIsInstance(opener.call_args.args[0], adapter.NoRedirect)
