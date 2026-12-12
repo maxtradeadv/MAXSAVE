@@ -32,9 +32,11 @@ export function createTimelineChart(figure, source) {
   function draw() {
     const width = canvas.clientWidth, height = canvas.clientHeight;
     if (!context || !width || !height || !points.length) return;
-    const ratio = window.devicePixelRatio || 1;
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const pixelWidth = Math.round(width * ratio), pixelHeight = Math.round(height * ratio);
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+    context.clearRect(0, 0, canvas.width, canvas.height);
     context.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
     context.font = "11px system-ui, sans-serif";
     context.textBaseline = "middle";
