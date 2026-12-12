@@ -38,12 +38,12 @@ function normalize(v,now) {
  return {worker:v.worker,address:v.address,timestamp:v.timestamp,received_at:now,
   rate_10s:v.rate_10s,rate_60s:v.rate_60s,rate_15m:v.rate_15m,peak_hs:v.peak_hs,total_hashes:v.total_hashes};
 }
-export async function telemetryRoute(request,env) {
+export async function telemetryRoute(request,env,backup) {
  const url=new URL(request.url);
  if(url.search) return json({error:"Query not allowed"},400);
  if(!["GET","POST"].includes(request.method))return json({error:"Method not allowed"},405);
  const read=env.MONITOR_TELEMETRY_READ_TOKEN,write=env.MONITOR_TELEMETRY_WRITE_TOKEN;
- if(!env.MONITOR_TELEMETRY || !TOKEN.test(read||"") || !TOKEN.test(write||"") || read===write)
+ if((!env.MONITOR_TELEMETRY && !backup) || !TOKEN.test(read||"") || !TOKEN.test(write||"") || read===write)
   return json({error:"Private telemetry disabled"},503);
  const supplied=request.headers.get("Authorization")||"";
  if(!supplied.startsWith("Bearer ") || !tokenMatches(supplied.slice(7),request.method==="POST"?write:read))
@@ -57,8 +57,21 @@ export async function telemetryRoute(request,env) {
  // No bearer secret is passed to storage. The object is reachable only through this binding.
  try {
   const stub=env.MONITOR_TELEMETRY.get(env.MONITOR_TELEMETRY.idFromName("private-monitor-v1"));
-  return await stub.fetch(new Request("https://telemetry.internal/",{method:request.method,body}));
- } catch {return json({error:"Telemetry unavailable"},503);}
+  const response=await stub.fetch(new Request("https://telemetry.internal/",{method:request.method,body}));
+  if(response.status<500)return response;
+ } catch {}
+ // A telemetry report is advisory and keyed by worker/address/timestamp.
+ // Only availability failures may use backup; never bypass auth or rate limits.
+ if(backup){
+  try{
+   const response=await backup(request.method,body);
+   if(response.status>=200&&response.status<300 || [400,409,429].includes(response.status)){
+    return new Response(response.body,{status:response.status,headers:{"Content-Type":"application/json",
+     "Cache-Control":"no-store","X-MAXSAVE-Telemetry-Source":"imac"}});
+   }
+  }catch{}
+ }
+ return json({error:"Telemetry unavailable"},503);
 }
 export class MonitorTelemetry {
  constructor(state){this.storage=state.storage;}
@@ -70,7 +83,6 @@ export class MonitorTelemetry {
   return this.storage.transaction(async tx=>{
    const rows=(await tx.get("workers")||[]).filter(row=>now-row.received_at<TTL);
    if(!report){
-    await tx.put("workers",rows);
     return json({schema:1,source:"miner-reported",ledger_authority:false,ttl_seconds:TTL,workers:rows});
    }
    const index=rows.findIndex(row=>row.worker===report.worker&&row.address===report.address);
