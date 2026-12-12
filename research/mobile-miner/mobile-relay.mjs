@@ -1,3 +1,5 @@
+import {telemetryRoute} from "./monitor-telemetry.mjs";
+export {MonitorTelemetry} from "./monitor-telemetry.mjs";
 const coinOrigin = "https://coin.maxsave.workers.dev";
 const backupPrefix = "/backup";
 const backupHeader = "X-MAXSAVE-Backup-Route";
@@ -81,6 +83,7 @@ async function forward(request, env, url, path, backup) {
 // Only a successfully configured edge can advertise the same-origin backup.
 export default {async fetch(request,env){
  const url = new URL(request.url);
+ if (url.pathname === "/api/v2/monitor-telemetry") return telemetryRoute(request,env);
  const backup = url.pathname.startsWith(backupPrefix + "/api/");
  if (!backup && !url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
  const relay = backupRelay(env);
