@@ -180,3 +180,24 @@ test("private telemetry requires distinct credentials and bounds worker reports"
  data.get("workers")[0].received_at-=901;
  assert.deepEqual((await (await call("GET",read)).json()).workers,[]);
 });
+
+test("backup diagnostics classify failures without leaking credentials or retrying writes",async()=>{
+ const original=globalThis.fetch, warn=console.warn, logs=[];
+ console.warn=(...args)=>logs.push(args);
+ let calls=0;
+ try {
+  for(const [error,reason] of [[new TypeError("secret "+token),"fetch-error"],
+   [new DOMException("secret "+token,"TimeoutError"),"timeout"],[new Error("secret "+token),"other-error"]]){
+   globalThis.fetch=async()=>{calls++;throw error;};
+   const response=await relay.fetch(request("/backup/api/v2/blocks",{method:"POST",body:"{}"}),env);
+   assert.equal(response.status,502);
+   assert.equal(response.headers.get("Cache-Control"),"no-store");
+   assert.deepEqual(await response.json(),{error:"Backup relay unavailable",reason});
+   assert.equal(logs.at(-1)[1].reason,reason);
+   assert.equal(logs.at(-1)[1].route,"blocks");
+  }
+  assert.equal(calls,3);
+  assert.ok(!JSON.stringify(logs).includes(token));
+  assert.ok(!JSON.stringify(logs).includes("backup.example"));
+ } finally {globalThis.fetch=original;console.warn=warn;}
+});
