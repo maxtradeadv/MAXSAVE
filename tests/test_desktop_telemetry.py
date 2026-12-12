@@ -36,3 +36,16 @@ class DesktopTelemetryTests(unittest.TestCase):
             self.assertNotIn(b"a" * 64, request.data)
             self.assertEqual(opener.return_value.open.call_args.kwargs["timeout"], 5)
             self.assertIsInstance(opener.call_args.args[0], adapter.NoRedirect)
+
+    def test_direct_sender_endpoint_and_user_agent(self):
+        response = MagicMock()
+        response.__enter__.return_value.status = 200
+        with patch.object(adapter.urllib.request, "build_opener") as opener:
+            opener.return_value.open.return_value = response
+            self.assertTrue(adapter.send_report({"total_hashes":5}, "b"*64, adapter.IMAC_ENDPOINT))
+            request = opener.return_value.open.call_args.args[0]
+            self.assertEqual(request.full_url, adapter.IMAC_ENDPOINT)
+            self.assertEqual(request.get_header("User-agent"), "MAXSAVE-Telemetry/1.0")
+            self.assertEqual(request.get_header("Authorization"), "Bearer "+"b"*64)
+            with self.assertRaises(ValueError):
+                adapter.send_report({}, "b"*64, "https://example.invalid/")

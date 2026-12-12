@@ -50,3 +50,54 @@ class ImacTelemetryTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join(5)
+
+    def test_direct_credentials_are_scoped(self):
+        with bridge.BridgeServer("a"*64, port=0, telemetry_tokens={"GET":"b"*64,"POST":"c"*64}) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                def call(method, path, token, headers=None):
+                    conn = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                    try:
+                        conn.request(method, path, headers=dict(headers or {}, Authorization="Bearer "+token))
+                        res = conn.getresponse()
+                        return res.status, dict(res.getheaders()), res.read()
+                    finally:
+                        conn.close()
+                route = "/api/v2/monitor-telemetry"
+                self.assertEqual(call("GET", route, "b"*64)[0], 200)
+                self.assertEqual(call("GET", route, "c"*64)[0], 401)
+                self.assertEqual(call("POST", route, "b"*64)[0], 401)
+                self.assertEqual(call("POST", route, "c"*64)[0], 400)
+                self.assertEqual(call("GET", "/api/v2/status", "b"*64)[0], 401)
+                self.assertEqual(call("GET", "/api/v2/status", "c"*64)[0], 401)
+                headers = {"Origin":"https://mobile.maxsave.workers.dev",
+                           "Access-Control-Request-Method":"GET",
+                           "Access-Control-Request-Headers":"authorization"}
+                self.assertEqual(call("OPTIONS", route, "", headers)[0], 204)
+                headers["Origin"] = "https://example.invalid"
+                self.assertEqual(call("OPTIONS", route, "", headers)[0], 403)
+            finally:
+                server.shutdown()
+                thread.join(5)
+
+    def test_standalone_assets_do_not_expose_telemetry(self):
+        with bridge.BridgeServer("a"*64, port=0) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                for path, status in (("/monitor/",200),("/monitor/telemetry.js",200),("/api/v2/monitor-telemetry",401)):
+                    conn = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                    try:
+                        conn.request("GET",path)
+                        res = conn.getresponse()
+                        self.assertEqual(res.status,status)
+                        body=res.read()
+                        self.assertNotIn(b"a"*64,body)
+                        if status==200:
+                            self.assertIn("default-src 'none'",res.getheader("Content-Security-Policy"))
+                    finally:
+                        conn.close()
+            finally:
+                server.shutdown()
+                thread.join(5)

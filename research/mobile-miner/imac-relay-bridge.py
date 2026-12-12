@@ -52,10 +52,15 @@ def relay_request(method, path, body, upstream_port, authorization=None, *, time
 
 
 class BridgeServer(ThreadingHTTPServer):
-    def __init__(self, token, port=PORT, upstream_port=UPSTREAM_PORT):
+    def __init__(self, token, port=PORT, upstream_port=UPSTREAM_PORT, telemetry_tokens=None):
         if not TOKEN.fullmatch(token):
             raise ValueError("Token relay harus 64 karakter hex.")
         self.authorization = "Bearer " + token
+        self.telemetry_tokens = telemetry_tokens or {}
+        if self.telemetry_tokens and (set(self.telemetry_tokens) != {"GET", "POST"} or
+                any(not TOKEN.fullmatch(v) for v in self.telemetry_tokens.values()) or
+                len(set(self.telemetry_tokens.values()) | {token}) != 3):
+            raise ValueError("Telemetry requires distinct read, write and relay tokens.")
         self.upstream_port = upstream_port
         self.slots = BoundedSemaphore(8)
         self.telemetry = {}
@@ -80,6 +85,10 @@ class BridgeServer(ThreadingHTTPServer):
             self.slots.release()
 
 
+MONITOR_HTML = "<!doctype html><html lang=\"id\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>MAXSAVE iMac Monitor</title><h1>MAXSAVE · iMac telemetry</h1><p>Jalur independen. Data miner, bukan bukti saldo.</p><label>Token READ iMac <input id=\"token\" type=\"password\" maxlength=\"64\" autocomplete=\"off\"></label><button id=\"connect\">Hubungkan</button><button id=\"refresh\">Perbarui</button><button id=\"disconnect\">Putuskan</button><p id=\"status\" role=\"status\">Belum terhubung</p><pre id=\"rows\"></pre><script src=\"/monitor/telemetry.js\"></script></html>"
+MONITOR_JS = "\"use strict\";\nconst el=id=>document.getElementById(id);\nlet token=\"\", pending=null;\nfunction clear(message){el(\"rows\").textContent=\"\";el(\"status\").textContent=message;}\nasync function poll(){\n if(!token||pending||document.hidden)return;\n const c=new AbortController();pending=c;\n const timeout=setTimeout(()=>c.abort(),10000);\n try{\n const r=await fetch(\"/api/v2/monitor-telemetry\",{headers:{Authorization:\"Bearer \"+token},cache:\"no-store\",credentials:\"omit\",redirect:\"error\",signal:c.signal});\n if(!r.ok)throw Error(\"HTTP\");\n const raw=await r.text();if(raw.length>32768)throw Error(\"Size\");\n const d=JSON.parse(raw);\n if(d.schema!==1||d.source!==\"miner-reported\"||d.ledger_authority!==false||d.ttl_seconds!==900||!Array.isArray(d.workers)||d.workers.length>32)throw Error(\"Schema\");\n const now=Math.floor(Date.now()/1000);\n const rows=d.workers.filter(w=>Number.isSafeInteger(w.received_at)&&w.received_at<=now+300&&now-w.received_at<900);\n if(pending!==c||c.signal.aborted)return;\n const rated=rows.filter(w=>typeof w.rate_60s===\"number\"&&Number.isFinite(w.rate_60s));\n el(\"status\").textContent=\"iMac online · \"+rows.length+\" worker · \"+new Date().toLocaleTimeString();\n el(\"rows\").textContent=\"Gabungan 60s: \"+(rated.length?Math.round(rated.reduce((a,w)=>a+w.rate_60s,0))+\" H/s\":\"—\")+\"\\n\"+rows.map(w=>w.worker+\" · \"+(w.rate_60s??\"—\")+\" H/s\").join(\"\\n\");\n }catch{if(pending===c)clear(\"Telemetry tidak tersedia\");}\n finally{clearTimeout(timeout);if(pending===c)pending=null;}\n}\nel(\"connect\").onclick=()=>{const v=el(\"token\").value.trim();el(\"token\").value=\"\";if(!/^[a-f0-9]{64}$/.test(v))return clear(\"Token tidak valid\");pending?.abort();pending=null;token=v;void poll();};\nel(\"refresh\").onclick=()=>void poll();\nel(\"disconnect\").onclick=()=>{token=\"\";pending?.abort();pending=null;clear(\"Terputus\");};\ndocument.addEventListener(\"visibilitychange\",()=>{if(document.hidden){pending?.abort();pending=null;clear(\"Tidak aktif\");}else void poll();});\nsetInterval(poll,300000);\n"
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -88,11 +97,41 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
+        if self.path == "/api/v2/monitor-telemetry" and self.headers.get("Origin") == "https://mobile.maxsave.workers.dev":
+            self.send_header("Access-Control-Allow-Origin", "https://mobile.maxsave.workers.dev")
+            self.send_header("Vary", "Origin")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
+    def do_OPTIONS(self):
+        if (self.path != "/api/v2/monitor-telemetry" or
+                self.headers.get("Origin") != "https://mobile.maxsave.workers.dev" or
+                self.headers.get("Access-Control-Request-Method") != "GET" or
+                self.headers.get("Access-Control-Request-Headers", "").lower().strip() != "authorization"):
+            return self.reply(403, b'{"error":"Forbidden"}')
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "https://mobile.maxsave.workers.dev")
+        self.send_header("Access-Control-Allow-Methods", "GET")
+        self.send_header("Access-Control-Allow-Headers", "Authorization")
+        self.send_header("Vary", "Origin")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
     def do_GET(self):
+        if self.path in ("/monitor/", "/monitor/telemetry.js"):
+            is_html = self.path == "/monitor/"
+            body = (MONITOR_HTML if is_html else MONITOR_JS).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8" if is_html else "text/javascript; charset=utf-8")
+            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         self.forward()
 
     def do_POST(self):
@@ -155,11 +194,13 @@ class Handler(BaseHTTPRequestHandler):
         return reply(status,value)
 
     def forward(self):
-        headers = self.headers.get_all("Authorization", [])
-        if len(headers) != 1 or not compare_digest(headers[0].encode("latin-1"),
-                                                   self.server.authorization.encode("ascii")):
-            return self.reply(401, b'{"error":"Unauthorized"}')
         url = urlsplit(self.path)
+        headers = self.headers.get_all("Authorization", [])
+        allowed = [self.server.authorization]
+        if url.path == "/api/v2/monitor-telemetry" and self.command in self.server.telemetry_tokens:
+            allowed.append("Bearer " + self.server.telemetry_tokens[self.command])
+        if len(headers) != 1 or not any(compare_digest(headers[0].encode("latin-1"), value.encode("ascii")) for value in allowed):
+            return self.reply(401, b'{"error":"Unauthorized"}')
         if url.path == "/api/v2/monitor-telemetry":
             return self.telemetry(url)
         route = ROUTE.fullmatch(url.path)
@@ -352,7 +393,11 @@ def main():
         elif args.command == "serve":
             token = (DATA / "relay-token").read_text().strip()
             check_health(UPSTREAM_PORT, "status")
-            with BridgeServer(token) as server:
+            telemetry_tokens = {}
+            paths = {method: DATA / name for method, name in (("GET", "telemetry-read-token"), ("POST", "telemetry-write-token"))}
+            if any(p.exists() for p in paths.values()):
+                telemetry_tokens = {method: p.read_text().strip() for method, p in paths.items()}
+            with BridgeServer(token, telemetry_tokens=telemetry_tokens) as server:
                 server.serve_forever()
         else:
             upstream = check_health(UPSTREAM_PORT, "status")
