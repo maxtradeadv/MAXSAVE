@@ -95,3 +95,28 @@ test("backup serves desktop branch lookups and forwards signed mempool packages"
   globalThis.fetch = original;
  }
 });
+
+test("monitor statistics route is read-only, authenticated upstream, and query-free",async()=>{
+ const original = globalThis.fetch;
+ const requests = [];
+ globalThis.fetch = async (url,init)=>{
+  requests.push({url,init});
+  return Response.json({source:"node-reported",ledger_authority:false});
+ };
+ try {
+  const path = "/backup/api/v2/monitor-stats";
+  assert.equal((await relay.fetch(request("/api/v2/monitor-stats"),env)).status,405);
+  assert.equal((await relay.fetch(request(path,{method:"POST",body:"{}"}),env)).status,405);
+  assert.equal((await relay.fetch(request(path+"?after=0"),env)).status,400);
+  assert.equal((await relay.fetch(request(path),{...env,IMAC_RELAY_TOKEN:undefined})).status,503);
+  assert.equal(requests.length,0);
+  const response = await relay.fetch(request(path),env);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get("Cache-Control"),"no-store");
+  assert.deepEqual(await response.json(),{source:"node-reported",ledger_authority:false});
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].url.pathname,"/api/v2/monitor-stats");
+  assert.equal(requests[0].init.method,"GET");
+  assert.equal(requests[0].init.headers.Authorization,"Bearer "+token);
+ } finally {globalThis.fetch=original;}
+});
