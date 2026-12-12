@@ -64,19 +64,27 @@ async function forward(request, env, url, path, backup) {
  }
  if (backup) headers.Authorization = "Bearer " + backup.token;
  const upstream = new URL(path + url.search,backup?.origin ?? coinOrigin);
+ const started = Date.now();
+ const signal = backup ? AbortSignal.timeout(8000) : undefined;
  try {
   const init = {method:request.method,headers,body,redirect:"manual"};
   const response = backup
-   ? await fetch(upstream,{...init,signal:AbortSignal.timeout(8000)})
+   ? await fetch(upstream,{...init,signal})
    : await env.COIN.fetch(new Request(upstream,init));
   if (response.status >= 300 && response.status < 400) {
    return Response.json({error:"Unexpected relay redirect"},{status:502});
   }
   return response;
  } catch (error) {
-  return backup
-   ? Response.json({error:"Backup relay unavailable"},{status:502})
-   : Response.json({error:"Coin service binding failed",detail:String(error).slice(0,240)},{status:502});
+  if (backup) {
+   // Fixed categories only: never log raw exceptions, upstream URLs, headers or tokens.
+   const reason = signal?.aborted || error?.name === "TimeoutError" ? "timeout"
+    : error?.name === "TypeError" ? "fetch-error" : "other-error";
+   console.warn("MAXSAVE backup fetch failed", {route,method:request.method,reason,
+    elapsed_ms:Math.max(0,Date.now()-started)});
+   return Response.json({error:"Backup relay unavailable",reason},{status:502});
+  }
+  return Response.json({error:"Coin service binding failed",detail:String(error).slice(0,240)},{status:502});
  }
 }
 
