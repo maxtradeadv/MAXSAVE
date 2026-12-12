@@ -40,8 +40,7 @@ test("same-origin first failure applies the announced backup and checks its gene
    genesis:()=>"expected",cursor:()=>cursor,signal:new AbortController().signal,
    check(){},sleep:async()=>{},onSwitch(){cursor=0;},onRetry(){},
   }).api;
-  assert.equal(await api("blocks",undefined,{retry:false}),null);
-  assert.deepEqual(await api("blocks"),{blocks:[]});
+  assert.deepEqual(await api("blocks",undefined,{retry:false}),{blocks:[]});
   assert.deepEqual(requests,["/api/v2/status","/backup/api/v2/status","/backup/api/v2/blocks?after=0"]);
  } finally {
   globalThis.fetch = original;
