@@ -103,12 +103,12 @@ def main():
     if not WORKER.fullmatch(args.worker) or not ADDRESS.fullmatch(args.address):
         parser.error("Use a worker label and a 64-character public wallet address.")
     token = os.environ.get("MAXSAVE_TELEMETRY_WRITE_TOKEN", "")
-    if args.send and not ADDRESS.fullmatch(token):
-        parser.error("Set MAXSAVE_TELEMETRY_WRITE_TOKEN in the local environment.")
     imac_token = os.environ.get("MAXSAVE_IMAC_TELEMETRY_WRITE_TOKEN", "")
+    if args.send and ((not token and not imac_token) or (token and not ADDRESS.fullmatch(token))):
+        parser.error("Set at least one valid telemetry write token.")
     if args.send and imac_token and (not ADDRESS.fullmatch(imac_token) or imac_token == token):
         parser.error("Use a separate 64-character iMac telemetry write token.")
-    senders = [Sender(token)] if args.send else []
+    senders = [Sender(token)] if args.send and token else []
     if args.send and imac_token:
         senders.append(Sender(imac_token, IMAC_ENDPOINT, "imac"))
     # Default stays local-only. Counters are session-local.
