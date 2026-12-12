@@ -318,6 +318,16 @@ async function run() {
         assert.equal(await light.locator("#global-blocks").textContent(),"3");
         assert.equal(workers,0);
         assert.ok(apiRequests.slice(lightStart).every(([method,route])=>method==="GET"&&route==="/backup/api/v2/monitor-stats"));
+        await light.route("**/backup/api/v2/monitor-stats",r=>r.fulfill({status:404,body:"not found"}));
+        await light.route("**/backup/api/v2/status",r=>r.fulfill({json:{
+          genesis:fixture.genesis,emission_version:4,database_ok:true,ledger_authority:false,
+          local_tip:"c".repeat(64),local_height:1168,local_issued_atoms:"503077180001"
+        }}));
+        await light.getByRole("button",{name:"Perbarui"}).click();
+        await light.getByText("Node versi lama:",{exact:false}).waitFor();
+        assert.equal(await light.locator("#global-hashrate").textContent(),"—");
+        assert.equal(await light.locator("#global-blocks").textContent(),"1.168");
+        assert.equal(workers,0);
         const telemetryStart=apiRequests.length;
         await light.locator("#telemetry-read-token").fill("f".repeat(64));
         await light.locator("#telemetry-connect").click();
