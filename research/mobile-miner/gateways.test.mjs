@@ -101,3 +101,37 @@ test("a single full gateway reports HTTP 507 and keeps its journal cursor",async
   globalThis.fetch=original;
  }
 });
+
+test("primary outage immediately reads iMac backup and keeps healthy journal",async()=>{
+ const original=globalThis.fetch,calls=[];
+ let cursor=25,resets=0;
+ globalThis.fetch=async(url,options)=>{
+  calls.push([options.method,url]);
+  if(url.startsWith("/api/"))return Response.json({error:"quota"},{status:502,headers:{"X-MAXSAVE-Backup-Route":"/backup/api/v2/"}});
+  return Response.json(url.endsWith("status")?{genesis:"expected",emission_version:4,database_ok:true}:{blocks:[]});
+ };
+ try{
+  const client=createGatewayClient(["/api/v2/"],{genesis:()=>"expected",cursor:()=>cursor,
+   signal:new AbortController().signal,check(){},sleep:async()=>assert.fail("Healthy backup must not wait"),
+   onSwitch(){cursor=0;resets++;},onRetry(){}});
+  assert.deepEqual(await client.api("blocks",undefined,{retry:false}),{blocks:[]});
+  cursor=9;
+  assert.deepEqual(await client.api("blocks",undefined,{retry:false}),{blocks:[]});
+  assert.equal(client.base(),"/backup/api/v2/");
+  assert.equal(resets,1);
+  assert.deepEqual(calls.map(x=>x[1]),["/api/v2/status","/backup/api/v2/status",
+   "/backup/api/v2/blocks?after=0","/backup/api/v2/blocks?after=9"]);
+ }finally{globalThis.fetch=original;}
+});
+
+test("both unavailable gateways are bounded during nonretrying reads",async()=>{
+ const original=globalThis.fetch,calls=[];
+ globalThis.fetch=async url=>{calls.push(url);return new Response(null,{status:502,
+  headers:{"X-MAXSAVE-Backup-Route":"/backup/api/v2/"}});};
+ try{
+  const client=createGatewayClient(["/api/v2/"],{genesis:()=>"expected",cursor:()=>0,
+   signal:new AbortController().signal,check(){},sleep:async()=>assert.fail("Unexpected sleep"),onSwitch(){},onRetry(){}});
+  assert.equal(await client.api("blocks",undefined,{retry:false}),null);
+  assert.deepEqual(calls,["/api/v2/status","/backup/api/v2/status"]);
+ }finally{globalThis.fetch=original;}
+});
