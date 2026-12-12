@@ -91,5 +91,27 @@ export default {async fetch(request,env){
  headers.delete(backupHeader);
  headers.set("Cache-Control","no-store");
  if (!backup && relay) headers.set(backupHeader,backupPrefix + "/api/v2/");
+ if (backup && path === "/api/v2/monitor-stats" && response.status === 200) {
+  try {
+   const body = await limitedBody(response,8192);
+   if (!body || !body.length) throw Error("Invalid statistics response size");
+   const value = JSON.parse(new TextDecoder().decode(body));
+   if (value?.source !== "node-reported" || value.ledger_authority !== false) throw Error("Invalid statistics source");
+   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256",body));
+   const etag = '"' + Array.from(digest,x=>x.toString(16).padStart(2,"0")).join("") + '"';
+   // Never return a cached success when the upstream is unavailable.
+   // Only the small public statistics response is conditionally transferable.
+   headers.set("ETag",etag);
+   headers.set("Content-Type","application/json");
+   headers.delete("Content-Length");
+   headers.delete("Content-Encoding");
+   if ((request.headers.get("If-None-Match") || "").split(",").some(tag=>tag.trim().replace(/^W\\//,"")===etag || tag.trim()==="*")) {
+    return new Response(null,{status:304,headers});
+   }
+   return new Response(body,{status:200,headers});
+  } catch {
+   return Response.json({error:"Invalid monitor statistics response"},{status:502,headers:{"Cache-Control":"no-store"}});
+  }
+ }
  return new Response(response.body,{status:response.status,headers});
 }};
