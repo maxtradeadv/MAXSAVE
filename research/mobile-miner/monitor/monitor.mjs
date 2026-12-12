@@ -27,6 +27,29 @@ let lastRefresh = -Infinity;
 let renderedTip, renderedAddress, renderedPeriod;
 let period = "all";
 const walletKey = "maxsave-monitor-public-wallet";
+const displayKey = "maxsave-monitor-display-v1:" + PROOF_REVISION;
+const displayFields = ["global-blocks", "global-reward", "global-hashrate", "hashrate-sample", "snapshot-tip"];
+// Display-only cache: never used for chain, wallet, or proof validation.
+function restoreDisplay() {
+  try {
+    const raw = localStorage.getItem(displayKey);
+    if (!raw || raw.length > 8192) return;
+    const saved = JSON.parse(raw);
+    if (!Number.isSafeInteger(saved?.at) || saved.at < 0 || saved.at > Date.now() ||
+        displayFields.some(key => typeof saved.fields?.[key] !== "string" || saved.fields[key].length > 512)) return;
+    for (const key of displayFields) el(key).textContent = saved.fields[key];
+    el("snapshot-tip").textContent = "Cache tampilan (belum diverifikasi ulang) · " +
+      dateTime.format(saved.at) + " WIB. " + saved.fields["snapshot-tip"];
+    networkStatus.textContent = "Menampilkan cache statistik; memeriksa snapshot perangkat…";
+  } catch { /* Storage is optional; cache is never authoritative. */ }
+}
+function saveDisplay() {
+  try {
+    const fields = Object.fromEntries(displayFields.map(key => [key, el(key).textContent]));
+    localStorage.setItem(displayKey, JSON.stringify({at: Date.now(), fields}));
+  } catch { /* Storage is optional. */ }
+}
+
 const dateTime = new Intl.DateTimeFormat("id-ID", {dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta"});
 
 async function read(archive, path, signal, announceBackup) {
@@ -101,6 +124,7 @@ function render() {
   const tip = snapshot.chain.entries.get(snapshot.chain.tip);
   el("snapshot-tip").textContent = "Blok terakhir terverifikasi: " + number.format(tip.height) + " · " +
     dateTime.format(Number(tip.timestamp) * 1000) + " WIB. Cakupan mengikuti arsip relay terverifikasi.";
+  saveDisplay();
   if (address) {
     el("wallet-blocks").textContent = number.format(totals.wallet.blocks);
     el("wallet-reward").textContent = formatMSV(totals.wallet.reward);
@@ -168,7 +192,7 @@ async function initialize() {
   }
   render();
   networkStatus.textContent = hasSnapshot(snapshot) ? "Snapshot terverifikasi dari perangkat ini." :
-    "Perbarui statistik untuk memverifikasi arsip jaringan.";
+    "Perbarui statistik untuk memverifikasi arsip jaringan. Cache tampilan bukan bukti saldo atau chain."
 }
 
 async function save(archive) {
@@ -268,6 +292,7 @@ async function sync(force = false) {
   }
 }
 
+restoreDisplay();
 const ready = initialize().catch(() => {
   networkStatus.textContent = "Verifier belum siap. Gunakan browser dengan Web Crypto.";
 });
