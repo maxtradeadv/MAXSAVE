@@ -20,7 +20,7 @@ const networkChart = createTimelineChart(el("network-figure"), "network");
 const walletChart = createTimelineChart(el("wallet-figure"), "wallet");
 
 const archives = new Map();
-let snapshot, address, refresh;
+let snapshot, address, refresh, ready;
 const refreshInterval = 300000;
 let summaryCache;
 let lastRefresh = -Infinity;
@@ -383,7 +383,7 @@ if (new URLSearchParams(location.search).get("mode") === "light") {
   startLightweight();
 } else {
 restoreDisplay();
-const ready = initialize().catch(() => {
+ready = initialize().catch(() => {
   networkStatus.textContent = "Verifier belum siap. Gunakan browser dengan Web Crypto.";
 });
 el("refresh").addEventListener("click", () => void sync(true));
