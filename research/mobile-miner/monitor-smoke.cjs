@@ -139,6 +139,7 @@ async function run() {
         }));return;
       }
       if(lightLegacy && url.pathname==="/backup/api/v2/status"){
+        apiRequests.push([request.method,request.url]);
         response.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({
           genesis:fixture.genesis,emission_version:4,database_ok:true,ledger_authority:false,
           local_tip:"c".repeat(64),local_height:1168,local_issued_atoms:"503077180001"
@@ -184,6 +185,11 @@ async function run() {
       originUnavailable = false;
       announceBackup = false;
       failAfterFirst = false;
+      lightLegacy = false;
+      lightUnavailable = false;
+      lightConditional = 0;
+      statusGate = undefined;
+      secondPageGate = undefined;
       apiRequests.length = 0;
       const browser = await engine.launch({executablePath: process.env.MAXSAVE_CHROMIUM_PATH});
       try {
@@ -328,10 +334,14 @@ async function run() {
         assert.ok(apiRequests.slice(lightStart).every(([method,route])=>method==="GET"&&route==="/backup/api/v2/monitor-stats"));
         await light.waitForFunction(()=>!document.getElementById("refresh").disabled);
         lightLegacy=true;
+        const legacyStart=apiRequests.length;
         await light.getByRole("button",{name:"Perbarui"}).click();
         await light.getByText("Node versi lama:",{exact:false}).waitFor();
         assert.equal(await light.locator("#global-hashrate").textContent(),"—");
         assert.equal(await light.locator("#global-blocks").textContent(),"1.168");
+        assert.deepEqual(apiRequests.slice(legacyStart),[["GET","/backup/api/v2/monitor-stats"],["GET","/backup/api/v2/status"]]);
+        await light.waitForFunction(()=>!document.getElementById("refresh").disabled);
+        lightLegacy=false;lightUnavailable=false;
         assert.equal(workers,0);
         const telemetryStart=apiRequests.length;
         await light.locator("#telemetry-read-token").fill("f".repeat(64));
