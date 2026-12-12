@@ -120,3 +120,31 @@ test("monitor statistics route is read-only, authenticated upstream, and query-f
   assert.equal(requests[0].init.headers.Authorization,"Bearer "+token);
  } finally {globalThis.fetch=original;}
 });
+
+test("monitor statistics ETag revalidates exact content without masking outages",async()=>{
+ const original = globalThis.fetch;
+ let height=12, unavailable=false;
+ globalThis.fetch = async()=>unavailable
+  ? Response.json({error:"offline"},{status:503})
+  : Response.json({source:"node-reported",ledger_authority:false,height});
+ try {
+  const path="/backup/api/v2/monitor-stats";
+  const first=await relay.fetch(request(path),env);
+  assert.equal(first.status,200);
+  const etag=first.headers.get("ETag");
+  assert.match(etag,/^"[0-9a-f]{64}"$/);
+  assert.equal((await first.json()).height,12);
+  const conditional=()=>relay.fetch(request(path,{headers:{"If-None-Match":etag}}),env);
+  const unchanged=await conditional();
+  assert.equal(unchanged.status,304);
+  assert.equal(await unchanged.text(),"");
+  assert.equal(unchanged.headers.get("ETag"),etag);
+  height++;
+  const changed=await conditional();
+  assert.equal(changed.status,200);
+  assert.notEqual(changed.headers.get("ETag"),etag);
+  assert.equal((await changed.json()).height,13);
+  unavailable=true;
+  assert.equal((await conditional()).status,503);
+ } finally {globalThis.fetch=original;}
+});
