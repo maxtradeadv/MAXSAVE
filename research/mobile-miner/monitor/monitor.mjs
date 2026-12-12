@@ -6,7 +6,7 @@ import {openCache} from "../block-cache.mjs";
 import {chainstateCache} from "../chainstate-cache.mjs";
 import {PROOF_REVISION} from "../proof-revision.mjs";
 import {createProofWorker} from "../proof-worker-client.mjs";
-import {acceptArchiveRow, summarizeMining, summarizeMiningPeriod} from "./mining-stats.mjs";
+import {acceptArchiveRow, summarizeMining, summarizeMiningPeriod, estimateNetworkHashrate} from "./mining-stats.mjs";
 import {createTimelineChart, formatMSV} from "./timeline-chart.mjs";
 
 const primary = "/api/v2/";
@@ -95,6 +95,9 @@ function render() {
   const totals = timeline.at(-1);
   el("global-blocks").textContent = number.format(totals.network.blocks);
   el("global-reward").textContent = formatMSV(totals.network.reward);
+  const estimate = estimateNetworkHashrate(snapshot.chain);
+  el("global-hashrate").textContent = estimate ? number.format(Math.round(estimate.rate)) + " H/s" : "—";
+  el("hashrate-sample").textContent = estimate ? number.format(estimate.blocks) + " blok · " + number.format(Math.round(estimate.seconds / 60)) + " menit hingga tip terverifikasi. Estimasi PoW, bukan telemetry miner." : "Sampel blok belum cukup untuk estimasi.";
   const tip = snapshot.chain.entries.get(snapshot.chain.tip);
   el("snapshot-tip").textContent = "Blok terakhir terverifikasi: " + number.format(tip.height) + " · " +
     dateTime.format(Number(tip.timestamp) * 1000) + " WIB. Cakupan mengikuti arsip relay terverifikasi.";

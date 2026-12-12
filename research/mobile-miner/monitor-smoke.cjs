@@ -21,11 +21,12 @@ async function archiveFixture(root) {
   const {nextLedger} = await from("ledger.mjs");
   const {CAP, YEAR, schedule} = await from("emission.mjs");
   const {onlineWalletPolicy} = await from("online-wallet-policy.mjs");
-  const {summarizeMining, summarizeMiningPeriod} = await from("monitor/mining-stats.mjs");
+  const {summarizeMining, summarizeMiningPeriod, estimateNetworkHashrate} = await from("monitor/mining-stats.mjs");
   const chain = await HeaderChain.create(
     async () => new Uint8Array(32),
     (view, parent, payload, id) => nextLedger(view, parent, payload, id, onlineWalletPolicy),
   );
+  assert.equal(estimateNetworkHashrate(chain), null);
   const rows = [];
   async function add(parent, address, timestamp) {
     const payload = Buffer.from(JSON.stringify([address, 0, []]));
@@ -44,6 +45,10 @@ async function archiveFixture(root) {
   const time = GENESIS_TIME + 3n * 86400n + 17n * 3600n + 30n;
   const first = await add(chain.id, otherAddress, time);
   const second = await add(first, publicAddress, time + 60n);
+  const estimate = estimateNetworkHashrate(chain);
+  assert.equal(estimate.blocks, 2);
+  assert.equal(estimate.rate, Number(chain.entries.get(second).work) / Number(chain.entries.get(second).timestamp - GENESIS_TIME));
+  assert.equal(estimateNetworkHashrate(chain, 60), null);
   const beforeAppend = summarizeMining(chain, publicAddress);
   assert.equal(beforeAppend.timeline.at(-1).wallet.blocks, 1);
   await add(first, publicAddress, time + 61n); // A side branch at equal work.
