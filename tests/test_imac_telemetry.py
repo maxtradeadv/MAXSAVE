@@ -80,3 +80,24 @@ class ImacTelemetryTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join(5)
+
+    def test_standalone_assets_do_not_expose_telemetry(self):
+        with bridge.BridgeServer("a"*64, port=0) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                for path, status in (("/monitor/",200),("/monitor/telemetry.js",200),("/api/v2/monitor-telemetry",401)):
+                    conn = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                    try:
+                        conn.request("GET",path)
+                        res = conn.getresponse()
+                        self.assertEqual(res.status,status)
+                        body=res.read()
+                        self.assertNotIn(b"a"*64,body)
+                        if status==200:
+                            self.assertIn("default-src 'none'",res.getheader("Content-Security-Policy"))
+                    finally:
+                        conn.close()
+            finally:
+                server.shutdown()
+                thread.join(5)
