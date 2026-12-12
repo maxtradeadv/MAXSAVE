@@ -197,6 +197,14 @@ async function run() {
         assert.ok((await page.locator("#wallet-point").textContent()).endsWith("\n2 blok · " + formatMSV(fixture.reward)));
         await page.locator("#wallet-chart").press("Escape");
         assert.equal(await page.locator("#global-blocks").textContent(), "3");
+        const display = await page.evaluate(() => {
+          const key = Object.keys(localStorage).find(key => key.startsWith("maxsave-monitor-display-v1:"));
+          return key ? JSON.parse(localStorage.getItem(key)) : null;
+        });
+        assert.equal(display.fields["global-blocks"], "3");
+        assert.ok(Number.isSafeInteger(display.at));
+        assert.equal(Object.hasOwn(display.fields, "wallet-blocks"), false);
+
         assert.equal(await page.locator("#global-reward").textContent(), formatMSV(fixture.network.reward));
         assert.equal(await page.locator("#wallet-blocks").textContent(), "2");
         assert.equal(await page.locator("#wallet-reward").textContent(), formatMSV(fixture.reward));
