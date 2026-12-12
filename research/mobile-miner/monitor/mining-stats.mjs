@@ -4,18 +4,25 @@ import {CAP, HORIZON, YEAR, calendarBudget} from "../emission.mjs";
 const secondsPerDay = 86400n;
 const jakartaOffset = 7n * 3600n;
 
+// Cache by chain identity and wallet; rebuild on reorg.
+const summaries = new WeakMap();
 export function summarizeMining(chain, address) {
   const tip = chain.entries.get(chain.tip);
-  const entries = [tip];
-  while (entries.at(-1).parent) entries.push(chain.entries.get(entries.at(-1).parent));
-  entries.reverse();
-
-  const timeline = [];
-  let blocks = 0, earned = 0n;
-  for (const entry of entries) {
+  const cached = summaries.get(chain);
+  const entries = [];
+  let entry = tip;
+  const reusable = cached && cached.address === address;
+  while (entry && (!reusable || entry.id !== cached.tip)) {
+    entries.push(entry);
+    entry = entry.parent ? chain.entries.get(entry.parent) : null;
+  }
+  const append = reusable && entry?.id === cached.tip;
+  const timeline = append ? cached.timeline.slice() : [];
+  let blocks = append ? cached.blocks : 0;
+  let earned = append ? cached.earned : 0n;
+  for (const entry of entries.reverse()) {
     if (address) {
       if (entry.state?.pendingMiner === address) blocks++;
-      // A reward enters the cumulative total at the timestamp of its payout block.
       const payout = entry.state?.coins.get(entry.id + ":reward");
       if (payout?.owner === address) earned += payout.atoms;
     }
@@ -28,6 +35,7 @@ export function summarizeMining(chain, address) {
     if (timeline.at(-1)?.day === day) timeline[timeline.length - 1] = point;
     else timeline.push(point);
   }
+  summaries.set(chain, {tip: tip.id, address, timeline, blocks, earned});
 
   const elapsed = chain.elapsed(tip);
   if (elapsed >= HORIZON) return {timeline, yearEnd: null};
@@ -73,6 +81,8 @@ export function summarizeMiningPeriod(chain, address, range, now) {
   while (entry.parent) {
     const parent = chain.entries.get(entry.parent);
     const timestamp = Number(entry.timestamp);
+    // Active-chain timestamps are strictly increasing.
+    if (timestamp <= start) break;
     if (timestamp > start && timestamp <= now) {
       const index = Math.min(count - 1, Math.ceil((timestamp - start) * count / seconds) - 1);
       const bucket = buckets[index];
