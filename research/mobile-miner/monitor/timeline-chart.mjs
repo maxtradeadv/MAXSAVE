@@ -1,6 +1,8 @@
 const dayMilliseconds = 86400000;
 const shortDate = new Intl.DateTimeFormat("id-ID", {day: "numeric", month: "short", timeZone: "UTC"});
 const fullDate = new Intl.DateTimeFormat("id-ID", {dateStyle: "medium", timeZone: "UTC"});
+const fullDateTime = new Intl.DateTimeFormat("id-ID", {dateStyle: "medium", timeStyle: "short", timeZone: "UTC"});
+const shortTime = new Intl.DateTimeFormat("id-ID", {hour: "2-digit", minute: "2-digit", timeZone: "UTC"});
 const axisNumber = new Intl.NumberFormat("id-ID", {notation: "compact", maximumFractionDigits: 2});
 const fractionalMSV = new Intl.NumberFormat("id-ID", {maximumFractionDigits: 8});
 const count = new Intl.NumberFormat("id-ID");
@@ -13,7 +15,7 @@ function axisStep(max, minimum) {
   return magnitude * ([1, 2, 5, 10].find(factor => factor * magnitude >= target) ?? 10);
 }
 
-function formatMSV(atoms) {
+export function formatMSV(atoms) {
   const fraction = (atoms % atomsPerMSV).toString().padStart(8, "0").replace(/0+$/, "");
   return count.format(atoms / atomsPerMSV) + (fraction ? "," + fraction : "") + " MSV";
 }
@@ -25,7 +27,7 @@ export function createTimelineChart(figure, source) {
   const style = getComputedStyle(figure);
   const blockColor = style.getPropertyValue("--blocks").trim();
   const rewardColor = style.getPropertyValue("--reward").trim();
-  let points = [], yearEnd = null, selected = null, plot;
+  let points = [], yearEnd = null, selected = null, plot, period = false;
 
   function draw() {
     const width = canvas.clientWidth, height = canvas.clientHeight;
@@ -69,8 +71,9 @@ export function createTimelineChart(figure, source) {
 
     const firstYear = new Date(first * dayMilliseconds).getUTCFullYear();
     const lastYear = new Date(last * dayMilliseconds).getUTCFullYear();
-    const tickDate = !span || firstYear !== lastYear ? fullDate : shortDate;
-    const days = new Set([first, ...(span > 1 && right - left > 165 ? [Math.round((first + last) / 2)] : []), last]);
+    const tickDate = period && span <= 1 ? shortTime : !span || firstYear !== lastYear ? fullDate : shortDate;
+    const middle = period ? (first + last) / 2 : Math.round((first + last) / 2);
+    const days = new Set([first, ...((period ? span > 0 : span > 1) && right - left > 165 ? [middle] : []), last]);
     context.fillStyle = "#b7c7bd";
     context.textAlign = "center";
     for (const day of days) {
@@ -116,7 +119,7 @@ export function createTimelineChart(figure, source) {
     inspection.hidden = selected === null;
     if (selected !== null) {
       const point = points[selected], {blocks, reward} = point[source];
-      const lines = [fullDate.format(point.day * dayMilliseconds), count.format(blocks) + " blok · " + formatMSV(reward)];
+      const lines = [(period ? fullDateTime : fullDate).format(point.day * dayMilliseconds) + (period ? ' WIB' : ''), count.format(blocks) + " blok · " + formatMSV(reward)];
       if (selected === points.length - 1 && yearEnd) {
         lines.push("Sisa tahun emisi " + yearEnd.year + " · target " + count.format(yearEnd.blocks) +
           " blok · kuota " + formatMSV(yearEnd.reward));
@@ -145,7 +148,8 @@ export function createTimelineChart(figure, source) {
   });
   new ResizeObserver(draw).observe(canvas);
 
-  return (dailyPoints, remaining = null) => {
+  return (dailyPoints, remaining = null, isPeriod = false) => {
+    period = isPeriod;
     const previouslySelected = points[selected]?.day;
     points = dailyPoints;
     yearEnd = remaining;
