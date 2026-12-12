@@ -114,3 +114,24 @@ export function summarizeMiningPeriod(chain, address, range, now) {
   }
   return timeline;
 }
+
+// Estimate expected hashes per second from active-chain cumulative work.
+// Anchor to the verified tip, not wall-clock time; show the sample timestamp.
+export function estimateNetworkHashrate(chain, seconds = 86400) {
+  if (!Number.isSafeInteger(seconds) || seconds <= 0) throw new Error("invalid estimation window");
+  const tip = chain.entries.get(chain.tip);
+  if (!tip?.parent) return null;
+  const cutoff = tip.timestamp - BigInt(seconds);
+  let start = tip;
+  while (start.parent && start.timestamp > cutoff) {
+    start = chain.entries.get(start.parent);
+    if (!start) return null;
+  }
+  const elapsed = tip.timestamp - start.timestamp;
+  const work = tip.work - start.work;
+  const blocks = tip.height - start.height;
+  if (blocks < 2 || elapsed <= 0n || work <= 0n) return null;
+  const rate = Number(work) / Number(elapsed);
+  if (!Number.isFinite(rate)) return null;
+  return {rate, blocks, seconds: Number(elapsed), timestamp: Number(tip.timestamp)};
+}
