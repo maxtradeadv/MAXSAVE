@@ -2,6 +2,10 @@
 import argparse
 import json
 import math
+import os
+import queue
+import threading
+import urllib.request
 import re
 import sys
 import time
@@ -33,22 +37,75 @@ def parse_report(line):
                 total_hashes=hashes)
 
 
+ENDPOINT = "https://mobile.maxsave.workers.dev/api/v2/monitor-telemetry"
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def send_report(report, token):
+    request = urllib.request.Request(
+        ENDPOINT, data=json.dumps(report).encode("utf-8"),
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+        method="POST")
+    with urllib.request.build_opener(NoRedirect()).open(request, timeout=5) as response:
+        return response.status == 200
+
+
+class Sender:
+    """Bounded asynchronous delivery; never hold up the miner's log reader."""
+    def __init__(self, token):
+        self.token = token
+        self.pending = queue.Queue(maxsize=1)
+        self.last = float("-inf")
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
+
+    def offer(self, report):
+        now = time.monotonic()
+        if now - self.last < 65:
+            return
+        try:
+            self.pending.put_nowait(report)
+        except queue.Full:
+            return
+        self.last = now
+
+    def run(self):
+        while True:
+            report = self.pending.get()
+            try:
+                send_report(report, self.token)
+            except Exception:
+                print("Telemetry unavailable; mining unaffected.", file=sys.stderr, flush=True)
+            finally:
+                self.pending.task_done()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worker", required=True)
     parser.add_argument("--address", required=True)
+    parser.add_argument("--send", action="store_true", help="Opt in to private HTTPS telemetry")
     args = parser.parse_args()
     if not WORKER.fullmatch(args.worker) or not ADDRESS.fullmatch(args.address):
         parser.error("Use a worker label and a 64-character public wallet address.")
-    # This standalone adapter emits local JSON only. No secrets, network,
-    # miner control, or ledger authority. Report counters are session-local.
+    token = os.environ.get("MAXSAVE_TELEMETRY_WRITE_TOKEN", "")
+    if args.send and not ADDRESS.fullmatch(token):
+        parser.error("Set MAXSAVE_TELEMETRY_WRITE_TOKEN in the local environment.")
+    sender = Sender(token) if args.send else None
+    # Default stays local-only. Counters are session-local.
     for line in sys.stdin:
         report = parse_report(line)
         if report is not None:
-            print(json.dumps(dict(report, schema=1, worker=args.worker,
-                                  address=args.address, timestamp=int(time.time()),
-                                  source="miner-reported", ledger_authority=False)),
-                  flush=True)
+            value = dict(report, schema=1, worker=args.worker,
+                         address=args.address, timestamp=int(time.time()),
+                         source="miner-reported", ledger_authority=False)
+            print(json.dumps(value), flush=True)
+            if sender:
+                sender.offer(value)
 
 
 if __name__ == "__main__":
