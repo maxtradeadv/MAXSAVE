@@ -91,7 +91,13 @@ async function forward(request, env, url, path, backup) {
 // Only a successfully configured edge can advertise the same-origin backup.
 export default {async fetch(request,env){
  const url = new URL(request.url);
- if (url.pathname === "/api/v2/monitor-telemetry") return telemetryRoute(request,env);
+ if (url.pathname === "/api/v2/monitor-telemetry") {
+  const relay=backupRelay(env);
+  return telemetryRoute(request,env,relay ? (method,body)=>fetch(new URL("/api/v2/monitor-telemetry",relay.origin),{
+   method,body,headers:{"Authorization":"Bearer "+relay.token,"Content-Type":"application/json"},
+   redirect:"error",signal:AbortSignal.timeout(5000)
+  }) : null);
+ }
  const backup = url.pathname.startsWith(backupPrefix + "/api/");
  if (!backup && !url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
  const relay = backupRelay(env);
