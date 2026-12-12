@@ -110,7 +110,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("Transfer-Encoding") is not None or len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,4}", lengths[0]) or not 1 <= int(lengths[0]) <= 2048:
                 return reply(400, {"error": "Invalid report"})
             try:
-                report = json.loads(self.rfile.read(int(lengths[0])))
+                raw = self.rfile.read(int(lengths[0]))
+                if len(raw) != int(lengths[0]):
+                    raise ValueError()
+                report = json.loads(raw)
                 if not isinstance(report, dict):
                     raise ValueError()
                 def counter(v):
@@ -127,7 +130,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError()
                 report = {k:report[k] for k in ("worker","address","timestamp","total_hashes",*rates)}
                 report["received_at"] = now
-            except (ValueError, TypeError, OverflowError, RecursionError):
+            except (ValueError, TypeError, OverflowError, RecursionError, OSError):
                 return reply(400, {"error": "Invalid report"})
         with self.server.telemetry_lock:
             rows = self.server.telemetry
