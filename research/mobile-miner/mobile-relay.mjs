@@ -105,7 +105,7 @@ export default {async fetch(request,env){
    headers.set("Content-Type","application/json");
    headers.delete("Content-Length");
    headers.delete("Content-Encoding");
-   if ((request.headers.get("If-None-Match") || "").split(",").some(tag=>tag.trim().replace(/^W\\//,"")===etag || tag.trim()==="*")) {
+   if ((request.headers.get("If-None-Match") || "").split(",").some(tag=>[etag,"W/"+etag,"*"].includes(tag.trim()))) {
     return new Response(null,{status:304,headers});
    }
    return new Response(body,{status:200,headers});
