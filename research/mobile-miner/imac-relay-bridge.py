@@ -93,9 +93,26 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
+        if self.path == "/api/v2/monitor-telemetry" and self.headers.get("Origin") == "https://mobile.maxsave.workers.dev":
+            self.send_header("Access-Control-Allow-Origin", "https://mobile.maxsave.workers.dev")
+            self.send_header("Vary", "Origin")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        if (self.path != "/api/v2/monitor-telemetry" or
+                self.headers.get("Origin") != "https://mobile.maxsave.workers.dev" or
+                self.headers.get("Access-Control-Request-Method") != "GET" or
+                self.headers.get("Access-Control-Request-Headers", "").lower().strip() != "authorization"):
+            return self.reply(403, b'{"error":"Forbidden"}')
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "https://mobile.maxsave.workers.dev")
+        self.send_header("Access-Control-Allow-Methods", "GET")
+        self.send_header("Access-Control-Allow-Headers", "Authorization")
+        self.send_header("Vary", "Origin")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
 
     def do_GET(self):
         self.forward()
