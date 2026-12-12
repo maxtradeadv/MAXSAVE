@@ -1,0 +1,52 @@
+import importlib.util
+import json
+from pathlib import Path
+import threading
+import time
+import unittest
+from http.client import HTTPConnection
+from unittest.mock import patch
+
+path = Path(__file__).resolve().parents[1] / "research/mobile-miner/imac-relay-bridge.py"
+spec = importlib.util.spec_from_file_location("imac_bridge", path)
+bridge = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bridge)
+
+
+class ImacTelemetryTests(unittest.TestCase):
+    def test_authenticated_ephemeral_storage(self):
+        token = "a" * 64
+        with bridge.BridgeServer(token, port=0) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                def call(method="GET", report=None, auth=token, query=""):
+                    conn = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                    try:
+                        headers = {"Authorization": "Bearer " + auth}
+                        body = json.dumps(report).encode() if report is not None else None
+                        conn.request(method, "/api/v2/monitor-telemetry"+query, body, headers)
+                        res = conn.getresponse()
+                        return res.status, json.loads(res.read())
+                    finally:
+                        conn.close()
+                now = int(time.time())
+                report = dict(schema=1, source="miner-reported", ledger_authority=False,
+                              worker="iMac", address="b"*64, timestamp=now, total_hashes=500,
+                              rate_10s=500, rate_60s=None, rate_15m=None, peak_hs=520)
+                with patch.object(bridge, "relay_request", side_effect=AssertionError("Never access native relay")):
+                    self.assertEqual(call(auth="c"*64)[0], 401)
+                    self.assertEqual(call(query="?x=1")[0], 400)
+                    self.assertEqual(call("POST", dict(report, total_hashes=-1))[0], 400)
+                    self.assertEqual(call("POST", dict(report, timestamp=now-301))[0], 400)
+                    self.assertEqual(call("POST", report)[0], 200)
+                    self.assertEqual(call("POST", report)[0], 429)
+                    status, snapshot = call()
+                    self.assertEqual(status, 200)
+                    self.assertFalse(snapshot["ledger_authority"])
+                    self.assertEqual(snapshot["workers"][0]["rate_10s"], 500)
+                    with patch.object(bridge.time, "time", return_value=now+901):
+                        self.assertEqual(call()[1]["workers"], [])
+            finally:
+                server.shutdown()
+                thread.join(5)
