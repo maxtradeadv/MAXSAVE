@@ -292,6 +292,96 @@ async function sync(force = false) {
   }
 }
 
+// Explicit lightweight mode never opens chainstate or creates a proof worker.
+function startLightweight() {
+  const cacheKey = "maxsave-monitor-light-v1";
+  const expectedGenesis = "c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389";
+  const integer = value => Number.isSafeInteger(value) && value >= 0;
+  const decimal = value => typeof value === "string" && /^[0-9]{1,40}$/.test(value);
+  function valid(v) {
+    return v?.schema === 1 && v.genesis === expectedGenesis &&
+      v.source === "node-reported" && v.ledger_authority === false &&
+      typeof v.tip === "string" && /^[a-f0-9]{64}$/.test(v.tip) &&
+      integer(v.height) && integer(v.timestamp) && v.timestamp <= 8640000000000 &&
+      decimal(v.issued_atoms) && BigInt(v.issued_atoms) <= 9900000000000000n &&
+      decimal(v.cumulative_work) && decimal(v.sample_work) &&
+      integer(v.sample_blocks) && v.sample_blocks <= Math.min(256,v.height) &&
+      integer(v.sample_seconds) &&
+      (v.sample_blocks >= 2 && v.sample_seconds > 0
+        ? typeof v.hashrate_hs === "number" && Number.isFinite(v.hashrate_hs) && v.hashrate_hs >= 0
+        : v.hashrate_hs === null);
+  }
+  const validTag = tag => typeof tag === "string" && /^"[a-f0-9]{64}"$/.test(tag);
+  let data, etag, controller, last = -Infinity, checkedAt;
+  function show(v, cached) {
+    el("global-blocks").textContent = number.format(v.height);
+    el("global-reward").textContent = formatMSV(BigInt(v.issued_atoms));
+    el("global-hashrate").textContent = v.hashrate_hs === null ? "—" : number.format(Math.round(v.hashrate_hs)) + " H/s";
+    el("hashrate-sample").textContent = number.format(v.sample_blocks) + " blok · " +
+      number.format(Math.round(v.sample_seconds / 60)) + " menit. Estimasi PoW, bukan telemetry.";
+    el("snapshot-tip").textContent = (cached ? "Cache · " : "") + "Tip dilaporkan node: " +
+      number.format(v.height) + " · " + dateTime.format(v.timestamp * 1000) +
+      " WIB. Bukan verifikasi independen.";
+  }
+  document.querySelector(".periods").hidden = true;
+  el("wallet-title").closest("section").hidden = true;
+  el("light-note").hidden = false;
+  try {
+    const raw = localStorage.getItem(cacheKey);
+    if (raw && raw.length <= 8192) {
+      const saved = JSON.parse(raw);
+      if (valid(saved.data) && integer(saved.at) && saved.at <= Date.now()) {
+        data = saved.data; etag = validTag(saved.etag) ? saved.etag : undefined;
+        checkedAt = saved.at; show(data,true);
+      }
+    }
+  } catch {}
+  async function poll(force = false) {
+    if (controller || document.hidden || (!force && performance.now()-last < refreshInterval)) return;
+    if (!navigator.onLine) {
+      networkStatus.textContent = "Offline. " + (data ? "Cache statistik terakhir, belum diperbarui." : "Statistik belum tersedia.");
+      return;
+    }
+    controller = new AbortController();
+    const timer = setTimeout(()=>controller.abort(),15000);
+    el("refresh").disabled = true;
+    try {
+      const headers = etag && data ? {"If-None-Match":etag} : {};
+      const response = await fetch(backup+"monitor-stats",{headers,cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+      if (response.status === 304) {
+        if (!data || !etag || response.headers.get("ETag") !== etag) throw Error("Invalid conditional response");
+      } else {
+        if (!response.ok) throw Error("HTTP "+response.status);
+        const raw = await response.text();
+        if (raw.length > 8192) throw Error("Oversized statistics");
+        const value = JSON.parse(raw);
+        if (!valid(value)) throw Error("Invalid statistics");
+        data = value;
+        const tag = response.headers.get("ETag");
+        etag = validTag(tag) ? tag : undefined;
+      }
+      checkedAt = Date.now();
+      show(data,false);
+      networkStatus.textContent = "Statistik dilaporkan node · diperiksa " + dateTime.format(checkedAt) + " WIB.";
+      try { localStorage.setItem(cacheKey,JSON.stringify({data,etag,at:checkedAt})); } catch {}
+    } catch {
+      if (data) show(data,true);
+      networkStatus.textContent = "Statistik node belum tersedia. " + (data ? "Menampilkan cache terakhir." : "Pilih Perbarui untuk mencoba lagi.");
+    } finally {
+      clearTimeout(timer); controller = null; last = performance.now(); el("refresh").disabled = false;
+    }
+  }
+  el("refresh").addEventListener("click",()=>void poll(true));
+  setInterval(()=>void poll(),refreshInterval);
+  window.addEventListener("online",()=>void poll());
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden) controller?.abort(); else void poll();
+  });
+  void poll();
+}
+if (new URLSearchParams(location.search).get("mode") === "light") {
+  startLightweight();
+} else {
 restoreDisplay();
 const ready = initialize().catch(() => {
   networkStatus.textContent = "Verifier belum siap. Gunakan browser dengan Web Crypto.";
@@ -351,4 +441,5 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) refresh?.abort();
   else if (navigator.onLine) void sync();
 });
+}
 if (navigator.serviceWorker) navigator.serviceWorker.register("../offline-sw.js").catch(() => {});
