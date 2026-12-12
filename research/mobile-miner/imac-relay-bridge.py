@@ -194,11 +194,13 @@ class Handler(BaseHTTPRequestHandler):
         return reply(status,value)
 
     def forward(self):
-        headers = self.headers.get_all("Authorization", [])
-        if len(headers) != 1 or not compare_digest(headers[0].encode("latin-1"),
-                                                   self.server.authorization.encode("ascii")):
-            return self.reply(401, b'{"error":"Unauthorized"}')
         url = urlsplit(self.path)
+        headers = self.headers.get_all("Authorization", [])
+        allowed = [self.server.authorization]
+        if url.path == "/api/v2/monitor-telemetry" and self.command in self.server.telemetry_tokens:
+            allowed.append("Bearer " + self.server.telemetry_tokens[self.command])
+        if len(headers) != 1 or not any(compare_digest(headers[0].encode("latin-1"), value.encode("ascii")) for value in allowed):
+            return self.reply(401, b'{"error":"Unauthorized"}')
         if url.path == "/api/v2/monitor-telemetry":
             return self.telemetry(url)
         route = ROUTE.fullmatch(url.path)
