@@ -200,3 +200,34 @@ test("backup diagnostics classify failures without leaking credentials or retryi
   assert.ok(!JSON.stringify(logs).includes("backup.example"));
  } finally {globalThis.fetch=original;console.warn=warn;}
 });
+
+test("telemetry falls back only after authenticated storage outage",async()=>{
+ const original=globalThis.fetch,calls=[];
+ const read="b".repeat(64),write="c".repeat(64);
+ let primaryStatus=503;
+ const e={...env,MONITOR_TELEMETRY_READ_TOKEN:read,MONITOR_TELEMETRY_WRITE_TOKEN:write,
+  MONITOR_TELEMETRY:{idFromName:x=>x,get:()=>({fetch:async()=>Response.json({error:"primary"},{status:primaryStatus})})}};
+ globalThis.fetch=async(url,init)=>{calls.push({url,init});return Response.json(init.method==="POST"?{ok:true}:{schema:1,source:"miner-reported",ledger_authority:false,ttl_seconds:900,workers:[]});};
+ const call=(method,secret,body)=>relay.fetch(request("/api/v2/monitor-telemetry",{method,
+  headers:{Authorization:"Bearer "+secret},body:body?JSON.stringify(body):undefined}),e);
+ try{
+  assert.equal((await call("GET",write)).status,401);
+  assert.equal(calls.length,0);
+  const response=await call("GET",read);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get("X-MAXSAVE-Telemetry-Source"),"imac");
+  assert.equal(calls[0].url.href,"https://backup.example.ts.net:8443/api/v2/monitor-telemetry");
+  assert.equal(calls[0].init.headers.Authorization,"Bearer "+token);
+  assert.equal(calls[0].init.redirect,"error");
+  const report={schema:1,source:"miner-reported",ledger_authority:false,worker:"iMac",address:"d".repeat(64),
+   timestamp:Math.floor(Date.now()/1000),total_hashes:500,rate_10s:100,rate_60s:null,rate_15m:null,peak_hs:120};
+  assert.equal((await call("POST",write,report)).status,200);
+  assert.equal(JSON.parse(calls[1].init.body).worker,"iMac");
+  primaryStatus=429;
+  assert.equal((await call("POST",write,report)).status,429);
+  assert.equal(calls.length,2);
+  primaryStatus=200;
+  assert.equal((await call("GET",read)).status,200);
+  assert.equal(calls.length,2);
+ }finally{globalThis.fetch=original;}
+});
