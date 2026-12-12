@@ -6,6 +6,7 @@ import os
 import queue
 import threading
 import urllib.request
+import urllib.error
 import re
 import sys
 import time
@@ -38,6 +39,7 @@ def parse_report(line):
 
 
 ENDPOINT = "https://mobile.maxsave.workers.dev/api/v2/monitor-telemetry"
+IMAC_ENDPOINT = "https://imac.tail676c17.ts.net:8443/api/v2/monitor-telemetry"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -45,10 +47,13 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def send_report(report, token):
+def send_report(report, token, endpoint=ENDPOINT):
+    if endpoint not in (ENDPOINT, IMAC_ENDPOINT):
+        raise ValueError("Unapproved telemetry endpoint")
     request = urllib.request.Request(
-        ENDPOINT, data=json.dumps(report).encode("utf-8"),
-        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+        endpoint, data=json.dumps(report).encode("utf-8"),
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                 "User-Agent": "MAXSAVE-Telemetry/1.0"},
         method="POST")
     with urllib.request.build_opener(NoRedirect()).open(request, timeout=5) as response:
         return response.status == 200
@@ -56,7 +61,9 @@ def send_report(report, token):
 
 class Sender:
     """Bounded asynchronous delivery; never hold up the miner's log reader."""
-    def __init__(self, token):
+    def __init__(self, token, endpoint=ENDPOINT, label="cloudflare"):
+        self.endpoint = endpoint
+        self.label = label
         self.token = token
         self.pending = queue.Queue(maxsize=1)
         self.last = float("-inf")
@@ -77,9 +84,12 @@ class Sender:
         while True:
             report = self.pending.get()
             try:
-                send_report(report, self.token)
-            except Exception:
-                print("Telemetry unavailable; mining unaffected.", file=sys.stderr, flush=True)
+                if send_report(report, self.token, self.endpoint):
+                    print(f"Telemetry {self.label}: accepted", file=sys.stderr, flush=True)
+            except urllib.error.HTTPError as error:
+                print(f"Telemetry {self.label}: HTTP {error.code}", file=sys.stderr, flush=True)
+            except Exception as error:
+                print(f"Telemetry {self.label}: {type(error).__name__}", file=sys.stderr, flush=True)
             finally:
                 self.pending.task_done()
 
@@ -95,7 +105,12 @@ def main():
     token = os.environ.get("MAXSAVE_TELEMETRY_WRITE_TOKEN", "")
     if args.send and not ADDRESS.fullmatch(token):
         parser.error("Set MAXSAVE_TELEMETRY_WRITE_TOKEN in the local environment.")
-    sender = Sender(token) if args.send else None
+    imac_token = os.environ.get("MAXSAVE_IMAC_TELEMETRY_WRITE_TOKEN", "")
+    if args.send and imac_token and (not ADDRESS.fullmatch(imac_token) or imac_token == token):
+        parser.error("Use a separate 64-character iMac telemetry write token.")
+    senders = [Sender(token)] if args.send else []
+    if args.send and imac_token:
+        senders.append(Sender(imac_token, IMAC_ENDPOINT, "imac"))
     # Default stays local-only. Counters are session-local.
     for line in sys.stdin:
         report = parse_report(line)
@@ -104,7 +119,7 @@ def main():
                          address=args.address, timestamp=int(time.time()),
                          source="miner-reported", ledger_authority=False)
             print(json.dumps(value), flush=True)
-            if sender:
+            for sender in senders:
                 sender.offer(value)
 
 
