@@ -24,8 +24,27 @@
     <progress id="network-progress" aria-label="Progres verifikasi arsip" hidden></progress>
     <section class="panel" aria-labelledby="network-title">
       <div class="section-head">
-        <h2 id="network-title">Jaringan</h2>
+        <h2 id="network-title">Jaringan global · Online</h2>
         <button id="refresh" type="button">Perbarui</button>
+      </div>
+      <div class="stat-grid" aria-label="Total jaringan sejak genesis">
+        <div class="stat"><span>Total blok global · sejak genesis</span><strong id="global-blocks">—</strong></div>
+        <div class="stat"><span>Total reward diterbitkan · sejak genesis</span><strong id="global-reward" class="reward-key">—</strong></div>
+      </div>
+      <p id="snapshot-tip" class="details">Menunggu data blockchain terverifikasi.</p>
+      <fieldset class="periods"><legend>Timeframe · berlaku untuk jaringan dan wallet (WIB)</legend>
+        <div class="period-options">
+          <button type="button" data-period="1h" aria-pressed="false">1H</button>
+          <button type="button" data-period="3h" aria-pressed="false">3H</button>
+          <button type="button" data-period="24h" aria-pressed="false">24H</button>
+          <button type="button" data-period="7d" aria-pressed="false">7D</button>
+          <button type="button" data-period="30d" aria-pressed="false">30D</button>
+          <button type="button" data-period="all" aria-pressed="true">ALL</button>
+        </div>
+      </fieldset>
+      <div class="stat-grid" id="global-period" hidden>
+        <div class="stat"><span>Blok dalam periode</span><strong id="period-blocks">—</strong></div>
+        <div class="stat"><span>Reward dalam periode</span><strong id="period-reward" class="reward-key">—</strong></div>
       </div>
       <figure class="timeline" id="network-figure" hidden>
         <figcaption class="chart-legend">
@@ -50,8 +69,17 @@
           <button type="submit" class="primary">Pantau</button>
         </div>
       </form>
-      <p id="address-note" class="details">Alamat diproses di perangkat ini.</p>
+      <div class="wallet-controls"><label class="remember"><input id="remember-wallet" type="checkbox" checked> Ingat alamat di perangkat ini</label><button id="forget-wallet" type="button">Ganti / hapus wallet</button></div>
+      <p id="address-note" class="details">Hanya alamat publik, bukan private key atau password. Alamat diproses di perangkat ini.</p>
       <p id="wallet-status" class="status" role="status" hidden></p>
+      <div id="wallet-totals" class="stat-grid" hidden>
+        <div class="stat"><span>Blok wallet · sejak genesis</span><strong id="wallet-blocks">—</strong></div>
+        <div class="stat"><span>Reward wallet · sejak genesis</span><strong id="wallet-reward" class="reward-key">—</strong></div>
+      </div>
+      <div id="wallet-period" class="stat-grid" hidden>
+        <div class="stat"><span>Blok wallet dalam periode</span><strong id="wallet-period-blocks">—</strong></div>
+        <div class="stat"><span>Reward wallet dalam periode</span><strong id="wallet-period-reward" class="reward-key">—</strong></div>
+      </div>
       <figure class="timeline" id="wallet-figure" hidden>
         <figcaption class="chart-legend">
           <span class="blocks-key">Blok kumulatif</span>
@@ -64,6 +92,10 @@
           <output id="wallet-point" hidden></output>
         </div>
       </figure>
+    </section>
+    <section class="panel" aria-labelledby="workers-title" id="worker-panel" hidden>
+      <h2 id="workers-title">Hashrate &amp; mining workers</h2>
+      <p class="details">Belum tersedia: miner belum mengirim telemetry. Hashrate, total hashes dan jumlah worker tidak dapat diketahui dari blok saja.</p>
     </section>
   </main>
 </body>
