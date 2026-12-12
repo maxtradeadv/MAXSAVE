@@ -459,14 +459,18 @@ function startPrivateTelemetry() {
   async function poll(force=false) {
     if((!token&&!imacToken)||pending||document.hidden||!navigator.onLine||(!force&&performance.now()-last<refreshInterval))return;
     const controller=new AbortController();pending=controller;
-    const timer=setTimeout(()=>controller.abort(),10000);
     try {
       const sources=[];
       if(token)sources.push(["Cloudflare",primary+"monitor-telemetry",token]);
       if(imacToken)sources.push(["iMac","https://imac.tail676c17.ts.net:8443/api/v2/monitor-telemetry",imacToken]);
       const settled=await Promise.allSettled(sources.map(async ([name,url,credential])=>{
+        const individual=new AbortController();
+        const cancel=()=>individual.abort();
+        controller.signal.addEventListener("abort",cancel,{once:true});
+        const deadline=setTimeout(cancel,10000);
+        try {
         const response=await fetch(url,{headers:{Authorization:"Bearer "+credential},
-          cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+          cache:"no-store",credentials:"omit",redirect:"error",signal:individual.signal});
       if(!response.ok)throw Error("HTTP "+response.status);
       const raw=await response.text();
       if(raw.length>32768)throw Error("Response too large");
@@ -479,6 +483,7 @@ function startPrivateTelemetry() {
         safeCount(w.timestamp)&&safeCount(w.received_at)&&[w.rate_10s,w.rate_60s,w.rate_15m,w.peak_hs].every(safeRate)))throw Error("Invalid worker");
 
         return data.workers.filter(w=>now-w.received_at<900&&w.received_at<=now+300);
+        }finally{clearTimeout(deadline);controller.signal.removeEventListener("abort",cancel);}
       }));
       if(controller.signal.aborted||pending!==controller)return;
       if(!settled.some(v=>v.status==="fulfilled"))throw Error("No relay");
@@ -508,7 +513,6 @@ function startPrivateTelemetry() {
     }catch{
       if((token||imacToken)&&pending===controller){clear();status.textContent="Telemetry tidak tersedia. Periksa token atau koneksi.";}
     }finally{
-      clearTimeout(timer);
       if(pending===controller){pending=null;last=performance.now();}
     }
   }
