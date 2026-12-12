@@ -83,3 +83,18 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 @media (max-width: 400px) {
   .topbar, main { width: calc(100% - 24px); }
 }
+
+[hidden] { display: none !important; }
+.stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; margin-top: 16px; }
+.stat { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--field); }
+.stat span { font-size: .75rem; color: var(--muted); }
+.stat strong { font-size: clamp(1rem, 4vw, 1.65rem); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.periods { margin: 16px 0 0; border: 0; padding: 0; min-width: 0; }
+.periods legend { color: var(--muted); font-size: .8125rem; margin-bottom: 8px; }
+.period-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.period-options button { min-width: 44px; padding-inline: 10px; }
+.period-options [aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #263029; }
+.wallet-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 10px; }
+.wallet-controls .remember { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin: 0; }
+.wallet-controls input { width: 18px; min-height: 18px; accent-color: var(--accent); }
+.wallet-controls button { font-size: .8125rem; }
