@@ -153,6 +153,32 @@ class Handler(BaseHTTPRequestHandler):
             if u.path=="/api/v2/status":
                 tip=s.journal.chain.entries[s.journal.chain.tip]
                 return self.reply({"genesis":s.genesis.hex(),"emission_version":4,"database_ok":True,"ledger_authority":False,"archive_complete":False,"branch_locator":True,"local_tip":tip.block_id.hex(),"local_height":tip.height,"journal_sequence":s.journal.db.execute("SELECT COALESCE(MAX(seq),0) FROM lab_blocks").fetchone()[0],"local_issued_atoms":str(tip.state.issued if tip.state else 0)})
+            if u.path=="/api/v2/monitor-stats":
+                if u.query:raise ValueError("unexpected query")
+                chain=s.journal.chain
+                tip_id=chain.tip
+                # Header metadata only, with a bounded sample; no proof replay.
+                tip=chain._header_entry(tip_id)
+                cached=getattr(s,"monitor_stats",None)
+                if cached is None or cached["tip"]!=tip_id.hex():
+                    start=tip
+                    while start.height and tip.height-start.height<256 and tip.timestamp-start.timestamp<86400:
+                        start=chain._header_entry(start.parent)
+                    blocks=tip.height-start.height
+                    seconds=tip.timestamp-start.timestamp
+                    work=tip.cumulative_work-start.cumulative_work
+                    # Fetch full ledger only once per distinct tip.
+                    state=chain.entries[tip_id].state
+                    cached={"schema":1,"genesis":s.genesis.hex(),"tip":tip_id.hex(),
+                            "height":tip.height,"timestamp":tip.timestamp,
+                            "issued_atoms":str(state.issued if state else 0),
+                            "cumulative_work":str(tip.cumulative_work),
+                            "sample_blocks":blocks,"sample_seconds":seconds,
+                            "sample_work":str(work),
+                            "hashrate_hs":work/seconds if blocks>=2 and seconds>0 else None,
+                            "source":"node-reported","ledger_authority":False}
+                    s.monitor_stats=cached
+                return self.reply(cached)
             if u.path=="/api/v2/branch":
                 # Hash-addressed active suffix; independent of journal sequence.
                 # A matching locator is only a transport hint.
