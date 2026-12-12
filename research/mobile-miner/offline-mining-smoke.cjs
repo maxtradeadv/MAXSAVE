@@ -96,14 +96,35 @@ async function run(){
     const browserOffline=engine.name()==="chromium";
     if(browserOffline)await page.context().setOffline(true);
     await page.reload();
+    // The zero-digest test worker can accept a block before Playwright's
+    // next animation-frame poll. Observe the invariant before starting.
+    await page.evaluate(() => {
+     const status=document.querySelector("#online-status");
+     const height=document.querySelector("#online-height");
+     window.__offlineJobMatched=false;
+     const observer=new MutationObserver(()=>{
+      const job=status.textContent.match(/Mining lokal.*blok (\d+)$/);
+      const parent=height.textContent.match(/^(\d+) · lokal$/);
+      if(job&&parent&&Number(job[1])===Number(parent[1])+1){
+       window.__offlineJobMatched=true;
+       observer.disconnect();
+      }
+     });
+     for(const node of [status,height])observer.observe(node,{childList:true,characterData:true,subtree:true});
+    });
     await start();
     await page.waitForFunction(()=>document.querySelector("#online-status").textContent.includes("Mining lokal"),null,{timeout:20000});
     assert.ok((await page.evaluate(pending,genesis)).includes(offlineId));
-    await page.waitForFunction(() => {
-     const job = document.querySelector("#online-status").textContent.match(/Mining lokal.*blok (\d+)$/);
-     const height = document.querySelector("#online-height").textContent.match(/^(\d+) · lokal$/);
-     return job && height && Number(job[1]) === Number(height[1]) + 1;
-    }, null, {timeout: 10000});
+    try {
+     await page.waitForFunction(()=>window.__offlineJobMatched===true,null,{timeout:10000});
+    } catch(error) {
+     console.error("Offline job invariant",await page.evaluate(()=>({
+      status:document.querySelector("#online-status").textContent,
+      height:document.querySelector("#online-height").textContent,
+      hashes:document.querySelector("#hashes").textContent
+     })));
+     throw error;
+    }
     await page.waitForFunction(()=>Number(document.querySelector("#hashes").textContent)>0);
     online=true;originUnavailable=false;
     if(browserOffline)await page.context().setOffline(false);
