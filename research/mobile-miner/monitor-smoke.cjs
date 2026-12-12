@@ -109,9 +109,21 @@ async function run() {
     const fixture = await archiveFixture(root);
     let apiUnavailable = true, originUnavailable = false, announceBackup = false, failAfterFirst = false;
     let statusGate, secondPageGate;
+    let lightUnavailable=false, lightConditional=0;
     const apiRequests = [];
     server = http.createServer(async (request, response) => {
       const url = new URL(request.url, "http://localhost");
+      if (url.pathname === "/backup/api/v2/monitor-stats") {
+        apiRequests.push([request.method,request.url]);
+        const tag='"'+"a".repeat(64)+'"';
+        if(lightUnavailable){response.writeHead(503).end();return;}
+        if(request.headers["if-none-match"]===tag){lightConditional++;response.writeHead(304,{ETag:tag}).end();return;}
+        response.writeHead(200,{"Content-Type":"application/json",ETag:tag}).end(JSON.stringify({
+          schema:1,genesis:fixture.genesis,tip:"b".repeat(64),height:3,timestamp:1700000000,
+          issued_atoms:"100000000",cumulative_work:"30",sample_blocks:3,sample_seconds:180,
+          sample_work:"30",hashrate_hs:30/180,source:"node-reported",ledger_authority:false
+        }));return;
+      }
       const endpoint = /^(\/backup)?\/api\/v2\/(status|blocks)$/.exec(url.pathname);
       if (endpoint) {
         apiRequests.push([request.method, request.url]);
@@ -274,6 +286,27 @@ async function run() {
           ["GET", "/backup/api/v2/status"], ["GET", "/backup/api/v2/blocks?after=0"],
         ]);
         assert.ok(apiRequests.every(([method, route]) => method === "GET" && !route.includes(publicAddress)));
+        await partial.close();
+        lightUnavailable=false;lightConditional=0;
+        const light=await browser.newPage();
+        const lightStart=apiRequests.length;
+        let workers=0;
+        light.on("worker",()=>workers++);
+        await light.goto(url+"/monitor/?mode=light");
+        await light.getByText("Statistik dilaporkan node", {exact:false}).waitFor();
+        assert.equal(await light.locator("#global-blocks").textContent(),"3");
+        assert.ok(await light.locator("#wallet-form").isHidden());
+        assert.ok(await light.locator("#network-figure").isHidden());
+        await light.getByRole("button",{name:"Perbarui"}).click();
+        await light.waitForFunction(()=>!document.getElementById("refresh").disabled);
+        assert.equal(lightConditional,1);
+        lightUnavailable=true;
+        await light.getByRole("button",{name:"Perbarui"}).click();
+        await light.getByText("Menampilkan cache terakhir.",{exact:false}).waitFor();
+        assert.equal(await light.locator("#global-blocks").textContent(),"3");
+        assert.equal(workers,0);
+        assert.ok(apiRequests.slice(lightStart).every(([method,route])=>method==="GET"&&route==="/backup/api/v2/monitor-stats"));
+        await light.close();
         console.log(engine.name(), "PASS: relay failover during status and archive replay, cached backup, daily charts and privacy");
       } finally {
         statusGate?.resolve();
