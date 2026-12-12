@@ -85,6 +85,10 @@ class BridgeServer(ThreadingHTTPServer):
             self.slots.release()
 
 
+MONITOR_HTML = "<!doctype html><html lang=\"id\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>MAXSAVE iMac Monitor</title><h1>MAXSAVE · iMac telemetry</h1><p>Jalur independen. Data miner, bukan bukti saldo.</p><label>Token READ iMac <input id=\"token\" type=\"password\" maxlength=\"64\" autocomplete=\"off\"></label><button id=\"connect\">Hubungkan</button><button id=\"refresh\">Perbarui</button><button id=\"disconnect\">Putuskan</button><p id=\"status\" role=\"status\">Belum terhubung</p><pre id=\"rows\"></pre><script src=\"/monitor/telemetry.js\"></script></html>"
+MONITOR_JS = "\"use strict\";\nconst el=id=>document.getElementById(id);\nlet token=\"\", pending=null;\nfunction clear(message){el(\"rows\").textContent=\"\";el(\"status\").textContent=message;}\nasync function poll(){\n if(!token||pending||document.hidden)return;\n const c=new AbortController();pending=c;\n const timeout=setTimeout(()=>c.abort(),10000);\n try{\n const r=await fetch(\"/api/v2/monitor-telemetry\",{headers:{Authorization:\"Bearer \"+token},cache:\"no-store\",credentials:\"omit\",redirect:\"error\",signal:c.signal});\n if(!r.ok)throw Error(\"HTTP\");\n const raw=await r.text();if(raw.length>32768)throw Error(\"Size\");\n const d=JSON.parse(raw);\n if(d.schema!==1||d.source!==\"miner-reported\"||d.ledger_authority!==false||d.ttl_seconds!==900||!Array.isArray(d.workers)||d.workers.length>32)throw Error(\"Schema\");\n const now=Math.floor(Date.now()/1000);\n const rows=d.workers.filter(w=>Number.isSafeInteger(w.received_at)&&w.received_at<=now+300&&now-w.received_at<900);\n if(pending!==c||c.signal.aborted)return;\n const rated=rows.filter(w=>typeof w.rate_60s===\"number\"&&Number.isFinite(w.rate_60s));\n el(\"status\").textContent=\"iMac online · \"+rows.length+\" worker · \"+new Date().toLocaleTimeString();\n el(\"rows\").textContent=\"Gabungan 60s: \"+(rated.length?Math.round(rated.reduce((a,w)=>a+w.rate_60s,0))+\" H/s\":\"—\")+\"\\n\"+rows.map(w=>w.worker+\" · \"+(w.rate_60s??\"—\")+\" H/s\").join(\"\\n\");\n }catch{if(pending===c)clear(\"Telemetry tidak tersedia\");}\n finally{clearTimeout(timeout);if(pending===c)pending=null;}\n}\nel(\"connect\").onclick=()=>{const v=el(\"token\").value.trim();el(\"token\").value=\"\";if(!/^[a-f0-9]{64}$/.test(v))return clear(\"Token tidak valid\");pending?.abort();pending=null;token=v;void poll();};\nel(\"refresh\").onclick=()=>void poll();\nel(\"disconnect\").onclick=()=>{token=\"\";pending?.abort();pending=null;clear(\"Terputus\");};\ndocument.addEventListener(\"visibilitychange\",()=>{if(document.hidden){pending?.abort();pending=null;clear(\"Tidak aktif\");}else void poll();});\nsetInterval(poll,300000);\n"
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -115,6 +119,19 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        if self.path in ("/monitor/", "/monitor/telemetry.js"):
+            is_html = self.path == "/monitor/"
+            body = (MONITOR_HTML if is_html else MONITOR_JS).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8" if is_html else "text/javascript; charset=utf-8")
+            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         self.forward()
 
     def do_POST(self):
