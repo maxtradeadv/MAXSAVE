@@ -6,7 +6,7 @@ const encoder=new TextEncoder();
 const HEX=/^[a-f0-9]{64}$/;
 const SIGNATURE=/^[a-f0-9]{128}$/;
 const DEVICES=new Set(["iMac","MacBook","macOS","Windows","Linux","Android","iPhone","iPad","iOS","Other","Desktop"]);
-const TTL=7*24*3600, ONLINE=2*3600, MIN_INTERVAL=3300, MAX_WORKERS=20000, MAX_BODY=4096, PAGE_MAX=100, BITS=10;
+const HOURS=72, TTL=HOURS*3600, ONLINE=2*3600, MIN_INTERVAL=3300, MAX_WORKERS=20000, MAX_BODY=4096, PAGE_MAX=100, BITS=10;
 const json=(value,status=200)=>Response.json(value,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const hex=value=>Array.from(new Uint8Array(value),b=>b.toString(16).padStart(2,"0")).join("");
 const unhex=value=>Uint8Array.from(value.match(/../g)||[],b=>parseInt(b,16));
@@ -14,6 +14,11 @@ const b64=value=>btoa(Array.from(new Uint8Array(value),b=>String.fromCharCode(b)
 const un64=value=>Uint8Array.from(atob(value),c=>c.charCodeAt(0));
 const sorted=value=>JSON.stringify(Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])));
 const canonical=report=>encoder.encode(DOMAIN+sorted(report));
+const hourOf=stamp=>Math.floor(stamp/3600);
+const inWindow=(stamp,now)=>Number.isSafeInteger(stamp)&&hourOf(stamp)>=hourOf(now)-HOURS+1&&hourOf(stamp)<=hourOf(now);
+const envelopeFor=(identity,item)=>({report:{schema:item.wallet?2:1,genesis:GENESIS,identity,timestamp:item.timestamp,rate_milli_hs:item.rate_milli_hs,
+  device:item.device,source:"miner-reported",ledger_authority:false,...(item.wallet?{wallet:item.wallet}:{})},signature:item.signature});
+
 const readLimited=async(request,limit)=>{
  const reader=request.body?.getReader();
  if(!reader)return new Uint8Array();
@@ -55,7 +60,7 @@ function bytes64(value){
 }
 export class PublicTelemetry{
  constructor(state){
-  this.state=state;this.storage=state.storage;this.ready=this.initialize();
+  this.state=state;this.storage=state.storage;this.ready=this.initialize();this.snapshot=null;this.building=null;
  }
  async initialize(){
   let config=await this.storage.get("config");
@@ -71,7 +76,7 @@ export class PublicTelemetry{
  }
  async alarm(){
   await this.ready;
-  const cutoff=Math.floor(Date.now()/1000)-TTL;
+  const now=Math.floor(Date.now()/1000),cutoff=(hourOf(now)-HOURS+1)*3600;
   let cursor;
   for(;;){
    const page=await this.storage.list({prefix:"idx:",startAfter:cursor,limit:1000});
@@ -85,6 +90,13 @@ export class PublicTelemetry{
       await tx.delete([key,"report:"+identity,"history:"+identity,...(current.wallet?["wallet:"+current.wallet+":"+identity]:[])]);
       const count=await tx.get("count")||0;
       await tx.put("count",Math.max(0,count-1));
+     });
+    }else{
+     await this.storage.transaction(async tx=>{
+      const keyHistory="history:"+value.identity;
+      const history=await tx.get(keyHistory)||[];
+      const kept=history.filter(item=>inWindow(item.timestamp,now)).slice(-HOURS);
+      if(kept.length!==history.length)await tx.put(keyHistory,kept);
      });
     }
    }
@@ -121,7 +133,7 @@ export class PublicTelemetry{
    const page=await this.storage.list({prefix,startAfter:cursor,limit:1000});
    if(!page.size)break;
    for(const value of page.values()){
-    if(!value||now-value.last_seen>TTL)continue;
+    if(!value||!inWindow(value.last_seen,now))continue;
     observed++;
     if(now-value.last_seen<=ONLINE){active++;rate+=BigInt(value.rate_milli_hs);}
    }
@@ -129,6 +141,39 @@ export class PublicTelemetry{
    if(page.size<1000)break;
   }
   return {observed_identities:observed,active_identities:active,rate_milli_hs:rate.toString()};
+ }
+ async hourlySnapshot(now){
+  const hour=hourOf(now);
+  if(this.snapshot?.hour===hour)return this.snapshot;
+  if(this.building?.hour===hour)return this.building.promise;
+  const promise=(async()=>{
+   const rows=[],wallets=new Map();let cursor;
+   for(;;){
+    const page=await this.storage.list({prefix:"idx:",startAfter:cursor,limit:1000});
+    if(!page.size)break;
+    for(const value of page.values()){
+     if(!value||!inWindow(value.last_seen,now))continue;
+     // Old index entries may lack the compact signed report during migration.
+     const envelope=value.signature&&Number.isSafeInteger(value.timestamp)?envelopeFor(value.identity,value):await this.storage.get("report:"+value.identity);
+     if(!envelope||!inWindow(envelope.report.timestamp,now))continue;
+     rows.push(envelope);
+     const wallet=envelope.report.wallet;
+     if(wallet){if(!wallets.has(wallet))wallets.set(wallet,[]);wallets.get(wallet).push(envelope);}
+    }
+    cursor=[...page.keys()].at(-1);
+    if(page.size<1000)break;
+   }
+   const summarize=reports=>{
+    let active=0,rate=0n;
+    for(const e of reports)if(now-e.report.timestamp<=ONLINE){active++;rate+=BigInt(e.report.rate_milli_hs);}
+    return {reports,observed_identities:reports.length,active_identities:active,rate_milli_hs:rate.toString()};
+   };
+   const result={hour,observed_at:now,global:summarize(rows),wallets:new Map([...wallets].map(([wallet,reports])=>[wallet,summarize(reports)]))};
+   if(!this.snapshot||this.snapshot.hour<=hour)this.snapshot=result;
+   return result;
+  })();
+  this.building={hour,promise};
+  try{return await promise;}finally{if(this.building?.promise===promise)this.building=null;}
  }
  async fetch(request){
   await this.ready;
@@ -139,7 +184,7 @@ export class PublicTelemetry{
   if(url.pathname==="/telemetry/v1/challenge"&&request.method==="POST"&&!url.search){
    try{
     const raw=await readLimited(request,2048),envelope=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw));
-    if(!validShape(envelope,now))return json({error:"Invalid report"},400);
+    if(!validShape(envelope,now)||!inWindow(envelope.report.timestamp,now))return json({error:"Invalid report"},400);
     return json(await this.gateChallenge(raw,now));
    }catch{return json({error:"Invalid challenge request"},400);}
   }
@@ -151,8 +196,8 @@ export class PublicTelemetry{
     const raw=encoder.encode(body.raw);
     if(!await this.gateAccepts(raw,body.challenge,body.nonce,now))return json({error:"Admission rejected"},400);
     const envelope=JSON.parse(body.raw);
-    if(!await verifyEnvelope(envelope,now))return json({error:"Invalid signature"},400);
-    const report=envelope.report,identity=report.identity,hour=Math.floor(now/3600);
+    if(!await verifyEnvelope(envelope,now)||!inWindow(envelope.report.timestamp,now))return json({error:"Invalid signature or observation hour"},400);
+    const report=envelope.report,identity=report.identity,hour=hourOf(report.timestamp);
     const result=await this.storage.transaction(async tx=>{
      const key="idx:"+identity,historyKey="history:"+identity;
      const old=await tx.get(key);
@@ -163,11 +208,11 @@ export class PublicTelemetry{
       if(count>=MAX_WORKERS)return {status:429,error:"Public telemetry capacity reached"};
       count++;
      }
-     const history=(await tx.get(historyKey)||[]).filter(item=>item.timestamp>=now-TTL);
+     const history=(await tx.get(historyKey)||[]).filter(item=>inWindow(item.timestamp,now));
      if(!history.some(item=>Math.floor(item.timestamp/3600)===hour))history.push({timestamp:report.timestamp,rate_milli_hs:report.rate_milli_hs,device:report.device,signature:envelope.signature,...(report.schema===2?{wallet:report.wallet}:{})});
      history.sort((a,b)=>a.timestamp-b.timestamp);
-     while(history.length>168)history.shift();
-     const metadata={identity,device:report.device,last_seen:now,last_hour:hour,rate_milli_hs:report.rate_milli_hs,...(report.schema===2?{wallet:report.wallet}:{})};
+     while(history.length>HOURS)history.shift();
+     const metadata={identity,device:report.device,last_seen:now,last_hour:hour,timestamp:report.timestamp,signature:envelope.signature,rate_milli_hs:report.rate_milli_hs,...(report.schema===2?{wallet:report.wallet}:{})};
      if(old?.wallet&&old.wallet!==metadata.wallet)await tx.delete("wallet:"+old.wallet+":"+identity);
      await tx.put(key,metadata);
      if(metadata.wallet)await tx.put("wallet:"+metadata.wallet+":"+identity,metadata);
@@ -178,6 +223,19 @@ export class PublicTelemetry{
     });
     return json(result.status===200?{accepted:true}:{error:result.error},result.status);
    }catch{return json({error:"Invalid submission"},400);}
+  }
+  if(url.pathname==="/telemetry/v1/snapshot"&&request.method==="GET"){
+   try{
+    const allowed=new Set(["after","limit","wallet"]);
+    for(const key of url.searchParams.keys())if(!allowed.has(key)||url.searchParams.getAll(key).length!==1)return json({error:"Invalid query"},400);
+    const after=url.searchParams.get("after")||"",wallet=url.searchParams.get("wallet"),rawLimit=url.searchParams.get("limit")||"100";
+    if((after&&!HEX.test(after))||(wallet!==null&&!HEX.test(wallet))||!/^[1-9][0-9]{0,2}$/.test(rawLimit)||Number(rawLimit)>PAGE_MAX)return json({error:"Invalid query"},400);
+    const limit=Number(rawLimit),snapshot=await this.hourlySnapshot(now);
+    const {reports, ...summary}=wallet?snapshot.wallets.get(wallet)||{reports:[],observed_identities:0,active_identities:0,rate_milli_hs:"0"}:snapshot.global;
+    const page=reports.filter(e=>e.report.identity>after).slice(0,limit+1);
+    return json({schema:1,genesis:GENESIS,source:"miner-reported",ledger_authority:false,retention_seconds:TTL,
+     ...summary,...(wallet?{wallet}:{}),observed_at:snapshot.observed_at,reports:page.slice(0,limit),next_cursor:page.length>limit?page[limit-1].report.identity:null});
+   }catch{return json({error:"Telemetry snapshot unavailable"},503);}
   }
   if(url.pathname==="/telemetry/v1/reports"&&request.method==="GET"){
    try{
@@ -195,7 +253,7 @@ export class PublicTelemetry{
     while(all.length<=limit){
      const page=await this.storage.list({prefix,startAfter:cursor,limit:1000});
      if(!page.size)break;
-     for(const [,value] of page){if(value&&now-value.last_seen<=TTL)all.push(value);if(all.length>limit)break;}
+     for(const [,value] of page){if(value&&inWindow(value.last_seen,now))all.push(value);if(all.length>limit)break;}
      cursor=[...page.keys()].at(-1);
      if(page.size<1000)break;
     }
@@ -210,11 +268,7 @@ export class PublicTelemetry{
    const identity=url.searchParams.get("identity")||"";
    if(url.searchParams.size!==1||!HEX.test(identity))return json({error:"Invalid identity"},400);
    const history=await this.storage.get("history:"+identity)||[];
-   const samples=history.filter(item=>item.timestamp>=now-TTL).map(item=>({
-    timestamp:item.timestamp,
-    envelope:{report:{schema:item.wallet?2:1,genesis:GENESIS,identity,timestamp:item.timestamp,rate_milli_hs:item.rate_milli_hs,...(item.wallet?{wallet:item.wallet}:{}),
-      device:item.device,source:"miner-reported",ledger_authority:false},signature:item.signature}
-   }));
+   const samples=history.filter(item=>inWindow(item.timestamp,now)).slice(-HOURS).map(item=>({timestamp:item.timestamp,envelope:envelopeFor(identity,item)}));
    return json({schema:1,genesis:GENESIS,identity,retention_seconds:TTL,samples});
   }
   return json({error:"Not found"},404);
