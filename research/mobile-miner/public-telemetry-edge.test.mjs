@@ -106,3 +106,35 @@ test("public relay rejects invalid signatures and malformed reports before stora
  const page=await (await relay.fetch(new Request(origin+"/telemetry/v1/reports"))).json();
  assert.equal(page.observed_identities,0);
 });
+
+
+test("wallet filter isolates signed reports, updates index on wallet switch and preserves signed history",async()=>{
+ const {signReport,verifyReport}=await import("./public-telemetry-mobile.mjs");
+ const storage=new MemoryStorage(),relay=new PublicTelemetry({storage}),origin="https://mobile.example";
+ await relay.ready;
+ const key=await webcrypto.subtle.generateKey({name:"Ed25519"},false,["sign","verify"]);
+ const original=Date.now,now=Math.floor(original()/1000),a="a".repeat(64),b="b".repeat(64);
+ const page=async wallet=>(await (await relay.fetch(new Request(origin+"/telemetry/v1/reports?wallet="+wallet))).json());
+ try{
+  const first=await signReport(key,456000,now,webcrypto,"iMac",a);
+  assert.equal((await submit(relay,first)).status,200);
+  assert.equal((await page(a)).observed_identities,1);
+  assert.equal((await page(b)).observed_identities,0);
+  assert.equal((await page(a)).reports[0].report.wallet,a);
+  Date.now=()=>original()+3600000;
+  const second=await signReport(key,500000,now+3600,webcrypto,"iMac",b);
+  assert.equal((await submit(relay,second)).status,200);
+  assert.equal((await page(a)).observed_identities,0);
+  assert.equal((await page(b)).observed_identities,1);
+  const history=await (await relay.fetch(new Request(origin+"/telemetry/v1/history?identity="+first.report.identity))).json();
+  assert.equal(history.samples.length,2);
+  for(const sample of history.samples)assert.equal(await verifyReport(sample.envelope,sample.timestamp,webcrypto),true);
+  assert.deepEqual(history.samples.map(x=>x.envelope.report.wallet),[a,b]);
+  const tampered={...second,report:{...second.report,wallet:a}};
+  assert.equal((await submit(relay,tampered)).status,400);
+  Date.now=()=>original()+8*86400000;
+  await relay.alarm();
+  assert.equal((await page(b)).observed_identities,0);
+  assert.equal(storage.data.has("wallet:"+b+":"+first.report.identity),false);
+ }finally{Date.now=original;}
+});
