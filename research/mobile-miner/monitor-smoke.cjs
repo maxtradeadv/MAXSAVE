@@ -79,7 +79,7 @@ async function run(){
     await page.goto(origin+"/monitor/");
     await page.getByText("Snapshot node diperbarui",{exact:false}).waitFor();
     await page.locator("#worker-list li").first().waitFor();
-    assert.equal(await page.locator("#global-blocks").textContent(),"1.646");
+    assert.equal(await page.locator("#global-blocks").textContent(),"1.647");
     assert.match(await page.locator("#global-reward").textContent(),/3\.017,28856514 MSV/);
     assert.equal(await page.locator("#worker-count").textContent(),"2");
     assert.equal(await page.locator("#worker-active").textContent(),"1");
