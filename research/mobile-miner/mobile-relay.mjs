@@ -91,10 +91,35 @@ async function forward(request, env, url, path, backup) {
  }
 }
 
+// Public clients never receive the relay bearer. Use one backend for the
+// complete descriptor/challenge/submit flow, not per-request failover.
+async function localTelemetry(request,env,url) {
+ const relay=backupRelay(env);
+ if (!relay) return publicTelemetryRoute(request,env);
+ const op=/^\/telemetry\/v1\/(descriptor|challenge|submit|snapshot|reports|history)$/.exec(url.pathname)?.[1];
+ if (!op) return Response.json({error:"Not found"},{status:404});
+ const write=op==="challenge"||op==="submit";
+ if (request.method!==(write?"POST":"GET")) return Response.json({error:"Method not allowed"},{status:405});
+ if (url.search.length>512||((write||op==="descriptor")&&url.search)) return Response.json({error:"Invalid query"},{status:400});
+ try {
+  const body=write?await limitedBody(request,op==="challenge"?2048:4096):undefined;
+  if (body===null||write&&!body.length) return Response.json({error:"Invalid body size"},{status:413});
+  const headers={"Authorization":"Bearer "+relay.token,"Accept":"application/json"};
+  if (write) headers["Content-Type"]="application/json";
+  const response=await fetch(new URL(url.pathname+url.search,relay.origin),{method:request.method,headers,body,redirect:"error",signal:AbortSignal.timeout(5000)});
+  const result=await limitedBody(response,262144);
+  if (!result||!result.length||response.status>=300&&response.status<400) throw Error("Invalid telemetry response");
+  const value=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(result));
+  return Response.json(value,{status:response.status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+ } catch {
+  return Response.json({error:"Local public telemetry unavailable"},{status:503,headers:{"Cache-Control":"no-store"}});
+ }
+}
+
 // Only a successfully configured edge can advertise the same-origin backup.
 export default {async fetch(request,env){
  const url = new URL(request.url);
- if (url.pathname.startsWith("/telemetry/v1/")) return publicTelemetryRoute(request,env);
+ if (url.pathname.startsWith("/telemetry/v1/")) return localTelemetry(request,env,url);
  if (url.pathname === "/api/v2/monitor-telemetry") {
   const relay=backupRelay(env);
   return telemetryRoute(request,env,relay ? (method,body)=>fetch(new URL("/api/v2/monitor-telemetry",relay.origin),{

@@ -104,3 +104,80 @@ class ImacTelemetryTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join(5)
+
+
+class PublicDiskTelemetryTests(unittest.TestCase):
+    def test_signed_hourly_retention_restart_and_wallet(self):
+        import tempfile
+        import hashlib
+        from urllib.parse import urlsplit
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        key=Ed25519PrivateKey.generate()
+        identity=key.public_key().public_bytes_raw().hex()
+        wallet="b"*64
+        token="a"*64
+        base=1800000000//3600*3600+100
+        with tempfile.TemporaryDirectory() as directory:
+            store=bridge.LocalPublicTelemetry(Path(directory),token)
+            def call(op,now,body=b"",method="GET",query=""):
+                return store.handle(method,urlsplit("/telemetry/v1/"+op+query),body,now)
+            def envelope(now,rate=500000):
+                r=dict(schema=2,genesis=bridge.GENESIS,identity=identity,wallet=wallet,
+                       timestamp=now,rate_milli_hs=rate,device="iMac",source="miner-reported",ledger_authority=False)
+                return bridge.public_json(dict(report=r,signature=key.sign(b"MAXSAVE/public-telemetry/v1\x00"+bridge.public_json(r)).hex()))
+            def submission(raw,now):
+                status,g=call("challenge",now,raw,"POST")
+                self.assertEqual(status,200)
+                for n in range(100000):
+                    if int.from_bytes(hashlib.sha256(bytes.fromhex(g["tag"])+n.to_bytes(8,"big")).digest(),"big")<1<<246:break
+                else:self.fail("admission work exhausted")
+                return bridge.public_json(dict(raw=raw.decode("ascii"),challenge=g,nonce=n))
+            self.assertEqual(call("snapshot",base)[1]["observed_identities"],0)
+            raw=envelope(base)
+            payload=submission(raw,base)
+            self.assertEqual(call("submit",base,payload,"POST")[0],200)
+            self.assertEqual(call("submit",base,payload,"POST")[0],429)
+            self.assertEqual(call("challenge",base,raw.replace(b"500000",b"600000"),"POST")[0],400)
+            self.assertEqual(call("submit",base+180,payload,"POST")[0],400)
+            for i in range(1,75):
+                now=base+i*3600
+                self.assertEqual(call("submit",now,submission(envelope(now),now),"POST")[0],200)
+            now=base+74*3600
+            store=bridge.LocalPublicTelemetry(Path(directory),token)
+            status,data=call("snapshot",now,query="?wallet="+wallet)
+            self.assertEqual(status,200)
+            self.assertEqual(data["observed_identities"],1)
+            self.assertEqual(data["rate_milli_hs"],"500000")
+            self.assertEqual(call("snapshot",now,query="?wallet="+"c"*64)[1]["reports"],[])
+            samples=call("history",now,query="?identity="+identity)[1]["samples"]
+            self.assertEqual(len(samples),72)
+            self.assertEqual(samples[0]["timestamp"],base+3*3600)
+            self.assertEqual(samples[-1]["timestamp"],now)
+            self.assertEqual(call("snapshot",now,query="?token=secret")[0],400)
+            self.assertEqual(call("snapshot",now+72*3600)[1]["observed_identities"],0)
+            with store.connection() as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM samples").fetchone()[0],0)
+
+    def test_public_bridge_auth_and_slot_limit(self):
+        with bridge.BridgeServer("a"*64,port=0) as server:
+            thread=threading.Thread(target=server.serve_forever,daemon=True)
+            thread.start()
+            try:
+                def call(token):
+                    conn=HTTPConnection("127.0.0.1",server.server_port,timeout=5)
+                    try:
+                        conn.request("GET","/telemetry/v1/snapshot",headers={"Authorization":"Bearer "+token})
+                        res=conn.getresponse()
+                        res.read()
+                        return res.status
+                    finally:conn.close()
+                self.assertEqual(call("b"*64),401)
+                server.public_slots.acquire()
+                server.public_slots.acquire()
+                try:self.assertEqual(call("a"*64),429)
+                finally:
+                    server.public_slots.release()
+                    server.public_slots.release()
+            finally:
+                server.shutdown()
+                thread.join(5)
