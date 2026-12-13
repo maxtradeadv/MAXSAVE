@@ -293,7 +293,7 @@ def main():
     try:
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"research/mobile-miner"))
         from public_telemetry_runtime import create_reporter
-        telemetry_reporter=create_reporter(a.data_dir,allow_cloudflare=not a.no_cloudflare)
+        telemetry_reporter=create_reporter(a.data_dir,allow_cloudflare=not a.no_cloudflare,wallet=a.address)
         if telemetry_reporter is not None:
             atexit.register(telemetry_reporter.close)
             log("net","public mining monitor reporter ready · pseudonymous device identity")
@@ -313,7 +313,10 @@ def main():
             duration=sum(x[2] for x in selected)
             return sum(x[1] for x in selected)/duration if duration else 0
         if telemetry_reporter is not None and now-started>=60:
-            telemetry_reporter.offer(max(0,int(round(avg(60)*1000))))
+            try:
+                telemetry_reporter.offer(max(0,int(round(avg(60)*1000))))
+            except Exception:
+                pass # Optional monitoring must never interrupt mining.
         values=" ".join(f"{avg(w):.1f}" if now-started>=w else "-" for w in (10,60,900))
         log("miner",f"speed 10s/60s/15m {paint(values,'1;36')} H/s max {paint(f'{peak:.1f}','36')} H/s · {total_hashes:,} hashes")
         last_report=now
