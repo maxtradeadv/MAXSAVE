@@ -9,7 +9,7 @@ p=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(p)
 
 HOUR=3600
-RETENTION=168*HOUR
+RETENTION=72*HOUR
 CLAIM_DOMAIN=b"MAXSAVE/device-block-claim/v1\x00"
 
 def sign_block_claim(key,block_id,address):
@@ -33,7 +33,7 @@ def verify_block_claim(envelope):
         return False
 
 class HourlyHistory:
-    """Local research storage. At most 168 UTC hour buckets per reporting identity.
+    """Local research storage. At most 72 UTC hour buckets per reporting identity.
     Claims are independent, not proof of hardware or ownership of a wallet.
     """
     def __init__(self,path,capacity=100000):
@@ -48,8 +48,8 @@ class HourlyHistory:
     def close(self):
         self.db.close()
     def prune(self,now):
-        # Keep current hour and previous 167 UTC buckets. No block claims deleted.
-        cutoff=now//HOUR-167
+        # Keep current hour and previous 71 UTC buckets. No block claims deleted.
+        cutoff=now//HOUR-71
         with self.db:
             self.db.execute("DELETE FROM hourly WHERE hour<?",(cutoff,))
     def ingest_rate(self,envelope,now):
@@ -66,7 +66,7 @@ class HourlyHistory:
             old=self.db.execute("SELECT stamp FROM hourly WHERE identity=? AND hour=?",(r["identity"],hour)).fetchone()
             if old is not None:
                 return False # one immutable sample per hour
-            if self.db.execute("SELECT COUNT(*) FROM hourly WHERE identity=?",(r["identity"],)).fetchone()[0]>=168:
+            if self.db.execute("SELECT COUNT(*) FROM hourly WHERE identity=?",(r["identity"],)).fetchone()[0]>=72:
                 return False
             if self.db.execute("SELECT COUNT(*) FROM hourly").fetchone()[0]>=self.capacity:
                 return False
@@ -76,7 +76,7 @@ class HourlyHistory:
         if not isinstance(identity,str) or not p.HEX.fullmatch(identity):
             raise ValueError("invalid identity")
         self.prune(now)
-        return [json.loads(raw) for (raw,) in self.db.execute("SELECT envelope FROM hourly WHERE identity=? AND hour BETWEEN ? AND ? ORDER BY hour",(identity,now//HOUR-167,now//HOUR))]
+        return [json.loads(raw) for (raw,) in self.db.execute("SELECT envelope FROM hourly WHERE identity=? AND hour BETWEEN ? AND ? ORDER BY hour",(identity,now//HOUR-71,now//HOUR))]
     def ingest_claim(self,envelope):
         # Local research only; public admission and bounded disk quotas needed.
         if not verify_block_claim(envelope):
