@@ -106,17 +106,15 @@ async function readReports(cursor,signal){
  }
  for(const identity of conflicts)byIdentity.delete(identity);
  const sorted=[...byIdentity.values()].sort((a,b)=>a.report.identity.localeCompare(b.report.identity));
- const valid=sorted.slice(0,PAGE_SIZE);
- for(const envelope of valid){
-  if(seen.has(envelope.report.identity))continue;
-  seen.add(envelope.report.identity);
- }
+ const page=sorted.slice(0,PAGE_SIZE);
+ const valid=page.filter(envelope=>!seen.has(envelope.report.identity));
+ for(const envelope of page)seen.add(envelope.report.identity);
  const observed=Math.max(...sources.map(x=>x.data.observed_identities));
  const active=Math.max(...sources.map(x=>x.data.active_identities));
  const rate=sources.map(x=>BigInt(x.data.rate_milli_hs)).reduce((a,b)=>a>b?a:b,0n);
  const more=sorted.length>PAGE_SIZE||sources.some(x=>x.data.next_cursor!==null);
  return {data:{observed_identities:observed,active_identities:active,rate_milli_hs:rate.toString(),
-   next_cursor:more&&valid.length?valid.at(-1).report.identity:null},valid:valid.filter(x=>!seen.has(x.report.identity)||true)};
+   next_cursor:more&&page.length?page.at(-1).report.identity:null},valid};
 }
 function workerRow(envelope){
  const r=envelope.report,now=Math.floor(Date.now()/1000);
@@ -176,7 +174,7 @@ async function loadHistory(identity,container){
   bar.className=item?"history-bar":"history-gap";
   if(item){
    const value=Number(item.rate)/1000,percent=max?Math.max(3,Math.round(value/(max/1000)*100)):3;
-   bar.style.height=percent+"px";
+   bar.style.height=percent+"%";
    bar.title=dateTime.format(item.timestamp*1000)+" · "+formatRateMilli(String(item.rate));
   }else{bar.style.height="2px";bar.title="Tidak ada laporan";}
   chart.append(bar);
