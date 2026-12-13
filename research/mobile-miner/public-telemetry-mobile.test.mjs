@@ -24,6 +24,8 @@ test("mobile reporter opt-in delivery, throttle and independent stop",async()=>{
  assert.equal(await reporter.offer(456000),true);
  assert.equal(await reporter.offer(456000),false);
  now=65000;
+ assert.equal(await reporter.offer(457000),false);
+ now=3600000;
  assert.equal(await reporter.offer(457000),true);
  assert.equal(calls,2);
  reporter.close();
