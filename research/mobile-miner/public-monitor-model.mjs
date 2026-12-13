@@ -13,7 +13,8 @@ export async function summarizePublicReports(snapshots,now,crypto=globalThis.cry
     if(!Array.isArray(snapshot)||snapshot.length>MAX_REPORTS-checked)throw new Error("Observation budget exceeded");
     checked+=snapshot.length;available++;
     for(const envelope of snapshot){
-      if(!await verifyReport(envelope,now,crypto)){rejected++;continue;}
+      const stamp=envelope?.report?.timestamp;
+      if(!Number.isSafeInteger(stamp)||stamp>now+300||now-stamp>7*24*3600||!await verifyReport(envelope,stamp,crypto)){rejected++;continue;}
       const r=envelope.report,old=selected.get(r.identity);
       if(!old){
         if(selected.size>=MAX_IDENTITIES)throw new Error("Identity budget exceeded");
