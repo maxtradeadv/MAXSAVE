@@ -130,7 +130,7 @@ def solve_challenge(challenge, max_attempts=262144):
         raise ValueError("invalid attempt budget")
     prefix=bytes.fromhex(challenge["tag"])
     target=1 << (256-challenge["bits"])
-    start=secrets.randbits(63)
+    start=secrets.randbits(52)
     for offset in range(max_attempts):
         nonce=start+offset
         if int.from_bytes(hashlib.sha256(prefix+nonce.to_bytes(8,"big")).digest(),"big")<target:
@@ -220,6 +220,15 @@ class DiskRelayStore:
                 raise ValueError("shard configuration mismatch")
             self.db.execute("CREATE TABLE IF NOT EXISTS reports (identity TEXT PRIMARY KEY, stamp INTEGER NOT NULL, envelope BLOB NOT NULL) WITHOUT ROWID")
             self.db.execute("CREATE INDEX IF NOT EXISTS reports_stamp ON reports(stamp)")
+            # Migration is atomic. Count existing rows once, then maintain the
+            # counter in the same transaction as inserts/deletes.
+            self.db.execute("BEGIN IMMEDIATE")
+            self.db.execute("CREATE TABLE IF NOT EXISTS report_count (id INTEGER PRIMARY KEY CHECK(id=1), count INTEGER NOT NULL CHECK(count>=0))")
+            if self.db.execute("SELECT count FROM report_count WHERE id=1").fetchone() is None:
+                self.db.execute("INSERT INTO report_count SELECT 1,COUNT(*) FROM reports")
+            self.db.execute("CREATE TRIGGER IF NOT EXISTS reports_count_insert AFTER INSERT ON reports BEGIN UPDATE report_count SET count=count+1 WHERE id=1; END")
+            self.db.execute("CREATE TRIGGER IF NOT EXISTS reports_count_delete AFTER DELETE ON reports BEGIN UPDATE report_count SET count=count-1 WHERE id=1; END")
+            self.db.execute("COMMIT")
         except Exception:
             self.db.close()
             raise
@@ -244,11 +253,11 @@ class DiskRelayStore:
             return False
         self.db.execute("BEGIN IMMEDIATE")
         try:
-            self.db.execute("DELETE FROM reports WHERE stamp<=?",(now-900,))
+            self.db.execute("DELETE FROM reports WHERE identity IN (SELECT identity FROM reports WHERE stamp<=? ORDER BY stamp LIMIT 256)",(now-900,))
             old=self.db.execute("SELECT stamp FROM reports WHERE identity=?",(r["identity"],)).fetchone()
             accepted=not (old and r["timestamp"]-old[0]<60)
             if accepted and old is None:
-                accepted=self.db.execute("SELECT COUNT(*) FROM reports").fetchone()[0]<self.capacity
+                accepted=self.db.execute("SELECT count FROM report_count WHERE id=1").fetchone()[0]<self.capacity
             if accepted:
                 self.db.execute("INSERT INTO reports VALUES(?,?,?) ON CONFLICT(identity) DO UPDATE SET stamp=excluded.stamp,envelope=excluded.envelope",(r["identity"],r["timestamp"],raw))
             self.db.execute("COMMIT")
@@ -324,7 +333,7 @@ def select_relays(worker, descriptors, replicas=2):
     if not isinstance(worker,str) or not HEX.fullmatch(worker) or type(replicas) is not int or not 1<=replicas<=8 or len(descriptors)>8:
         raise ValueError("invalid selection")
     compatible=[d for d in descriptors if int(worker[:8],16)%d["shard_count"]==d["shard"]]
-    compatible.sort(key=lambda d:hashlib.sha256((worker+d["relay_key"]).encode("ascii")).digest())
+    compatible.sort(key=lambda d:(hashlib.sha256((worker+d["relay_key"]).encode("ascii")).digest(),d["origin"]))
     chosen=[]
     keys=set()
     for d in compatible:
