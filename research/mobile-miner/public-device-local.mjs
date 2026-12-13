@@ -9,10 +9,11 @@ const MAX_CLAIMS=100000;
 async function open(){
  if(!globalThis.indexedDB)throw Error("Device history storage unavailable");
  return new Promise((resolve,reject)=>{
-  const req=indexedDB.open(NAME,1);
+  const req=indexedDB.open(NAME,2);
   req.onupgradeneeded=()=>{
-   req.result.createObjectStore("identity");
-   req.result.createObjectStore("claims",{keyPath:"report.block_id"});
+   if(!req.result.objectStoreNames.contains("identity"))req.result.createObjectStore("identity");
+   const claims=req.result.objectStoreNames.contains("claims")?req.transaction.objectStore("claims"):req.result.createObjectStore("claims",{keyPath:"report.block_id"});
+   if(!claims.indexNames.contains("address"))claims.createIndex("address","report.address");
   };
   req.onsuccess=()=>resolve(req.result);
   req.onerror=()=>reject(req.error);
@@ -63,4 +64,16 @@ export async function localBlockClaim(blockId){
  if(!HEX.test(blockId))throw Error("Invalid block id");
  const db=await open();
  try{return await read(db,"claims",blockId)??null;}finally{db.close();}
+}
+
+export async function localWalletClaims(address){
+ if(typeof address!=="string"||!HEX.test(address))throw Error("Invalid wallet");
+ const db=await open();
+ try{
+  const claims=await transaction(db,"claims","readonly",(s,done)=>{
+   const req=s.index("address").getAll(address,2049);
+   req.onsuccess=()=>done(req.result);
+  });
+  return {claims:claims.slice(0,2048),truncated:claims.length>2048};
+ }finally{db.close();}
 }
