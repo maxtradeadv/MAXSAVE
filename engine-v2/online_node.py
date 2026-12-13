@@ -1,5 +1,6 @@
 """MAXSAVE Online: public HTTPS mining with native RandomX verification."""
-import argparse,base64,json,time,urllib.request,urllib.error,sys,os,atexit
+import argparse,base64,json,time,urllib.request,urllib.error,sys,os
+from contextlib import ExitStack
 from datetime import datetime
 from collections import deque
 from pathlib import Path
@@ -192,6 +193,11 @@ class CloudMinerRelay(PeerClient):
         return True
 
 def main():
+    # Optional telemetry belongs to this invocation, not the interpreter lifetime.
+    with ExitStack() as telemetry_resources:
+        return _main(telemetry_resources)
+
+def _main(telemetry_resources):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--native",required=True)
     p.add_argument("--address",required=True)
@@ -295,7 +301,7 @@ def main():
         from public_telemetry_runtime import create_reporter
         telemetry_reporter=create_reporter(a.data_dir,allow_cloudflare=not a.no_cloudflare,wallet=a.address)
         if telemetry_reporter is not None:
-            atexit.register(telemetry_reporter.close)
+            telemetry_resources.callback(telemetry_reporter.close)
             log("net","public mining monitor reporter ready · pseudonymous device identity")
     except Exception:
         log("net","public mining monitor unavailable · mining unaffected")
@@ -303,7 +309,7 @@ def main():
     try:
         from public_telemetry_runtime import LocalClaimRecorder
         claim_recorder=LocalClaimRecorder(a.data_dir)
-        atexit.register(claim_recorder.close)
+        telemetry_resources.callback(claim_recorder.close)
     except Exception:
         log("net","local device history unavailable · mining unaffected")
     def speed_report(attempts,elapsed):
@@ -351,7 +357,6 @@ def main():
         )
 
     with wallet_writer(a.data_dir):
-        from contextlib import ExitStack
         from verified_proof_cache import VerifiedProofCache
         from chainstate_store import runtime_checkpoint
         checkpoint = None
