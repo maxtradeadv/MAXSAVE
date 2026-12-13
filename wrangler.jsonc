@@ -8,7 +8,8 @@
     "binding": "ASSETS",
     "run_worker_first": [
       "/api/*",
-      "/v1/*"
+      "/v1/*",
+      "/telemetry/*"
     ]
   },
   "durable_objects": {
@@ -16,6 +17,10 @@
       {
         "name": "RELAY",
         "class_name": "DiscoveryRelay"
+      },
+      {
+        "name": "PUBLIC_TELEMETRY",
+        "class_name": "PublicTelemetry"
       }
     ]
   },
@@ -24,6 +29,12 @@
       "tag": "v1",
       "new_sqlite_classes": [
         "DiscoveryRelay"
+      ]
+    },
+    {
+      "tag": "public-telemetry-v1",
+      "new_sqlite_classes": [
+        "PublicTelemetry"
       ]
     }
   ],
