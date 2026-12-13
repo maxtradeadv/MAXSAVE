@@ -293,9 +293,10 @@ def main():
     try:
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"research/mobile-miner"))
         from public_telemetry_runtime import create_reporter
-        telemetry_reporter=create_reporter(a.data_dir)
-        atexit.register(telemetry_reporter.close)
-        log("net","public mining monitor reporter ready · pseudonymous device identity")
+        telemetry_reporter=create_reporter(a.data_dir,allow_cloudflare=not a.no_cloudflare)
+        if telemetry_reporter is not None:
+            atexit.register(telemetry_reporter.close)
+            log("net","public mining monitor reporter ready · pseudonymous device identity")
     except Exception:
         log("net","public mining monitor unavailable · mining unaffected")
     def speed_report(attempts,elapsed):
