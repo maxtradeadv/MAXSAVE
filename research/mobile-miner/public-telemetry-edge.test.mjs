@@ -138,3 +138,40 @@ test("wallet filter isolates signed reports, updates index on wallet switch and 
   assert.equal(storage.data.has("wallet:"+b+":"+first.report.identity),false);
  }finally{Date.now=original;}
 });
+
+
+test("hourly snapshots share one scan across visitors and wallet filters; 73rd observation rolls over",async()=>{
+ const {signReport}=await import("./public-telemetry-mobile.mjs");
+ const storage=new MemoryStorage(),relay=new PublicTelemetry({storage}),origin="https://mobile.example";
+ await relay.ready;
+ const key=await webcrypto.subtle.generateKey({name:"Ed25519"},false,["sign","verify"]);
+ const original=Date.now,start=Math.floor(original()/3600000)*3600,wallet="a".repeat(64);
+ let scans=0;const list=storage.list.bind(storage);
+ storage.list=async options=>{if(options.prefix==="idx:")scans++;return list(options);};
+ const snapshot=async suffix=>(await (await relay.fetch(new Request(origin+"/telemetry/v1/snapshot"+suffix))).json());
+ try{
+  Date.now=()=>start*1000;
+  const empty=await snapshot("");assert.equal(empty.observed_identities,0);
+  const first=await signReport(key,456000,start,webcrypto,"iMac",wallet);
+  assert.equal((await submit(relay,first)).status,200);
+  assert.equal((await snapshot("?wallet="+wallet)).observed_identities,0);
+  assert.equal(scans,1);
+  for(let i=1;i<=72;i++){
+   const stamp=start+i*3600;Date.now=()=>stamp*1000;
+   assert.equal((await submit(relay,await signReport(key,456000+i,stamp,webcrypto,"iMac",wallet))).status,200);
+  }
+  const page=await snapshot("?wallet="+wallet);
+  assert.equal(page.observed_identities,1);
+  assert.equal(page.rate_milli_hs,"456072");
+  assert.equal((await snapshot("")).observed_identities,1);
+  assert.equal(scans,2);
+  const history=await (await relay.fetch(new Request(origin+"/telemetry/v1/history?identity="+first.report.identity))).json();
+  assert.equal(history.samples.length,72);
+  assert.equal(history.samples[0].timestamp,start+3600);
+  assert.equal(storage.data.get("history:"+first.report.identity).length,72);
+  Date.now=()=>(start+144*3600)*1000;
+  await relay.alarm();
+  assert.equal((await snapshot("")).observed_identities,0);
+  assert.equal(storage.data.has("history:"+first.report.identity),false);
+ }finally{Date.now=original;}
+});
