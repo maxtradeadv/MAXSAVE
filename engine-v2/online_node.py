@@ -1,5 +1,5 @@
 """MAXSAVE Online: public HTTPS mining with native RandomX verification."""
-import argparse,base64,json,time,urllib.request,urllib.error,sys,os
+import argparse,base64,json,time,urllib.request,urllib.error,sys,os,atexit
 from datetime import datetime
 from collections import deque
 from pathlib import Path
@@ -289,6 +289,15 @@ def main():
     last_report=time.monotonic()
     started=last_report
     total_hashes=0
+    telemetry_reporter=None
+    try:
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"research/mobile-miner"))
+        from public_telemetry_runtime import create_reporter
+        telemetry_reporter=create_reporter(a.data_dir)
+        atexit.register(telemetry_reporter.close)
+        log("net","public mining monitor enabled · pseudonymous device identity")
+    except Exception:
+        log("net","public mining monitor unavailable · mining unaffected")
     def speed_report(attempts,elapsed):
         nonlocal peak,last_report,total_hashes
         now=time.monotonic()
@@ -302,6 +311,8 @@ def main():
             selected=[x for x in samples if x[0]>=now-window]
             duration=sum(x[2] for x in selected)
             return sum(x[1] for x in selected)/duration if duration else 0
+        if telemetry_reporter is not None and now-started>=60:
+            telemetry_reporter.offer(max(0,int(round(avg(60)*1000))))
         values=" ".join(f"{avg(w):.1f}" if now-started>=w else "-" for w in (10,60,900))
         log("miner",f"speed 10s/60s/15m {paint(values,'1;36')} H/s max {paint(f'{peak:.1f}','36')} H/s · {total_hashes:,} hashes")
         last_report=now
