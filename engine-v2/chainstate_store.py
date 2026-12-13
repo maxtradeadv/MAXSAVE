@@ -9,12 +9,17 @@ from chainstate_snapshot import encode_snapshot,decode_snapshot,MAX_SNAPSHOT_BYT
 
 # Conservative fingerprint of local implementation and native binary.
 # This is cache invalidation, not executable authenticity verification.
-def rules_fingerprint(executable, *, root=None):
+def rules_fingerprint(executable, *, root=None, legacy=False):
     root=Path(__file__).resolve().parents[1] if root is None else Path(root)
-    digest=hashlib.sha256(b"MSV-local-state-rules-v1\x00")
+    digest=hashlib.sha256(b"MSV-local-state-rules-v1\x00" if legacy else b"MSV-local-state-rules-v2\x00")
     for folder in ("engine-v2","maxsave"):
         for path in sorted((root/folder).rglob("*.py")):
-            name=path.relative_to(root).as_posix().encode("utf8")
+            relative=path.relative_to(root).as_posix()
+            # Exclude only the isolated display index and its test. Mixed
+            # validator/transport modules remain conservatively bound.
+            if not legacy and relative in ("engine-v2/monitor_index.py", "engine-v2/test_monitor_index.py"):
+                continue
+            name=relative.encode("utf8")
             digest.update(len(name).to_bytes(4,"big")+name)
             digest.update(hashlib.sha256(path.read_bytes()).digest())
     upgrade_config = root / "maxsave" / "online-wallet-upgrade.mjs"
