@@ -66,3 +66,32 @@ class MonitorUpgradeTest(unittest.TestCase):
                 self.assertEqual(db.restored_sequence,3)
                 self.assertEqual(calls,[])
                 self.assertEqual(db.chain.entries[db.chain.tip],tip)
+
+    def test_v2_fingerprint_scope(self):
+        from chainstate_store import rules_fingerprint
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            (root/"engine-v2").mkdir()
+            (root/"maxsave").mkdir()
+            validator=root/"engine-v2/pow_chain_candidate.py"
+            display=root/"engine-v2/monitor_index.py"
+            test=root/"engine-v2/test_monitor_index.py"
+            mixed=root/"engine-v2/peer_service.py"
+            native=root/"native"
+            for file in (validator,display,test,mixed,native,root/"maxsave/online-wallet-upgrade.mjs"):
+                file.write_bytes(b"original")
+            v1=rules_fingerprint(native,root=root,legacy=True)
+            v2=rules_fingerprint(native,root=root)
+            self.assertNotEqual(v1,v2)
+            display.write_bytes(b"display update")
+            test.write_bytes(b"new tests")
+            self.assertEqual(rules_fingerprint(native,root=root),v2)
+            self.assertNotEqual(rules_fingerprint(native,root=root,legacy=True),v1)
+            for file in (validator,mixed,native,root/"maxsave/online-wallet-upgrade.mjs"):
+                file.write_bytes(b"changed")
+                self.assertNotEqual(rules_fingerprint(native,root=root),v2)
+                file.write_bytes(b"original")
+                self.assertEqual(rules_fingerprint(native,root=root),v2)
+            extra=root/"maxsave/new_validation.py"
+            extra.write_bytes(b"new code")
+            self.assertNotEqual(rules_fingerprint(native,root=root),v2)
