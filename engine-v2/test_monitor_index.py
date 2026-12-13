@@ -1,5 +1,8 @@
 """Display index regression tests; no native miner or proof replay required."""
 import unittest
+import sqlite3
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 from monitor_index import MonitorIndex
 
@@ -62,5 +65,38 @@ class MonitorIndexTest(unittest.TestCase):
         r=self.index.snapshot("c"*64,now=300)
         self.assertEqual((r["blocks"],r["reward_atoms"]),(0,"0"))
         self.assertTrue(all(x["blocks"]==0 and x["reward_atoms"]=="0" for x in r["points"]))
+
+    def test_persistent_restart_and_corruption(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db=sqlite3.connect(str(Path(folder)/"chain.sqlite3"))
+            try:
+                journal=SimpleNamespace(chain=self.chain,db=db)
+                first=MonitorIndex(journal)
+                expected=first.snapshot(A,now=300)
+                second=MonitorIndex(journal)
+                self.assertEqual(second.tip,self.chain.tip)
+                self.assertEqual(second.snapshot(A,now=300),expected)
+                original=second.metadata
+                calls=[]
+                def counted(ident):
+                    calls.append(ident)
+                    return original(ident)
+                second.metadata=counted
+                self.assertEqual(second.snapshot(B,now=300)["reward_atoms"],"50")
+                self.assertEqual(calls,[])
+                new=entry(4,3,4,175,B)
+                self.chain.entries[new.block_id]=new
+                self.chain.tip=new.block_id
+                self.assertEqual(second.snapshot(A,now=400)["reward_atoms"],"125")
+                self.assertEqual(len(calls),2)
+                third=MonitorIndex(journal)
+                self.assertEqual(third.snapshot(A,now=400)["reward_atoms"],"125")
+                with sqlite3.connect(third.cache_path) as cache:
+                    cache.execute("UPDATE monitor_rows SET issued=999 WHERE height=2")
+                recovered=MonitorIndex(journal)
+                self.assertIsNone(recovered.tip)
+                self.assertEqual(recovered.snapshot(A,now=400)["reward_atoms"],"125")
+                self.assertEqual(MonitorIndex(journal).tip,self.chain.tip)
+            finally:db.close()
 
 if __name__=="__main__":unittest.main()
