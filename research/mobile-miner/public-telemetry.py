@@ -373,7 +373,7 @@ class DesktopReporter:
         if self.closed.is_set() or type(rate_milli_hs) is not int or not 0<=rate_milli_hs<=10**15:
             return False
         now=self.monotonic()
-        if now-self.last<65:
+        if now-self.last<3600:
             return False
         try:
             self.pending.put_nowait(rate_milli_hs)
