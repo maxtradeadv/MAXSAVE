@@ -8,7 +8,7 @@ export async function createIdentity(crypto=globalThis.crypto){
   // Private key non-extractable. Persistence requires a separate IndexedDB adapter.
   return crypto.subtle.generateKey("Ed25519",false,["sign","verify"]);
 }
-const DEVICES=new Set(["iMac","MacBook","macOS","Windows","Linux","Android","iPhone","iPad","iOS","Other"]);
+const DEVICES=new Set(["iMac","MacBook","macOS","Windows","Linux","Android","iPhone","iPad","iOS","Other","Desktop"]);
 export async function signReport(identity,rate,stamp=Math.floor(Date.now()/1000),crypto=globalThis.crypto,device="Other"){
   if(!Number.isSafeInteger(rate)||rate<0||rate>1e15||!Number.isSafeInteger(stamp)||stamp<0||!DEVICES.has(device))throw new Error("Invalid report");
   const report={schema:1,genesis:GENESIS,identity:hex(await crypto.subtle.exportKey("raw",identity.publicKey)),timestamp:stamp,rate_milli_hs:rate,device,source:"miner-reported",ledger_authority:false};
