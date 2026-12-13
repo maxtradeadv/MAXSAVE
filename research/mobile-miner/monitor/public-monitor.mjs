@@ -1,13 +1,13 @@
 import {verifyReport} from "../public-telemetry-mobile.mjs";
 
 const GENESIS="c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389";
-const RETENTION=7*24*3600,ONLINE=2*3600,REFRESH_MS=3600000,PAGE_SIZE=100;
+const HOURS=72,RETENTION=HOURS*3600,ONLINE=2*3600,REFRESH_MS=3600000,STATS_REFRESH_MS=60000,PAGE_SIZE=100;
 const $=id=>document.getElementById(id);
 const number=new Intl.NumberFormat("id-ID");
 const dateTime=new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Jakarta"});
 let statsEtag=null,statsData=null,statsAt=0,reportCursor=null,loading=false,updatedAt=0;
 const seen=new Set();
-let walletFilter=null;
+let walletFilter=null,loadedWallet=null,loadedHour=-1,networkRateHour=-1;
 const TELEMETRY_RELAYS=["/telemetry/v1",...(location.hostname==="127.0.0.1"||location.hostname==="localhost"?[]:["https://coin.maxsave.workers.dev/telemetry/v1"])];
 async function fetchTelemetry(path,signal){
  let failure=null;
@@ -65,7 +65,9 @@ function showStats(v,cached=false){
   $("network-source").textContent=(cached?"Cache lokal · ":"")+"Node versi lama: waktu dan work blok tidak tersedia. Bukan verifikasi independen oleh browser.";
   return;
  }
- $("global-hashrate").textContent=v.hashrate_hs===null?"—":number.format(Math.round(v.hashrate_hs))+" H/s";
+ if(networkRateHour!==Math.floor(Date.now()/REFRESH_MS)||$("global-hashrate").textContent==="—"){
+  $("global-hashrate").textContent=v.hashrate_hs===null?"—":number.format(Math.round(v.hashrate_hs))+" H/s";networkRateHour=Math.floor(Date.now()/REFRESH_MS);
+ }
  $("network-tip").textContent="Tinggi "+number.format(v.height)+" · tip "+v.tip.slice(0,12)+"… · "+dateTime.format(v.timestamp*1000)+" WIB";
  $("network-source").textContent=(cached?"Cache lokal · ":"")+"Snapshot node · "+number.format(v.sample_blocks)+" blok sampel · "+number.format(Math.round(v.sample_seconds/60))+" menit. Bukan verifikasi independen oleh browser.";
 }
@@ -105,7 +107,7 @@ async function readReports(cursor,signal){
  if(wallet)params.set("wallet",wallet);
  const now=Math.floor(Date.now()/1000);
  const results=await Promise.allSettled(TELEMETRY_RELAYS.map(async base=>{
-  const response=await fetch(base+"/reports?"+params.toString(),{cache:"no-store",credentials:"omit",redirect:"error",signal});
+  const response=await fetch(base+"/snapshot?"+params.toString(),{cache:"no-store",credentials:"omit",redirect:"error",signal});
   if(!response.ok)throw Error("Public telemetry HTTP "+response.status);
   const raw=await response.text();if(raw.length>262144)throw Error("Public telemetry page too large");
   const data=JSON.parse(raw);
@@ -156,10 +158,10 @@ function workerRow(envelope){
  const identity=document.createElement("p");identity.className="worker-identity";identity.textContent="Perangkat "+r.identity.slice(0,12)+"…";
  const rate=document.createElement("p");rate.className="worker-rate";rate.textContent=formatRateMilli(String(r.rate_milli_hs));
  const actions=document.createElement("div");actions.className="worker-actions";
- const historyButton=document.createElement("button");historyButton.type="button";historyButton.textContent="Riwayat 7 hari";
+ const historyButton=document.createElement("button");historyButton.type="button";historyButton.textContent="Riwayat 3 hari";
  const history=document.createElement("div");history.className="worker-history";history.hidden=true;
  historyButton.addEventListener("click",async()=>{
-  if(!history.hidden){history.hidden=true;historyButton.textContent="Riwayat 7 hari";return;}
+  if(!history.hidden){history.hidden=true;historyButton.textContent="Riwayat 3 hari";return;}
   history.hidden=false;history.textContent="Memuat riwayat…";historyButton.disabled=true;
   try{await loadHistory(r.identity,history,r.wallet??null);historyButton.textContent="Tutup riwayat";}
   catch{history.textContent="Riwayat perangkat belum tersedia.";}
@@ -176,7 +178,7 @@ async function loadHistory(identity,container,wallet){
   const raw=await response.text();if(raw.length>262144)throw Error("History too large");
   const data=JSON.parse(raw);
   if(data?.schema!==1||data.genesis!==GENESIS||data.identity!==identity||data.retention_seconds!==RETENTION||
-   !Array.isArray(data.samples)||data.samples.length>168)throw Error("Invalid history");
+   !Array.isArray(data.samples)||data.samples.length>72)throw Error("Invalid history");
   return data.samples;
  }));
  const samplesFrom=results.filter(x=>x.status==="fulfilled").flatMap(x=>x.value);
@@ -191,13 +193,13 @@ async function loadHistory(identity,container,wallet){
   else if(old.signature!==envelope.signature)conflicts.add(hour);
  }
  for(const hour of conflicts)byHour.delete(hour);
- const samples=[...byHour.values()].sort((a,b)=>a.report.timestamp-b.report.timestamp).slice(-168)
+ const samples=[...byHour.values()].sort((a,b)=>a.report.timestamp-b.report.timestamp).slice(-HOURS)
   .map(envelope=>({timestamp:envelope.report.timestamp,rate:envelope.report.rate_milli_hs}));
  const max=samples.reduce((m,x)=>Math.max(m,Number(x.rate)),0);
- const chart=document.createElement("div");chart.className="history-bars";chart.setAttribute("aria-label","Hashrate per jam selama tujuh hari");
+ const chart=document.createElement("div");chart.className="history-bars";chart.setAttribute("aria-label","Hashrate per jam selama tiga hari");
  const byHourMap=new Map(samples.map(x=>[Math.floor(x.timestamp/3600),x]));
  const end=Math.floor(now/3600);
- for(let i=167;i>=0;i--){
+ for(let i=71;i>=0;i--){
   const hour=end-i,item=byHourMap.get(hour),bar=document.createElement("span");
   bar.className=item?"history-bar":"history-gap";
   if(item){
@@ -207,7 +209,7 @@ async function loadHistory(identity,container,wallet){
   }else{bar.style.height="2px";bar.title="Tidak ada laporan";}
   chart.append(bar);
  }
- const caption=document.createElement("p");caption.className="details";caption.textContent=samples.length+" sampel jam dari maksimum 168. Jam tanpa laporan ditampilkan sebagai celah, bukan 0 H/s.";
+ const caption=document.createElement("p");caption.className="details";caption.textContent=samples.length+" sampel jam dari maksimum 72. Jam tanpa laporan ditampilkan sebagai celah, bukan 0 H/s.";
  container.replaceChildren(chart,caption);
 }
 async function loadFirstPage(signal){
@@ -222,7 +224,7 @@ async function loadFirstPage(signal){
  reportCursor=data.next_cursor;
  $("load-more").hidden=!reportCursor;
  $("worker-status").textContent=valid.length
-  ? "Menampilkan "+number.format(valid.length)+" perangkat pertama · riwayat disimpan maksimal tujuh hari."
+  ? "Menampilkan "+number.format(valid.length)+" perangkat pertama · riwayat disimpan maksimal tiga hari."
   : walletFilter?"Belum ada laporan perangkat untuk wallet ini.":"Belum ada perangkat yang mengirim telemetry publik. Miner MAXSAVE yang sudah diperbarui akan tampil otomatis.";
 }
 async function loadMore(){
@@ -243,7 +245,10 @@ async function refresh(force=false){
  loading=true;$("refresh").disabled=true;$("wallet-search").disabled=$("wallet-clear").disabled=true;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
  try{
-  const results=await Promise.allSettled([refreshStats(controller.signal),loadFirstPage(controller.signal)]);
+  const hour=Math.floor(Date.now()/REFRESH_MS);
+  const needsHash=loadedHour!==hour||loadedWallet!==walletFilter;
+  const results=await Promise.allSettled([refreshStats(controller.signal),needsHash?loadFirstPage(controller.signal):Promise.resolve()]);
+  if(needsHash&&results[1].status==="fulfilled"){loadedHour=hour;loadedWallet=walletFilter;}
   if(results[0].status==="rejected"){
    if(statsData)showStats(statsData,true);
    $("network-status").textContent="Statistik blockchain belum diperbarui; "+(statsData?"menampilkan cache terakhir.":"data node belum tersedia.");
@@ -268,7 +273,7 @@ $("wallet-clear").addEventListener("click",()=>{
 });
 $("refresh").addEventListener("click",()=>void refresh(true));
 $("load-more").addEventListener("click",()=>void loadMore());
-setInterval(()=>{if(Date.now()-updatedAt>=REFRESH_MS)void refresh();},60000);
+setInterval(()=>{if(Date.now()-updatedAt>=STATS_REFRESH_MS)void refresh();},STATS_REFRESH_MS);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-updatedAt>=REFRESH_MS)void refresh();});
 window.addEventListener("online",()=>void refresh());
 void refresh(true);
