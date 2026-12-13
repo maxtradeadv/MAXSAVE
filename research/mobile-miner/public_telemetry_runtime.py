@@ -1,4 +1,4 @@
-"""Automatic desktop telemetry adapter. No wallet address or bearer token."""
+"""Optional desktop telemetry and local device claims; no wallet secrets or bearer token."""
 import importlib.util
 import os
 import platform
@@ -43,3 +43,25 @@ def create_reporter(data_dir, *, allow_cloudflare=True, wallet=None):
     key = protocol.identity(Path(data_dir) / "public-telemetry-ed25519.key")
     transport = transport_module.PublicHTTPS(PUBLIC_RELAYS)
     return protocol.DesktopReporter(key, PUBLIC_RELAYS, transport, device=device_label(), wallet=wallet)
+
+
+class LocalClaimRecorder:
+    """Persist accepted local block identities, independent of hashrate expiry."""
+    def __init__(self,data_dir):
+        import sqlite3
+        directory=Path(data_dir)
+        self.history=_load("maxsave_local_claim_history",HERE/"public-telemetry-history.py")
+        self.key=self.history.p.identity(directory/"public-telemetry-ed25519.key")
+        self.db=sqlite3.connect(directory/"public-device-history.sqlite3",timeout=0.25)
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA synchronous=FULL")
+        self.db.execute("CREATE TABLE IF NOT EXISTS claims(block_id TEXT,identity TEXT,envelope BLOB,PRIMARY KEY(block_id,identity)) WITHOUT ROWID")
+        self.db.commit()
+    def record(self,block_id,address):
+        import json
+        envelope=self.history.sign_block_claim(self.key,block_id,address)
+        with self.db:
+            return self.db.execute("INSERT OR IGNORE INTO claims VALUES(?,?,?)",(block_id,envelope["report"]["identity"],
+                json.dumps(envelope,separators=(",",":")).encode("ascii"))).rowcount==1
+    def close(self):
+        self.db.close()
