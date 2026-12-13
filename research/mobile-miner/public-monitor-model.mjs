@@ -65,3 +65,56 @@ export function renderPublicMonitor(panel,summary){
   const note=doc.createElement("p");note.className="details";note.textContent=values.note;
   panel.replaceChildren(title,grid,status,note);panel.hidden=false;
 }
+
+const claimHex=/^[a-f0-9]{64}$/;
+const claimGenesis="c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389";
+export async function verifyDeviceClaim(envelope,crypto=globalThis.crypto){
+  try{
+    if(!envelope||Object.keys(envelope).sort().join(",")!=="report,signature")return false;
+    const r=envelope.report;
+    if(!r||Object.keys(r).sort().join(",")!=="address,block_id,genesis,identity,schema"||
+      r.schema!==1||r.genesis!==claimGenesis||![r.address,r.block_id,r.identity].every(v=>typeof v==="string"&&claimHex.test(v))||
+      typeof envelope.signature!=="string"||!/^[a-f0-9]{128}$/.test(envelope.signature))return false;
+    const bytes=s=>Uint8Array.from(s.match(/../g),v=>parseInt(v,16));
+    const key=await crypto.subtle.importKey("raw",bytes(r.identity),"Ed25519",false,["verify"]);
+    const payload=new TextEncoder().encode("MAXSAVE/device-block-claim/v1\0"+JSON.stringify(r,Object.keys(r).sort()));
+    return await crypto.subtle.verify("Ed25519",key,bytes(envelope.signature),payload);
+  }catch{return false;}
+}
+
+// Requires an independently verified, complete active-chain view. A device
+// signature proves only who made the claim, not who physically mined a block.
+// Never infer a device from a wallet address or an orphaned block.
+export async function summarizeDeviceClaims(chain,address,claims,crypto=globalThis.crypto){
+  if(typeof address!=="string"||!claimHex.test(address)||!Array.isArray(claims)||claims.length>2048)
+    throw Error("Invalid claim page");
+  const candidates=new Map();
+  for(const envelope of claims){
+    if(!await verifyDeviceClaim(envelope,crypto)||envelope.report.address!==address)continue;
+    const {block_id,identity}=envelope.report;
+    if(!candidates.has(block_id))candidates.set(block_id,new Set());
+    candidates.get(block_id).add(identity);
+  }
+  const history=[];
+  let entry=chain.entries.get(chain.tip),successor=null;
+  if(!entry)throw Error("Missing active tip");
+  while(entry.parent){
+    if(entry.state?.pendingMiner===address&&candidates.has(entry.id)){
+      const ids=[...candidates.get(entry.id)];
+      let reward=null;
+      if(successor){
+        if(typeof successor.state?.issued!=="bigint"||typeof entry.state?.issued!=="bigint"||successor.state.issued<entry.state.issued)
+          throw Error("Incomplete verified reward state");
+        reward=successor.state.issued-entry.state.issued;
+      }
+      history.push({blockId:entry.id,height:entry.height,timestamp:entry.timestamp,rewardAtoms:reward,
+        claimedIdentity:ids.length===1?ids[0]:null,
+        attribution:ids.length===1?"device-reported":"conflicting-claims",
+        ledgerVerified:true,deviceVerified:false});
+    }
+    successor=entry;
+    entry=chain.entries.get(entry.parent);
+    if(!entry)throw Error("Incomplete active chain");
+  }
+  return history;
+}
