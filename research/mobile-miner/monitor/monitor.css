@@ -121,12 +121,12 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .worker-actions { display:flex; justify-content:flex-end; margin-top:8px; }
 .worker-actions button { min-height:36px; font-size:.8125rem; }
 .worker-history { margin-top:10px; padding-top:10px; border-top:1px solid var(--border); }
-.history-bars { height:64px; display:grid; grid-template-columns:repeat(168,minmax(1px,1fr)); align-items:end; gap:1px; overflow:hidden; }
+.history-bars { height:64px; display:grid; grid-template-columns:repeat(72,minmax(1px,1fr)); align-items:end; gap:1px; overflow:hidden; }
 .history-bar { min-width:1px; background:var(--blocks); border-radius:2px 2px 0 0; }
 .history-gap { min-width:1px; background:var(--border); opacity:.5; }
 #load-more { width:100%; margin-top:12px; }
 @media (max-width:520px) {
- .history-bars { grid-template-columns:repeat(84,minmax(1px,1fr)); grid-auto-flow:row; height:128px; }
+ .history-bars { grid-template-columns:repeat(36,minmax(1px,1fr)); grid-auto-flow:row; height:128px; }
 }
 
 #wallet-filter { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
