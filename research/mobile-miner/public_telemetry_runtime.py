@@ -2,6 +2,7 @@
 import importlib.util
 import os
 import platform
+import subprocess
 from pathlib import Path
 
 PUBLIC_RELAYS = ["https://mobile.maxsave.workers.dev", "https://coin.maxsave.workers.dev"]
@@ -20,7 +21,18 @@ def device_label():
     allowed = {"iMac", "MacBook", "macOS", "Windows", "Linux", "Android", "iPhone", "iPad", "iOS", "Other"}
     if configured in allowed:
         return configured
-    return {"Darwin":"macOS", "Windows":"Windows", "Linux":"Linux"}.get(platform.system(), "Other")
+    system = platform.system()
+    if system == "Darwin":
+        try:
+            model = subprocess.run(["/usr/sbin/sysctl","-n","hw.model"],capture_output=True,text=True,timeout=1,check=True).stdout.strip()
+            if model.startswith("iMac"):
+                return "iMac"
+            if model.startswith("MacBook"):
+                return "MacBook"
+        except (OSError,subprocess.SubprocessError):
+            pass
+        return "macOS"
+    return {"Windows":"Windows", "Linux":"Linux"}.get(system, "Other")
 
 def create_reporter(data_dir):
     protocol = _load("maxsave_public_telemetry", HERE / "public-telemetry.py")
