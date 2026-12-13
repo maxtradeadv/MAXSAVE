@@ -239,14 +239,14 @@ test("public mining telemetry is anonymous and does not require wallet or bearer
   calls.push({id,request});
   return Response.json({schema:1,source:"miner-reported",ledger_authority:false});
  }})};
- const publicEnv={...env,PUBLIC_TELEMETRY:publicBinding};
+ const publicEnv={...env,IMAC_RELAY_TOKEN:undefined,PUBLIC_TELEMETRY:publicBinding};
  const response=await relay.fetch(request("/telemetry/v1/reports"),publicEnv);
  assert.equal(response.status,200);
  assert.deepEqual(await response.json(),{schema:1,source:"miner-reported",ledger_authority:false});
  assert.equal(calls.length,1);
  assert.equal(calls[0].id,"maxsave-public-mining-telemetry-v1");
  assert.equal(calls[0].request.headers.get("Authorization"),null);
- assert.equal((await relay.fetch(request("/telemetry/v1/reports"),{...env,PUBLIC_TELEMETRY:undefined})).status,503);
+ assert.equal((await relay.fetch(request("/telemetry/v1/reports"),{...publicEnv,PUBLIC_TELEMETRY:undefined})).status,503);
 });
 
 
@@ -254,6 +254,7 @@ test("public telemetry failure cannot intercept existing iMac mining and payment
  const original=globalThis.fetch,requests=[];
  const isolated={...env,PUBLIC_TELEMETRY:{idFromName:()=>1,get:()=>({fetch:async()=>{throw Error("telemetry storage down");}})}};
  globalThis.fetch=async(url,init)=>{
+  if(url.pathname.startsWith("/telemetry/v1/"))throw Error("local telemetry down");
   requests.push({path:url.pathname+url.search,method:init.method,authorization:init.headers.Authorization});
   return Response.json({ok:true});
  };
@@ -271,5 +272,29 @@ test("public telemetry failure cannot intercept existing iMac mining and payment
   assert.deepEqual(requests,routes.map(([path,method])=>({path,method,authorization:"Bearer "+token})));
   assert.equal((await relay.fetch(request("/backup/api/v2/status"),{...isolated,IMAC_RELAY_TOKEN:undefined})).status,503);
   assert.equal(requests.length,routes.length);
+ }finally{globalThis.fetch=original;}
+});
+
+test("local public telemetry bypasses Durable Object and keeps internal credentials private",async()=>{
+ const original=globalThis.fetch,calls=[];
+ const e={...env,PUBLIC_TELEMETRY:{idFromName(){throw Error("must not access cloud storage");}}};
+ globalThis.fetch=async(url,init)=>{calls.push({url,init});return Response.json({accepted:true});};
+ try{
+  for(const path of ["/descriptor","/snapshot?limit=20&wallet="+"b".repeat(64),"/history?identity="+"c".repeat(64)]){
+   assert.equal((await relay.fetch(request("/telemetry/v1"+path,{headers:{Authorization:"untrusted"}}),e)).status,200);
+  }
+  for(const path of ["/challenge","/submit"]){
+   assert.equal((await relay.fetch(request("/telemetry/v1"+path,{method:"POST",body:"{}"}),e)).status,200);
+  }
+  assert.equal(calls.length,5);
+  for(const {url,init} of calls){
+   assert.equal(url.origin,env.IMAC_RELAY_URL);
+   assert.equal(init.headers.Authorization,"Bearer "+token);
+   assert.equal(init.redirect,"error");
+  }
+  assert.equal((await relay.fetch(request("/telemetry/v1/submit"),e)).status,405);
+  assert.equal((await relay.fetch(request("/telemetry/v1/unknown"),e)).status,404);
+  assert.equal((await relay.fetch(request("/telemetry/v1/challenge",{method:"POST",body:"x".repeat(2049)}),e)).status,413);
+  assert.equal(calls.length,5);
  }finally{globalThis.fetch=original;}
 });
