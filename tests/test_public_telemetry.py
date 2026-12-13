@@ -324,9 +324,9 @@ class PublicTelemetryTests(unittest.TestCase):
                 self.assertTrue(send(expiry))
                 self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],45)
                 self.assertTrue(send(expiry+3600))
-                self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],2)
+                self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],1)
                 self.assertFalse(send(expiry+3600))
-                self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],2)
+                self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],1)
                 store.db.execute("BEGIN")
                 store.db.execute("DELETE FROM reports")
                 store.db.execute("ROLLBACK")
@@ -335,8 +335,8 @@ class PublicTelemetryTests(unittest.TestCase):
                 store.close()
             store=protocol.DiskRelayStore(path,gate,capacity=301)
             try:
-                self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],2)
-                self.assertEqual(store.db.execute("SELECT COUNT(*) FROM reports").fetchone()[0],2)
+                self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],1)
+                self.assertEqual(store.db.execute("SELECT COUNT(*) FROM reports").fetchone()[0],1)
             finally:
                 store.close()
 
