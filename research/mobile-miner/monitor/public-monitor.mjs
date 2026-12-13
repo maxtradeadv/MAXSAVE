@@ -1,7 +1,7 @@
 import {verifyReport} from "../public-telemetry-mobile.mjs";
 
 const GENESIS="c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389";
-const HOURS=72,RETENTION=HOURS*3600,ONLINE=2*3600,REFRESH_MS=3600000,STATS_REFRESH_MS=60000,PAGE_SIZE=20;
+const HOURS=72,RETENTION=HOURS*3600,ONLINE=2*3600,REFRESH_MS=3600000,PAGE_SIZE=20;
 const $=id=>document.getElementById(id);
 const number=new Intl.NumberFormat("id-ID");
 const dateTime=new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Jakarta"});
@@ -287,7 +287,4 @@ $("wallet-filter").addEventListener("submit",event=>{
 });
 $("refresh").addEventListener("click",()=>void refresh(true));
 $("load-more").addEventListener("click",()=>void loadMore());
-setInterval(()=>{if(Date.now()-updatedAt>=STATS_REFRESH_MS)void refresh();},STATS_REFRESH_MS);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-updatedAt>=REFRESH_MS)void refresh();});
-window.addEventListener("online",()=>void refresh());
 void refresh(true);
