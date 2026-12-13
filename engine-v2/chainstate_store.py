@@ -9,8 +9,8 @@ from chainstate_snapshot import encode_snapshot,decode_snapshot,MAX_SNAPSHOT_BYT
 
 # Conservative fingerprint of local implementation and native binary.
 # This is cache invalidation, not executable authenticity verification.
-def rules_fingerprint(executable):
-    root=Path(__file__).resolve().parents[1]
+def rules_fingerprint(executable, *, root=None):
+    root=Path(__file__).resolve().parents[1] if root is None else Path(root)
     digest=hashlib.sha256(b"MSV-local-state-rules-v1\x00")
     for folder in ("engine-v2","maxsave"):
         for path in sorted((root/folder).rglob("*.py")):
