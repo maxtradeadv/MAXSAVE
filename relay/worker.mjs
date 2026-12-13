@@ -1,7 +1,6 @@
 import walletUpgrade from "../maxsave/online-wallet-upgrade.mjs";
 import {publicTelemetryRoute} from "../research/mobile-miner/public-telemetry-edge.mjs";
 export {PublicTelemetry} from "../research/mobile-miner/public-telemetry-edge.mjs";
-export {PublicTelemetry} from "../research/mobile-miner/public-telemetry-edge.mjs";
 
 // Public bounded Discovery testnet relay. No ledger authority or wallet API.
 const MAX_CLIENTS = 8;
