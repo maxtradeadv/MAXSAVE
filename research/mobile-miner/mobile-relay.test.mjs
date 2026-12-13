@@ -248,3 +248,28 @@ test("public mining telemetry is anonymous and does not require wallet or bearer
  assert.equal(calls[0].request.headers.get("Authorization"),null);
  assert.equal((await relay.fetch(request("/telemetry/v1/reports"),{...env,PUBLIC_TELEMETRY:undefined})).status,503);
 });
+
+
+test("public telemetry failure cannot intercept existing iMac mining and payment failover",async()=>{
+ const original=globalThis.fetch,requests=[];
+ const isolated={...env,PUBLIC_TELEMETRY:{idFromName:()=>1,get:()=>({fetch:async()=>{throw Error("telemetry storage down");}})}};
+ globalThis.fetch=async(url,init)=>{
+  requests.push({path:url.pathname+url.search,method:init.method,authorization:init.headers.Authorization});
+  return Response.json({ok:true});
+ };
+ try{
+  assert.equal((await relay.fetch(request("/telemetry/v1/reports"),isolated)).status,503);
+  assert.equal(requests.length,0);
+  const primary=await relay.fetch(request("/api/v2/status"),isolated);
+  assert.equal(primary.status,503);
+  assert.equal(primary.headers.get("X-MAXSAVE-Backup-Route"),"/backup/api/v2/");
+  const routes=[["/api/v2/status","GET"],["/api/v2/blocks?after=0","GET"],["/api/v2/blocks","POST"],["/api/v2/mempool","GET"],["/api/v2/mempool","POST"],["/api/v2/branch?id="+"1".repeat(64),"GET"],["/api/v2/block?id="+"2".repeat(64),"GET"]];
+  for(const [route,method] of routes){
+   const response=await relay.fetch(request("/backup"+route,{method,...(method==="POST"?{body:"{}"}:{})}),isolated);
+   assert.equal(response.status,200);
+  }
+  assert.deepEqual(requests,routes.map(([path,method])=>({path,method,authorization:"Bearer "+token})));
+  assert.equal((await relay.fetch(request("/backup/api/v2/status"),{...isolated,IMAC_RELAY_TOKEN:undefined})).status,503);
+  assert.equal(requests.length,routes.length);
+ }finally{globalThis.fetch=original;}
+});
