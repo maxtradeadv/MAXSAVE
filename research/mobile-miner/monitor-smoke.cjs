@@ -91,6 +91,7 @@ async function run(){
     assert.equal(await page.locator("#telemetry-read-token").count(),0);
     assert.equal(await page.locator("#wallet-form").count(),0);
     assert.equal(await page.locator("#network-progress").count(),0);
+    assert.equal(await page.getByText(/Mode ringan|Mode terverifikasi|Token baca monitoring/).count(),0);
     await page.getByRole("button",{name:"Riwayat 7 hari"}).first().click();
     await page.locator(".history-bars").waitFor();
     assert.equal(await page.locator(".history-bars span").count(),168);
