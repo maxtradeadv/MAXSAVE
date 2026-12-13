@@ -2,6 +2,7 @@ import importlib.util
 import sqlite3
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from hashlib import sha256
 
@@ -16,10 +17,10 @@ from maxsave.ledger import encode_payload
 class WalletRewardIndexTests(unittest.TestCase):
     def test_incremental_reorg_settlement_and_claim_conflicts(self):
         a,b="a"*64,"b"*64
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             journal=Path(directory)/"journal.sqlite3"
             source=sqlite3.connect(journal)
-            self.addCleanup(source.close)
+            stack.callback(source.close)
             source.execute("CREATE TABLE lab_identity(id INTEGER PRIMARY KEY,config TEXT)")
             source.execute("INSERT INTO lab_identity VALUES(1,?)",("maxsave-v2:"+monitor.GENESIS+":fixture",))
             source.execute("CREATE TABLE lab_blocks(seq INTEGER PRIMARY KEY,block_id BLOB UNIQUE,raw BLOB,payload BLOB)")
@@ -41,7 +42,7 @@ class WalletRewardIndexTests(unittest.TestCase):
                 entry=add(parent,a if i%2==0 else b,CALENDAR_ACTIVATION-300+i*60)
                 entries.append(entry);parent=entry.block_id
             index=monitor.WalletRewardIndex(Path(directory)/"monitor.sqlite3")
-            self.addCleanup(index.close)
+            stack.callback(index.close)
             self.assertEqual(index.sync(journal,status(entries[-1])),14)
             self.assertEqual(index.sync(journal,status(entries[-1])),0)
             self.assertEqual(index.wallet(a)["blocks"],7)
