@@ -8,6 +8,8 @@ import {PROOF_REVISION} from "../proof-revision.mjs";
 import {createProofWorker} from "../proof-worker-client.mjs";
 import {acceptArchiveRow, summarizeMining, summarizeMiningPeriod, estimateNetworkHashrate} from "./mining-stats.mjs";
 import {createTimelineChart, formatMSV} from "./timeline-chart.mjs";
+import {localWalletClaims} from "../public-device-local.mjs";
+import {summarizeDeviceClaims,groupDeviceHistory,renderDeviceHistory} from "../public-monitor-model.mjs";
 
 const primary = "/api/v2/";
 const backup = "/backup/api/v2/";
@@ -99,12 +101,41 @@ function proofSession(signal) {
   };
 }
 
+let deviceRenderGeneration=0;
+async function refreshDeviceHistory(archive,wallet){
+  const generation=++deviceRenderGeneration;
+  const panel=el("worker-panel");
+  // Clear stale wallet rows immediately on change; never show a prior wallet's results.
+  if(panel.dataset.wallet!==wallet){
+    panel.dataset.wallet=wallet||"";
+    const title=document.createElement("h2");title.id="workers-title";title.textContent="Riwayat perangkat";
+    const waiting=document.createElement("p");waiting.className="details";waiting.textContent="Memuat riwayat perangkat…";
+    panel.replaceChildren(title,waiting);
+  }
+  if(!wallet||!hasSnapshot(archive)||!/^[a-f0-9]{64}$/.test(wallet)){
+    panel.hidden=true;return;
+  }
+  panel.hidden=false;
+  const tip=archive.chain.tip;
+  let claims=[],truncated=false,storageUnavailable=false;
+  try{({claims,truncated}=await localWalletClaims(wallet));}
+  catch{storageUnavailable=true;}
+  try{
+    const rows=await summarizeDeviceClaims(archive.chain,wallet,claims);
+    if(generation!==deviceRenderGeneration||snapshot!==archive||archive.chain.tip!==tip||address!==wallet)return;
+    renderDeviceHistory(panel,groupDeviceHistory(rows),{truncated,storageUnavailable,formatReward:formatMSV});
+  }catch{
+    if(generation!==deviceRenderGeneration)return;
+    panel.hidden=true;
+  }
+}
+
 function render() {
   const available = hasSnapshot(snapshot);
   el("wallet-figure").hidden = !address || !available;
   el("wallet-totals").hidden = !address || !available;
   el("wallet-period").hidden = !address || !available || period === "all";
-  el("worker-panel").hidden = !address;
+  void refreshDeviceHistory(snapshot,address);
   el("global-period").hidden = !available || period === "all";
   if (!available) return;
   if (renderedTip === snapshot.chain.tip && renderedAddress === address && renderedPeriod === period && period === 'all') return;
