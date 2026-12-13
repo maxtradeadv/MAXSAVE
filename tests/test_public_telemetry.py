@@ -79,3 +79,31 @@ class PublicTelemetryTests(unittest.TestCase):
             protocol.solve_challenge(gate.challenge(b"test",1000),0)
         with self.assertRaises(ValueError):
             protocol.solve_challenge(gate.challenge(b"test",1000),2**24+1)
+
+    def test_independent_relay_seed_policy(self):
+        self.assertEqual(protocol.relay_seeds(["https://relay-a.example/","https://relay-b.example:8443","https://relay-a.example:443"]),["https://relay-a.example","https://relay-b.example:8443"])
+        for value in ("http://relay.example","https://user@relay.example","https://relay.example/api","https://relay.example?token=x","https://relay.example:1234"):
+            with self.assertRaises(ValueError):
+                protocol.relay_seeds([value])
+
+    def test_cross_relay_deduplication_and_conflicts(self):
+        a=protocol.Ed25519PrivateKey.generate()
+        b=protocol.Ed25519PrivateKey.generate()
+        old=protocol.sign(a,450000,1000)
+        new=protocol.sign(a,500000,1060)
+        other=protocol.sign(b,300000,1060)
+        merged=protocol.merge_signed_snapshots([[old,other],[new,other]],1060)
+        self.assertEqual(merged["observed_identities"],2)
+        self.assertEqual(merged["rate_milli_hs"],800000)
+        self.assertFalse(merged["ledger_authority"])
+        conflict=protocol.sign(a,999000,1060)
+        for snapshots in ([[new,other],[conflict]],[[conflict],[other,new]]):
+            merged=protocol.merge_signed_snapshots(snapshots,1060)
+            self.assertEqual(merged["observed_identities"],1)
+            self.assertEqual(merged["conflicts"],1)
+            self.assertEqual(merged["rate_milli_hs"],300000)
+        newer=protocol.sign(a,600000,1120)
+        self.assertEqual(protocol.merge_signed_snapshots([[new,conflict],[newer]],1120)["rate_milli_hs"],600000)
+        self.assertEqual(protocol.merge_signed_snapshots([[old]],1400)["observed_identities"],0)
+        with self.assertRaises(ValueError):
+            protocol.merge_signed_snapshots([[new],[other]],1060,capacity=1)
