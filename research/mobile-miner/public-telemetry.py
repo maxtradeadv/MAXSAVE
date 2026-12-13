@@ -365,10 +365,10 @@ def select_relays(worker, descriptors, replicas=2):
     return chosen
 
 class DesktopReporter:
-    """Opt-in research sidecar. Injected transport; no native miner dependency.
+    """Nonblocking signed telemetry sidecar; no native miner dependency.
 
-    At most one pending report and one background thread. Network methods
-    must implement bounded timeouts; no real network transport is installed here.
+    At most one pending report and one background thread. The injected transport
+    must implement bounded timeouts; public_telemetry_runtime supplies pinned HTTPS.
     """
     def __init__(self, key, seeds, transport, clock=time.time, monotonic=time.monotonic,
                  max_attempts=262144, device="Desktop"):
