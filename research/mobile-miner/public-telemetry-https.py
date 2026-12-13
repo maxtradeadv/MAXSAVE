@@ -1,4 +1,4 @@
-"""Research HTTPS client. No public server deployment or default relay list."""
+"""Pinned HTTPS client for configured public telemetry relays; no bearer token."""
 import http.client
 import importlib.util
 import ipaddress
