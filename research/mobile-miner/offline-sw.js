@@ -8,6 +8,7 @@ const monitor = new URL("monitor/", root);
 const ASSETS = [
  "./", "browser.css", "offline-register.js", "manifest.webmanifest", "coin.png",
  "icon-180.png", "icon-192.png", "icon-512.png", "online-miner.mjs",
+ "public-device-local.mjs", "public-telemetry-mobile.mjs",
  "header-chain.mjs", "ledger.mjs", "emission.mjs", "online-wallet-policy.mjs", "block-cache.mjs",
  "worker-policy.mjs", "parallel-replay.mjs", "gateways.mjs",
  "chainstate-cache.mjs", "proof-cache.mjs", "proof-revision.mjs", "proof-worker-client.mjs",
