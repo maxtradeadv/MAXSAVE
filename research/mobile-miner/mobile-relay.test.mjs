@@ -231,3 +231,20 @@ test("telemetry falls back only after authenticated storage outage",async()=>{
   assert.equal(calls.length,2);
  }finally{globalThis.fetch=original;}
 });
+
+
+test("public mining telemetry is anonymous and does not require wallet or bearer token",async()=>{
+ const calls=[];
+ const publicBinding={idFromName:name=>name,get:id=>({fetch:async request=>{
+  calls.push({id,request});
+  return Response.json({schema:1,source:"miner-reported",ledger_authority:false});
+ }})};
+ const publicEnv={...env,PUBLIC_TELEMETRY:publicBinding};
+ const response=await relay.fetch(request("/telemetry/v1/reports"),publicEnv);
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),{schema:1,source:"miner-reported",ledger_authority:false});
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].id,"maxsave-public-mining-telemetry-v1");
+ assert.equal(calls[0].request.headers.get("Authorization"),null);
+ assert.equal((await relay.fetch(request("/telemetry/v1/reports"),{...env,PUBLIC_TELEMETRY:undefined})).status,503);
+});
