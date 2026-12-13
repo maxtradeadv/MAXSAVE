@@ -185,6 +185,23 @@ async function run() {
         statusGate = Promise.withResolvers();
         await page.goto(url + "/monitor/");
         await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+        // Test persistent device metadata separately from the mining/ledger cache.
+        const localClaims=await page.evaluate(async()=>{
+          const {recordLocalBlock,localBlockClaim}=await import("/public-device-local.mjs");
+          const address="a".repeat(64),first="b".repeat(64),second="c".repeat(64);
+          try{await crypto.subtle.generateKey("Ed25519",false,["sign","verify"]);}
+          catch(error){if(error.name==="NotSupportedError")return {unsupported:true};throw error;}
+          if(!await recordLocalBlock(first,address)||!await recordLocalBlock(second,address))throw Error("local claim write failed");
+          const a=await localBlockClaim(first),b=await localBlockClaim(second);
+          const bytes=s=>Uint8Array.from(s.match(/../g),v=>parseInt(v,16));
+          const key=await crypto.subtle.importKey("raw",bytes(a.report.identity),"Ed25519",false,["verify"]);
+          const payload=new TextEncoder().encode("MAXSAVE/device-block-claim/v1\0"+JSON.stringify(a.report,Object.keys(a.report).sort()));
+          // The domain separator is an actual NUL, not a printable escape.
+          const valid=await crypto.subtle.verify("Ed25519",key,bytes(a.signature),payload);
+          return {same:a.report.identity===b.report.identity,valid,repeat:await recordLocalBlock(first,address)};
+        });
+        if(localClaims.unsupported)console.log("Device metadata: Ed25519 unsupported on this browser");
+        else assert.deepEqual(localClaims,{same:true,valid:true,repeat:true});
         const progress = page.getByRole("progressbar", {name: "Progres verifikasi arsip"});
         await page.locator("#address").fill(publicAddress);
         await page.getByRole("button", {name: "Pantau"}).click();
