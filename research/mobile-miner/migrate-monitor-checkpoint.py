@@ -40,8 +40,8 @@ def check_source(root,ref,*,target=False):
         if p.is_symlink():raise ValueError("symlink source")
         expected=git(root,"show",ref+":"+name)
         if target and name=="engine-v2/chainstate_store.py":
-            expected=expected.replace(b"def rules_fingerprint(executable):\n    root=Path(__file__).resolve().parents[1]",
-                b"def rules_fingerprint(executable, *, root=None):\n    root=Path(__file__).resolve().parents[1] if root is None else Path(root)")
+            expected=expected.replace("def rules_fingerprint(executable):\n    root=Path(__file__).resolve().parents[1]\n    digest=hashlib.sha256(b\"MSV-local-state-rules-v1\\x00\")\n    for folder in (\"engine-v2\",\"maxsave\"):\n        for path in sorted((root/folder).rglob(\"*.py\")):\n            name=path.relative_to(root).as_posix().encode(\"utf8\")\n            digest.update(len(name).to_bytes(4,\"big\")+name)\n            digest.update(hashlib.sha256(path.read_bytes()).digest())\n    upgrade_config = root / \"maxsave\" / \"online-wallet-upgrade.mjs\"\n    digest.update(hashlib.sha256(upgrade_config.read_bytes()).digest())\n    native=hashlib.sha256()\n    with Path(executable).open(\"rb\") as handle:\n        for chunk in iter(lambda:handle.read(65536),b\"\"):native.update(chunk)\n    digest.update(native.digest())\n    return digest.digest()\n".encode(),
+                "def rules_fingerprint(executable, *, root=None, legacy=False):\n    root=Path(__file__).resolve().parents[1] if root is None else Path(root)\n    digest=hashlib.sha256(b\"MSV-local-state-rules-v1\\x00\" if legacy else b\"MSV-local-state-rules-v2\\x00\")\n    for folder in (\"engine-v2\",\"maxsave\"):\n        for path in sorted((root/folder).rglob(\"*.py\")):\n            relative=path.relative_to(root).as_posix()\n            # Exclude only the isolated display index and its test. Mixed\n            # validator/transport modules remain conservatively bound.\n            if not legacy and relative in (\"engine-v2/monitor_index.py\", \"engine-v2/test_monitor_index.py\"):\n                continue\n            name=relative.encode(\"utf8\")\n            digest.update(len(name).to_bytes(4,\"big\")+name)\n            digest.update(hashlib.sha256(path.read_bytes()).digest())\n    upgrade_config = root / \"maxsave\" / \"online-wallet-upgrade.mjs\"\n    digest.update(hashlib.sha256(upgrade_config.read_bytes()).digest())\n    native=hashlib.sha256()\n    with Path(executable).open(\"rb\") as handle:\n        for chunk in iter(lambda:handle.read(65536),b\"\"):native.update(chunk)\n    digest.update(native.digest())\n    return digest.digest()\n".encode())
         if p.read_bytes()!=expected:raise ValueError("unaudited source change: "+name)
 
 def migrate(db,secret,old_rules,new_rules,*,apply=False):
@@ -70,7 +70,7 @@ def main():
     a=p.parse_args()
     check_source(a.old_root,OLD)
     check_source(ROOT,TARGET,target=True)
-    old=rules_fingerprint(a.native,root=a.old_root)
+    old=rules_fingerprint(a.native,root=a.old_root,legacy=True)
     new=rules_fingerprint(a.native)
     with wallet_writer(a.data_dir):
         # Do not create a missing key or database.
