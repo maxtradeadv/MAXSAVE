@@ -38,6 +38,11 @@ async function identity(db){
  try{await transaction(db,"identity","readwrite",s=>s.add(key,"key"));return key;}
  catch(error){const winner=await read(db,"identity","key");if(winner)return winner;throw error;}
 }
+
+export async function localDeviceIdentity(){
+ const db=await open();
+ try{return await identity(db);}finally{db.close();}
+}
 export async function recordLocalBlock(blockId,address){
  if(!HEX.test(blockId)||!HEX.test(address))return false;
  const db=await open();
