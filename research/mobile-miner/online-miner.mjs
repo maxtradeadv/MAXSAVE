@@ -1,3 +1,4 @@
+import {recordLocalBlock} from "./public-device-local.mjs";
 // Explicit foreground opt-in. All accepted blocks use actual consensus and proof.
 import {HeaderChain,decode,hex,unhex,sha,concat,bytes,integer} from "./header-chain.mjs";
 import {nextLedger,balance,selectPackages} from "./ledger.mjs";
@@ -388,6 +389,8 @@ async function run(state,address){
     const row={id:entry.id,height:entry.height,data:b64(concat(raw,payload))};
     if(storage)await storage.queue(row);
     check();chain=trial;outbox.set(row.id,row);ownBlocks.add(row.id);report();
+    // Local metadata only, after successful proof and ledger validation.
+    void recordLocalBlock(row.id,address).catch(()=>{});
     if(online)await reconcile();
     render(state);break;
    }
