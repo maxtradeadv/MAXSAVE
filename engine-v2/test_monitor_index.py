@@ -1,6 +1,7 @@
 """Display index regression tests; no native miner or proof replay required."""
 import unittest
 import sqlite3
+from contextlib import closing
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -91,8 +92,9 @@ class MonitorIndexTest(unittest.TestCase):
                 self.assertEqual(len(calls),2)
                 third=MonitorIndex(journal)
                 self.assertEqual(third.snapshot(A,now=400)["reward_atoms"],"125")
-                with sqlite3.connect(third.cache_path) as cache:
-                    cache.execute("UPDATE monitor_rows SET issued=999 WHERE height=2")
+                with closing(sqlite3.connect(third.cache_path)) as cache:
+                    with cache:
+                        cache.execute("UPDATE monitor_rows SET issued=999 WHERE height=2")
                 recovered=MonitorIndex(journal)
                 self.assertIsNone(recovered.tip)
                 self.assertEqual(recovered.snapshot(A,now=400)["reward_atoms"],"125")
