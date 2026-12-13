@@ -290,11 +290,37 @@ test("local public telemetry bypasses Durable Object and keeps internal credenti
   for(const {url,init} of calls){
    assert.equal(url.origin,env.IMAC_RELAY_URL);
    assert.equal(init.headers.Authorization,"Bearer "+token);
-   assert.equal(init.redirect,"error");
+   assert.equal(init.redirect,"manual");
   }
   assert.equal((await relay.fetch(request("/telemetry/v1/submit"),e)).status,405);
   assert.equal((await relay.fetch(request("/telemetry/v1/unknown"),e)).status,404);
   assert.equal((await relay.fetch(request("/telemetry/v1/challenge",{method:"POST",body:"x".repeat(2049)}),e)).status,413);
   assert.equal(calls.length,5);
  }finally{globalThis.fetch=original;}
+});
+
+test("public telemetry forwarding classifies errors without exposing credentials",async()=>{
+ const original=globalThis.fetch,warn=console.warn,logs=[];
+ console.warn=(...args)=>logs.push(args);
+ const call=()=>relay.fetch(request("/telemetry/v1/snapshot"),env);
+ try{
+  for(const [make,reason] of [
+   [()=>{throw new DOMException("secret "+token,"TimeoutError");},"timeout"],
+   [()=>{throw new TypeError("secret "+token);},"fetch-error"],
+   [()=>new Response(null,{status:302,headers:{Location:"https://outside.example"}}),"upstream-redirect"],
+   [()=>new Response(""),"invalid-response-size"],
+   [()=>new Response("invalid json"),"response-json"],
+  ]){
+   globalThis.fetch=async()=>make();
+   const response=await call();
+   assert.equal(response.status,503);
+   assert.deepEqual(await response.json(),{error:"Local public telemetry unavailable",reason});
+  }
+  globalThis.fetch=async()=>new Response('{"reports":[],"active_identities":0}',{status:200,headers:{Authorization:"Bearer "+token}});
+  const ok=await call();
+  assert.equal(ok.status,200);
+  assert.equal(ok.headers.get("Authorization"),null);
+  assert.equal(await ok.text(),'{"reports":[],"active_identities":0}');
+  assert.ok(!JSON.stringify(logs).includes(token));
+ }finally{globalThis.fetch=original;console.warn=warn;}
 });
