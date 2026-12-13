@@ -153,3 +153,21 @@ test("browser public telemetry sends pseudonymous signed reports without wallet 
  assert.deepEqual(calls.map(x=>x.url),["/telemetry/v1/challenge","/telemetry/v1/submit"]);
  assert.equal(detectDeviceLabel({platform:"iPhone"}),"iPhone");
 });
+
+
+test("browser telemetry fails over between public relays without blocking mining",async()=>{
+ const key=await createIdentity(webcrypto),calls=[];
+ const tag="0".repeat(64);
+ const fetchImpl=async(url,init)=>{
+  calls.push(url);
+  if(url.startsWith("https://mobile.maxsave.workers.dev/"))return new Response("offline",{status:503});
+  if(url.endsWith("/challenge"))return Response.json({epoch:100,bits:10,tag});
+  if(url.endsWith("/submit"))return Response.json({accepted:true});
+  throw Error("Unexpected route");
+ };
+ assert.equal(await publishReport(key,123000,"Android",{crypto:webcrypto,fetchImpl,clock:()=>100000000,maxAttempts:8192,
+  relays:["https://mobile.maxsave.workers.dev/telemetry/v1","https://coin.maxsave.workers.dev/telemetry/v1"]}),true);
+ assert.equal(calls.length,3);
+ assert.ok(calls[0].startsWith("https://mobile."));
+ assert.ok(calls[1].startsWith("https://coin."));
+});
