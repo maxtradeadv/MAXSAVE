@@ -4,7 +4,7 @@ import os
 import platform
 from pathlib import Path
 
-PUBLIC_RELAY = "https://mobile.maxsave.workers.dev"
+PUBLIC_RELAYS = ["https://mobile.maxsave.workers.dev", "https://coin.maxsave.workers.dev"]
 HERE = Path(__file__).resolve().parent
 
 def _load(name, path):
@@ -26,5 +26,5 @@ def create_reporter(data_dir):
     protocol = _load("maxsave_public_telemetry", HERE / "public-telemetry.py")
     transport_module = _load("maxsave_public_telemetry_https", HERE / "public-telemetry-https.py")
     key = protocol.identity(Path(data_dir) / "public-telemetry-ed25519.key")
-    transport = transport_module.PublicHTTPS([PUBLIC_RELAY])
-    return protocol.DesktopReporter(key, [PUBLIC_RELAY], transport, device=device_label())
+    transport = transport_module.PublicHTTPS(PUBLIC_RELAYS)
+    return protocol.DesktopReporter(key, PUBLIC_RELAYS, transport, device=device_label())
