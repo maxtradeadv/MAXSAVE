@@ -1,7 +1,7 @@
 import {verifyReport} from "../public-telemetry-mobile.mjs";
 
 const GENESIS="c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389";
-const HOURS=72,RETENTION=HOURS*3600,ONLINE=2*3600,REFRESH_MS=3600000,STATS_REFRESH_MS=60000,PAGE_SIZE=100;
+const HOURS=72,RETENTION=HOURS*3600,ONLINE=2*3600,REFRESH_MS=3600000,STATS_REFRESH_MS=60000,PAGE_SIZE=20;
 const $=id=>document.getElementById(id);
 const number=new Intl.NumberFormat("id-ID");
 const dateTime=new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Jakarta"});
@@ -22,6 +22,26 @@ async function fetchTelemetry(path,signal){
  throw failure||Error("Public telemetry unavailable");
 }
 
+// Native Canvas only; no animation, external dependencies, or proof replay.
+function drawLines(canvas,series,labels=["Awal","Sekarang"]){
+ const width=Math.max(240,Math.min(860,canvas.clientWidth||320)),height=canvas.classList.contains("history-line")?110:220;
+ const dpr=Math.min(window.devicePixelRatio||1,2);canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
+ const ctx=canvas.getContext("2d");if(!ctx)return;ctx.scale(dpr,dpr);
+ const left=44,right=series.length>1?width-44:width-10,top=12,bottom=height-24;
+ ctx.font="10px system-ui";ctx.lineWidth=1;ctx.strokeStyle="#375045";ctx.fillStyle="#b7c7bd";
+ for(let i=0;i<=4;i++){const y=top+(bottom-top)*i/4;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();}
+ ctx.fillText(labels[0],left,height-7);ctx.textAlign="right";ctx.fillText(labels[1],right,height-7);
+ series.forEach(({values,color},index)=>{
+  const finite=values.filter(Number.isFinite);if(!finite.length)return;
+  const max=Math.max(1,...finite);const axis=index?right+3:left-4;
+  ctx.fillStyle=color;ctx.textAlign=index?"left":"right";
+  for(let i=0;i<=4;i++)ctx.fillText(new Intl.NumberFormat("id-ID",{notation:"compact",maximumFractionDigits:1}).format(max*(1-i/4)),axis,top+(bottom-top)*i/4+3);
+  ctx.strokeStyle=color;ctx.lineWidth=1.7;let previous=false;ctx.beginPath();
+  values.forEach((v,i)=>{if(!Number.isFinite(v)){previous=false;return;}const x=left+(right-left)*i/Math.max(1,values.length-1),y=bottom-(bottom-top)*v/max;if(previous)ctx.lineTo(x,y);else ctx.moveTo(x,y);previous=true;});
+  ctx.stroke();
+  values.forEach((v,i)=>{if(!Number.isFinite(v)||Number.isFinite(values[i-1])||Number.isFinite(values[i+1]))return;ctx.beginPath();ctx.arc(left+(right-left)*i/Math.max(1,values.length-1),bottom-(bottom-top)*v/max,2,0,Math.PI*2);ctx.fill();});
+ });
+}
 function formatAtoms(value){
  if(typeof value!=="string"||!/^\d{1,40}$/.test(value))return "—";
  const atoms=BigInt(value),whole=atoms/100000000n;
@@ -157,17 +177,24 @@ function workerRow(envelope){
  top.append(name,state);
  const identity=document.createElement("p");identity.className="worker-identity";identity.textContent="Perangkat "+r.identity.slice(0,12)+"…";
  const rate=document.createElement("p");rate.className="worker-rate";rate.textContent=formatRateMilli(String(r.rate_milli_hs));
- const actions=document.createElement("div");actions.className="worker-actions";
- const historyButton=document.createElement("button");historyButton.type="button";historyButton.textContent="Riwayat 3 hari";
- const history=document.createElement("div");history.className="worker-history";history.hidden=true;
- historyButton.addEventListener("click",async()=>{
-  if(!history.hidden){history.hidden=true;historyButton.textContent="Riwayat 3 hari";return;}
-  history.hidden=false;history.textContent="Memuat riwayat…";historyButton.disabled=true;
-  try{await loadHistory(r.identity,history,r.wallet??null);historyButton.textContent="Tutup riwayat";}
-  catch{history.textContent="Riwayat perangkat belum tersedia.";}
-  finally{historyButton.disabled=false;}
- });
- actions.append(historyButton);li.append(top,identity,rate,actions,history);return li;
+ const history=document.createElement("div");history.className="worker-history";history.textContent="Memuat riwayat…";
+ li.append(top,identity,rate,history);
+ enqueueHistory(r.identity,history,r.wallet??null);
+ return li;
+}
+// Limit automatic history requests to two devices at a time.
+const historyQueue=[];
+let historyActive=0;
+function enqueueHistory(identity,container,wallet){
+ historyQueue.push({identity,container,wallet});pumpHistory();
+}
+function pumpHistory(){
+ while(historyActive<2&&historyQueue.length){
+  const job=historyQueue.shift();historyActive++;
+  Promise.resolve().then(()=>job.container.isConnected?loadHistory(job.identity,job.container,job.wallet):null)
+   .catch(()=>{job.container.textContent="Riwayat perangkat belum tersedia.";})
+   .finally(()=>{historyActive--;pumpHistory();});
+ }
 }
 async function loadHistory(identity,container,wallet){
  const signal=AbortSignal.timeout(15000);
@@ -195,25 +222,16 @@ async function loadHistory(identity,container,wallet){
  for(const hour of conflicts)byHour.delete(hour);
  const samples=[...byHour.values()].sort((a,b)=>a.report.timestamp-b.report.timestamp).slice(-HOURS)
   .map(envelope=>({timestamp:envelope.report.timestamp,rate:envelope.report.rate_milli_hs}));
- const max=samples.reduce((m,x)=>Math.max(m,Number(x.rate)),0);
- const chart=document.createElement("div");chart.className="history-bars";chart.setAttribute("aria-label","Hashrate per jam selama tiga hari");
- const byHourMap=new Map(samples.map(x=>[Math.floor(x.timestamp/3600),x]));
+ const chart=document.createElement("canvas");chart.className="history-line";chart.setAttribute("aria-label","Hashrate per jam selama tiga hari");
+ const byHourMap=new Map(samples.map(x=>[Math.floor(x.timestamp/3600),Number(x.rate)/1000]));
  const end=Math.floor(now/3600);
- for(let i=71;i>=0;i--){
-  const hour=end-i,item=byHourMap.get(hour),bar=document.createElement("span");
-  bar.className=item?"history-bar":"history-gap";
-  if(item){
-   const value=Number(item.rate)/1000,percent=max?Math.max(3,Math.round(value/(max/1000)*100)):3;
-   bar.style.height=percent+"%";
-   bar.title=dateTime.format(item.timestamp*1000)+" · "+formatRateMilli(String(item.rate));
-  }else{bar.style.height="2px";bar.title="Tidak ada laporan";}
-  chart.append(bar);
- }
- const caption=document.createElement("p");caption.className="details";caption.textContent=samples.length+" sampel jam dari maksimum 72. Jam tanpa laporan ditampilkan sebagai celah, bukan 0 H/s.";
+ const points=Array.from({length:HOURS},(_,i)=>byHourMap.get(end-HOURS+1+i)??null);
+ const caption=document.createElement("p");caption.className="details";caption.textContent=samples.length+" sampel dari 72 jam · H/s · celah = tidak ada laporan.";
  container.replaceChildren(chart,caption);
+ drawLines(chart,[{values:points,color:"#73d7a1"}],["72 jam lalu","Sekarang"]);
 }
 async function loadFirstPage(signal){
- seen.clear();reportCursor=null;$("worker-list").replaceChildren();
+ historyQueue.length=0;seen.clear();reportCursor=null;$("worker-list").replaceChildren();
  $("load-more").hidden=true;
  for(const id of ["worker-count","worker-active","worker-hashrate"])$(id).textContent="—";
  const {data,valid}=await readReports(null,signal);
@@ -231,18 +249,18 @@ async function loadMore(){
  if(!reportCursor||loading)return;
  loading=true;$("load-more").disabled=true;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
- $("wallet-search").disabled=$("wallet-clear").disabled=true;
+ $("wallet-search").disabled=true;
  try{
   const {data,valid}=await readReports(reportCursor,controller.signal);
   for(const envelope of valid)$("worker-list").append(workerRow(envelope));
   reportCursor=data.next_cursor;$("load-more").hidden=!reportCursor;
   $("worker-status").textContent="Menampilkan "+number.format($("worker-list").children.length)+" dari "+number.format(data.observed_identities)+" perangkat teramati.";
  }catch{$("worker-status").textContent="Halaman berikutnya belum tersedia. Coba Perbarui.";}
- finally{clearTimeout(timer);loading=false;$("load-more").disabled=false;$("wallet-search").disabled=$("wallet-clear").disabled=false;}
+ finally{clearTimeout(timer);loading=false;$("load-more").disabled=false;$("wallet-search").disabled=false;}
 }
 async function refresh(force=false){
  if(loading||document.hidden||!navigator.onLine)return;
- loading=true;$("refresh").disabled=true;$("wallet-search").disabled=$("wallet-clear").disabled=true;
+ loading=true;$("refresh").disabled=true;$("wallet-search").disabled=true;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
  try{
   const hour=Math.floor(Date.now()/REFRESH_MS);
@@ -256,7 +274,7 @@ async function refresh(force=false){
   if(results[1].status==="rejected")$("worker-status").textContent="Telemetry publik belum tersedia. Mining tidak terpengaruh.";
   updatedAt=Date.now();
  }finally{
-  clearTimeout(timer);loading=false;$("refresh").disabled=false;$("wallet-search").disabled=$("wallet-clear").disabled=false;
+  clearTimeout(timer);loading=false;$("refresh").disabled=false;$("wallet-search").disabled=false;
  }
 }
 restoreStats();
@@ -266,10 +284,6 @@ $("wallet-filter").addEventListener("submit",event=>{
  const address=$("mining-wallet").value.trim();
  if(address&&!/^[a-f0-9]{64}$/.test(address))return;
  walletFilter=address||null;void refresh(true);
-});
-$("wallet-clear").addEventListener("click",()=>{
- if(loading)return;
- $("mining-wallet").value="";walletFilter=null;void refresh(true);
 });
 $("refresh").addEventListener("click",()=>void refresh(true));
 $("load-more").addEventListener("click",()=>void loadMore());
