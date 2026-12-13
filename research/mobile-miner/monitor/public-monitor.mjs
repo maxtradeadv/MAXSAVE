@@ -42,9 +42,28 @@ function validStats(v){
   (v.hashrate_hs===null||(typeof v.hashrate_hs==="number"&&Number.isFinite(v.hashrate_hs)&&v.hashrate_hs>=0))&&
   v.source==="node-reported"&&v.ledger_authority===false;
 }
+function legacyStats(v){
+ if(v?.genesis!==GENESIS||v.emission_version!==4||v.database_ok!==true||v.ledger_authority!==false||
+  typeof v.local_tip!=="string"||!/^[a-f0-9]{64}$/.test(v.local_tip)||
+  !Number.isSafeInteger(v.local_height)||v.local_height<0||
+  typeof v.local_issued_atoms!=="string"||!/^\d{1,16}$/.test(v.local_issued_atoms)||BigInt(v.local_issued_atoms)>9900000000000000n)throw Error("Invalid legacy node status");
+ return {schema:1,genesis:GENESIS,tip:v.local_tip,height:v.local_height,issued_atoms:v.local_issued_atoms,
+  source:"legacy-node-status",ledger_authority:false};
+}
+function validLegacy(v){
+ try{return v?.schema===1&&v.source==="legacy-node-status"&&legacyStats({genesis:v.genesis,emission_version:4,database_ok:true,
+  ledger_authority:v.ledger_authority,local_tip:v.tip,local_height:v.height,local_issued_atoms:v.issued_atoms}).tip===v.tip;}
+ catch{return false;}
+}
 function showStats(v,cached=false){
  $("global-blocks").textContent=number.format(v.height+1);
  $("global-reward").textContent=formatAtoms(v.issued_atoms);
+ if(v.source==="legacy-node-status"){
+  $("global-hashrate").textContent="—";
+  $("network-tip").textContent="Tinggi "+number.format(v.height)+" · tip "+v.tip.slice(0,12)+"…";
+  $("network-source").textContent=(cached?"Cache lokal · ":"")+"Node versi lama: waktu dan work blok tidak tersedia. Bukan verifikasi independen oleh browser.";
+  return;
+ }
  $("global-hashrate").textContent=v.hashrate_hs===null?"—":number.format(Math.round(v.hashrate_hs))+" H/s";
  $("network-tip").textContent="Tinggi "+number.format(v.height)+" · tip "+v.tip.slice(0,12)+"… · "+dateTime.format(v.timestamp*1000)+" WIB";
  $("network-source").textContent=(cached?"Cache lokal · ":"")+"Snapshot node · "+number.format(v.sample_blocks)+" blok sampel · "+number.format(Math.round(v.sample_seconds/60))+" menit. Bukan verifikasi independen oleh browser.";
@@ -52,7 +71,12 @@ function showStats(v,cached=false){
 async function refreshStats(signal){
  const headers=statsEtag?{"If-None-Match":statsEtag}:{};
  const response=await fetch("/backup/api/v2/monitor-stats",{headers,cache:"no-store",credentials:"omit",redirect:"error",signal});
- if(response.status===304){
+ if(response.status===404){
+  const legacy=await fetch("/backup/api/v2/status",{cache:"no-store",credentials:"omit",redirect:"error",signal});
+  if(!legacy.ok)throw Error("Legacy node status HTTP "+legacy.status);
+  const raw=await legacy.text();if(raw.length>8192)throw Error("Legacy node status too large");
+  statsData=legacyStats(JSON.parse(raw));statsEtag=null;
+ }else if(response.status===304){
   if(!statsData||!statsEtag||response.headers.get("ETag")!==statsEtag)throw Error("Conditional snapshot mismatch");
  }else{
   if(!response.ok)throw Error("Node statistics HTTP "+response.status);
@@ -68,7 +92,7 @@ function restoreStats(){
   const raw=localStorage.getItem("maxsave-public-monitor-stats-v1");
   if(!raw||raw.length>8192)return;
   const saved=JSON.parse(raw);
-  if(validStats(saved.data)&&Number.isSafeInteger(saved.at)&&saved.at<=Date.now()&&Date.now()-saved.at<=RETENTION*1000){
+  if((validStats(saved.data)||validLegacy(saved.data))&&Number.isSafeInteger(saved.at)&&saved.at<=Date.now()&&Date.now()-saved.at<=RETENTION*1000){
    statsData=saved.data;statsEtag=typeof saved.etag==="string"?saved.etag:null;statsAt=saved.at;showStats(statsData,true);
   }
  }catch{}
