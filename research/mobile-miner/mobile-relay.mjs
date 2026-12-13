@@ -5,7 +5,7 @@ export {PublicTelemetry} from "./public-telemetry-edge.mjs";
 const coinOrigin = "https://coin.maxsave.workers.dev";
 const backupPrefix = "/backup";
 const backupHeader = "X-MAXSAVE-Backup-Route";
-const apiRoute = /^\/api\/v2\/(status|blocks|mempool|branch|block|monitor-stats)$/;
+const apiRoute = /^\/api\/v2\/(status|blocks|mempool|branch|block|monitor-stats|monitor-history)$/;
 const branchQuery = /^\?id=[0-9a-f]{64}(?:&id=[0-9a-f]{64}){0,11}$/;
 const blockQuery = /^\?id=[0-9a-f]{64}$/;
 
@@ -46,13 +46,14 @@ async function limitedBody(request, limit) {
 
 async function forward(request, env, url, path, backup) {
  const route = apiRoute.exec(path)?.[1];
- const nativeLookup = route === "branch" || route === "block" || route === "monitor-stats";
+ const nativeLookup = route === "branch" || route === "block" || route === "monitor-stats" || route === "monitor-history";
  const write = request.method === "POST" && (route === "blocks" || backup && route === "mempool");
  if (!route || (nativeLookup && !backup) || !(request.method === "GET" || write)) {
   return new Response("Not allowed",{status:405});
  }
  const validQuery = route === "branch" ? branchQuery.test(url.search)
   : route === "block" ? blockQuery.test(url.search)
+  : route === "monitor-history" ? /^\?period=(?:1h|3h|24h|7d|30d|all)(?:&wallet=[0-9a-f]{64})?$/.test(url.search)
   : !url.search || (!write && route !== "status" && route !== "monitor-stats" && /^\?after=[0-9]{1,15}$/.test(url.search));
  if (backup && !validQuery) {
   return new Response("Invalid cursor",{status:400});

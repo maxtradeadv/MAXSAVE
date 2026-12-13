@@ -52,6 +52,15 @@ async function run(){
      source:"node-reported",ledger_authority:false
     }));return;
    }
+   if(url.pathname==="/backup/api/v2/monitor-history"){
+    const wallet=url.searchParams.get("wallet"),period=url.searchParams.get("period");
+    const blocks=wallet?2:1647,reward=wallet?"100000000":"301728856514";
+    res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({
+     schema:1,genesis:GENESIS,tip:"f".repeat(64),wallet,period,blocks,reward_atoms:reward,
+     points:[{timestamp:now-3600,blocks:0,reward_atoms:"0"},{timestamp:now,blocks,reward_atoms:reward}],
+     source:"node-reported",ledger_authority:false
+    }));return;
+   }
    if(url.pathname==="/telemetry/v1/snapshot"){
     const after=url.searchParams.get("after");
     const filter=url.searchParams.get("wallet");
@@ -103,18 +112,22 @@ async function run(){
     assert.equal(await page.locator("#wallet-form").count(),0);
     assert.equal(await page.locator("#network-progress").count(),0);
     assert.equal(await page.getByText(/Mode ringan|Mode terverifikasi|Token baca monitoring/).count(),0);
-    await page.getByRole("button",{name:"Riwayat 3 hari"}).first().click();
-    await page.locator(".history-bars").waitFor();
-    assert.equal(await page.locator(".history-bars span").count(),72);
+    await page.locator(".history-line").first().waitFor();
+    await page.waitForFunction(()=>document.getElementById("network-chart-status").textContent.includes("2 titik"));
+    assert.equal(await page.locator("#network-chart").count(),1);
     await page.locator("#mining-wallet").fill(wallet);
-    await page.getByRole("button",{name:"Cari perangkat"}).click();
+    await page.getByRole("button",{name:"Monitor"}).click();
     await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
     assert.equal(await page.locator("#worker-list li").count(),1);
     assert.match(await page.locator("#worker-list").textContent(),/iMac/);
     assert.equal(await page.locator("#worker-count").textContent(),"1");
-    await page.getByRole("button",{name:"Semua perangkat"}).click();
+    assert.equal(await page.locator("#wallet-blocks").textContent(),"2");
+    assert.equal(await page.locator("#wallet-reward").textContent(),"1 MSV");
+    await page.locator("#mining-wallet").fill("");
+    await page.getByRole("button",{name:"Monitor"}).click();
     await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
     assert.equal(await page.locator("#worker-list li").count(),2);
+    assert.equal(await page.locator("#wallet-blocks").textContent(),"—");
     const before=etagHits;
     const hashRequests=requests.filter(x=>x.startsWith("/telemetry/v1/snapshot")).length;
     await page.getByRole("button",{name:"Perbarui"}).click();

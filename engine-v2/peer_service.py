@@ -153,6 +153,20 @@ class Handler(BaseHTTPRequestHandler):
             if u.path=="/api/v2/status":
                 tip=s.journal.chain.entries[s.journal.chain.tip]
                 return self.reply({"genesis":s.genesis.hex(),"emission_version":4,"database_ok":True,"ledger_authority":False,"archive_complete":False,"branch_locator":True,"local_tip":tip.block_id.hex(),"local_height":tip.height,"journal_sequence":s.journal.db.execute("SELECT COALESCE(MAX(seq),0) FROM lab_blocks").fetchone()[0],"local_issued_atoms":str(tip.state.issued if tip.state else 0)})
+            if u.path=="/api/v2/monitor-history":
+                from monitor_index import MonitorIndex,PERIODS
+                import re
+                q=parse_qs(u.query,keep_blank_values=True,strict_parsing=True)
+                if set(q)-{"wallet","period"} or any(len(v)!=1 for v in q.values()):
+                    raise ValueError("monitor query")
+                wallet=q.get("wallet",[None])[0]
+                period=q.get("period",["all"])[0]
+                if (wallet is not None and not re.fullmatch("[0-9a-f]{64}",wallet)) or period not in PERIODS:
+                    raise ValueError("monitor query")
+                index=getattr(s,"monitor_index",None)
+                if index is None:
+                    index=s.monitor_index=MonitorIndex(s.journal)
+                return self.reply(index.snapshot(wallet,period))
             if u.path=="/api/v2/monitor-stats":
                 if u.query:raise ValueError("unexpected query")
                 chain=s.journal.chain

@@ -49,6 +49,8 @@ jobs:
               print(f"::error::{test.id()}: {detail}")
           sys.exit(not result.wasSuccessful())
           PY
+      - name: Test incremental monitoring index
+        run: python -B -m unittest discover -s engine-v2 -p test_monitor_index.py -v
       - name: Verify official pinned signed engine archives (read only)
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.13'
         run: |

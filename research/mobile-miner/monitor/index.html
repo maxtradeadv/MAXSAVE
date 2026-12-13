@@ -33,15 +33,28 @@
       <div class="stat"><span>Estimasi hashrate dari sampel PoW</span><strong id="global-hashrate">—</strong></div>
       <p id="network-tip" class="details">Menunggu snapshot node.</p>
       <p id="network-source" class="details">Statistik node dilaporkan dari chainstate lokal.</p>
+      <fieldset class="periods"><legend>Periode grafik (WIB)</legend><div class="period-options">
+        <button type="button" data-period="1h" aria-pressed="false">1H</button>
+        <button type="button" data-period="3h" aria-pressed="false">3H</button>
+        <button type="button" data-period="24h" aria-pressed="false">24H</button>
+        <button type="button" data-period="7d" aria-pressed="false">7D</button>
+        <button type="button" data-period="30d" aria-pressed="false">30D</button>
+        <button type="button" data-period="all" aria-pressed="true">ALL</button>
+      </div></fieldset>
+      <figure class="timeline"><figcaption class="chart-legend"><span class="blocks-key">Blok kumulatif</span><span class="reward-key">Reward (MSV)</span></figcaption><canvas id="network-chart" aria-label="Grafik blok dan reward global"></canvas><p id="network-chart-status" class="details">Menunggu data historis node.</p></figure>
     </section>
-    <section class="panel" aria-labelledby="workers-title">
-      <h2 id="workers-title">Perangkat mining</h2>
+    <section class="panel" aria-labelledby="wallet-title">
+      <h2 id="wallet-title">Wallet monitor</h2>
       <form id="wallet-filter">
         <label for="mining-wallet">Nomor wallet (opsional)</label>
         <input id="mining-wallet" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Alamat wallet publik" pattern="[a-f0-9]{64}">
-        <button id="wallet-search" type="submit">Cari perangkat</button>
-        <button id="wallet-clear" type="button">Semua perangkat</button>
+        <button id="wallet-search" class="primary" type="submit">Monitor</button>
       </form>
+      <div class="stat-grid"><div class="stat"><span>Total blok wallet</span><strong id="wallet-blocks">—</strong></div><div class="stat"><span>Total reward wallet</span><strong id="wallet-reward" class="reward-key">—</strong></div></div>
+      <figure class="timeline"><figcaption class="chart-legend"><span class="blocks-key">Blok wallet</span><span class="reward-key">Reward wallet (MSV)</span></figcaption><canvas id="wallet-chart" aria-label="Grafik blok dan reward wallet"></canvas><p id="wallet-chart-status" class="details">Masukkan alamat wallet publik.</p></figure>
+    </section>
+    <section class="panel" aria-labelledby="workers-title">
+      <h2 id="workers-title">Hashrate per perangkat · 72 jam</h2>
       <p class="details">Perangkat dikaitkan dengan alamat tujuan mining yang dilaporkan, bukan bukti kepemilikan wallet.</p>
       <div class="stat-grid">
         <div class="stat"><span>Perangkat teramati (minimum) · 3 hari</span><strong id="worker-count">—</strong></div>
