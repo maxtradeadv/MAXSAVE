@@ -5,7 +5,7 @@ const hex=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"
 const canonical=r=>encoder.encode("MAXSAVE/public-telemetry/v1\0"+JSON.stringify(r,Object.keys(r).sort()));
 export async function createIdentity(crypto=globalThis.crypto){
   if(!crypto?.subtle) throw new Error("Secure Web Crypto unavailable");
-  // Private key non-extractable. Persistence requires a separate IndexedDB adapter.
+  // Private key non-extractable. public-device-local persists it in IndexedDB.
   return crypto.subtle.generateKey("Ed25519",false,["sign","verify"]);
 }
 const DEVICES=new Set(["iMac","MacBook","macOS","Windows","Linux","Android","iPhone","iPad","iOS","Other","Desktop"]);
@@ -84,7 +84,7 @@ export async function publishReport(identity,rate,device=detectDeviceLabel(),{
 }
 
 export class MobileReporter{
-  // Injected delivery adapter, deliberately no public network requests.
+  // Injected test adapter. Production mining uses publishReport with bounded relay failover.
   constructor(identity,deliver,{crypto=globalThis.crypto,clock=()=>Date.now(),monotonic=()=>performance.now()}={}){
     this.identity=identity;this.deliver=deliver;this.crypto=crypto;this.clock=clock;this.monotonic=monotonic;this.last=-Infinity;this.busy=false;this.closed=false;this.controller=null;
   }
