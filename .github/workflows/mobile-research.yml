@@ -5,7 +5,7 @@ on:
     paths: ['pwa/**', 'research/mobile-miner/**', 'research/wallet-security/browser/**', 'maxsave/online-wallet-upgrade.mjs', '.github/workflows/mobile-research.yml', 'wrangler.mobile.jsonc', 'wrangler.jsonc']
   pull_request:
     branches: [main, research/mobile-miner, research/mobile-dual-experiment]
-    paths: ['pwa/**', 'research/mobile-miner/**', 'research/wallet-security/browser/**', 'maxsave/online-wallet-upgrade.mjs', '.github/workflows/mobile-research.yml', 'wrangler.mobile.jsonc']
+    paths: ['pwa/**', 'research/mobile-miner/**', 'research/wallet-security/browser/**', 'maxsave/online-wallet-upgrade.mjs', '.github/workflows/mobile-research.yml', 'wrangler.mobile.jsonc', 'wrangler.jsonc']
   workflow_dispatch:
     inputs:
       deploy_mobile:
