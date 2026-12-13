@@ -68,7 +68,7 @@ test("public monitor excludes conflicting identities and bounds inputs",async()=
  const latest=await signReport(a,500123,1060,webcrypto);
  const resolved=await summarizePublicReports([[first,conflict],[latest]],1060,webcrypto);
  assert.equal(publicMonitorText(resolved).hashrate,"500,123 H/s");
- const expired=await summarizePublicReports([[first]],1000+7*24*3600+1,webcrypto);
+ const expired=await summarizePublicReports([[first]],1000+72*3600+1,webcrypto);
  assert.equal(expired.rejectedReports,1);
  await assert.rejects(summarizePublicReports(Array(9).fill(null),1000,webcrypto));
  await assert.rejects(summarizePublicReports([Array(2049).fill(first)],1000,webcrypto));
@@ -110,18 +110,18 @@ test("device attribution is separate from verified delayed rewards and reorgs",a
 });
 
 import {hourlyRateSeries} from "./public-monitor-model.mjs";
-test("seven-day hourly rate series preserves gaps and rejects expired or conflicting samples",async()=>{
+test("three-day hourly rate series preserves gaps and rejects expired or conflicting samples",async()=>{
  const key=await createIdentity(webcrypto);
  const now=3600*1000;
  const recent=await signReport(key,456000,now,webcrypto);
  const previous=await signReport(key,300000,now-7200,webcrypto);
- const expired=await signReport(key,999000,now-168*3600,webcrypto);
+ const expired=await signReport(key,999000,now-72*3600,webcrypto);
  const rows=await hourlyRateSeries([recent,previous,expired,recent],recent.report.identity,now,webcrypto);
- assert.equal(rows.length,168);
+ assert.equal(rows.length,72);
  assert.equal(rows.at(-1).rateHs,456);
  assert.equal(rows.at(-2).rateHs,null);
  assert.equal(rows.at(-3).rateHs,300);
- assert.equal(rows[0].timestamp,now-167*3600);
+ assert.equal(rows[0].timestamp,now-71*3600);
  const conflict=await signReport(key,999000,now,webcrypto);
  assert.equal((await hourlyRateSeries([recent,conflict],recent.report.identity,now,webcrypto)).at(-1).rateHs,null);
 });
