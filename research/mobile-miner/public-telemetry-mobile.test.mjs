@@ -73,3 +73,34 @@ test("public monitor excludes conflicting identities and bounds inputs",async()=
  await assert.rejects(summarizePublicReports(Array(9).fill(null),1000,webcrypto));
  await assert.rejects(summarizePublicReports([Array(2049).fill(first)],1000,webcrypto));
 });
+
+import {summarizeDeviceClaims} from "./public-monitor-model.mjs";
+test("device attribution is separate from verified delayed rewards and reorgs",async()=>{
+ const key=await createIdentity(webcrypto),other=await createIdentity(webcrypto);
+ const hex=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
+ const address="a".repeat(64), genesis="c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389";
+ const id1="b".repeat(64),id2="c".repeat(64),orphan="d".repeat(64);
+ async function claim(k,block_id){
+   const report={schema:1,genesis,identity:hex(await webcrypto.subtle.exportKey("raw",k.publicKey)),block_id,address};
+   const payload=new TextEncoder().encode("MAXSAVE/device-block-claim/v1\0"+JSON.stringify(report,Object.keys(report).sort()));
+   return {report,signature:hex(await webcrypto.subtle.sign("Ed25519",k.privateKey,payload))};
+ }
+ const entries=new Map([
+  [genesis,{id:genesis,parent:null,height:0,state:{issued:0n}}],
+  [id1,{id:id1,parent:genesis,height:1,timestamp:1000n,state:{issued:0n,pendingMiner:address}}],
+  [id2,{id:id2,parent:id1,height:2,timestamp:1060n,state:{issued:34950000n,pendingMiner:address}}],
+  [orphan,{id:orphan,parent:id1,height:2,timestamp:1070n,state:{issued:0n,pendingMiner:address}}]
+ ]);
+ const claims=[await claim(key,id1),await claim(key,id2),await claim(other,orphan)];
+ const chain={entries,tip:id2};
+ let rows=await summarizeDeviceClaims(chain,address,claims,webcrypto);
+ assert.deepEqual(rows.map(r=>[r.blockId,r.rewardAtoms]),[[id2,null],[id1,34950000n]]);
+ assert.equal(rows[1].deviceVerified,false);
+ assert.equal(rows[1].ledgerVerified,true);
+ rows=await summarizeDeviceClaims(chain,address,[...claims,await claim(other,id1)],webcrypto);
+ assert.equal(rows[1].claimedIdentity,null);
+ assert.equal(rows[1].rewardAtoms,34950000n);
+ chain.tip=orphan;
+ rows=await summarizeDeviceClaims(chain,address,claims,webcrypto);
+ assert.deepEqual(rows.map(r=>[r.blockId,r.rewardAtoms]),[[orphan,null],[id1,0n]]);
+});
