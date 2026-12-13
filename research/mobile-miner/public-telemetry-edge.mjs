@@ -155,7 +155,7 @@ export class PublicTelemetry{
      if(old&&now-old.last_seen<=TTL&&(now-old.last_seen<MIN_INTERVAL||hour<=old.last_hour))
       return {status:429,error:"Report interval not reached"};
      let count=await tx.get("count")||0;
-     if(!old||now-old.last_seen>TTL){
+     if(!old){
       if(count>=MAX_WORKERS)return {status:429,error:"Public telemetry capacity reached"};
       count++;
      }
