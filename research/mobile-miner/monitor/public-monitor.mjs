@@ -1,0 +1,187 @@
+import {verifyReport} from "../public-telemetry-mobile.mjs";
+
+const GENESIS="c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389";
+const RETENTION=7*24*3600,ONLINE=2*3600,REFRESH_MS=3600000,PAGE_SIZE=100;
+const $=id=>document.getElementById(id);
+const number=new Intl.NumberFormat("id-ID");
+const dateTime=new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Jakarta"});
+let statsEtag=null,statsData=null,statsAt=0,reportCursor=null,loading=false,updatedAt=0;
+const seen=new Set();
+
+function formatAtoms(value){
+ if(typeof value!=="string"||!/^\d{1,40}$/.test(value))return "—";
+ const atoms=BigInt(value),whole=atoms/100000000n;
+ const fraction=(atoms%100000000n).toString().padStart(8,"0").replace(/0+$/,"");
+ return whole.toLocaleString("id-ID")+(fraction?","+fraction:"")+" MSV";
+}
+function formatRateMilli(value){
+ if(typeof value!=="string"||!/^\d{1,40}$/.test(value))return "—";
+ const milli=BigInt(value),whole=milli/1000n;
+ const fraction=(milli%1000n).toString().padStart(3,"0").replace(/0+$/,"");
+ return whole.toLocaleString("id-ID")+(fraction?","+fraction:"")+" H/s";
+}
+function validStats(v){
+ return v?.schema===1&&v.genesis===GENESIS&&typeof v.tip==="string"&&/^[a-f0-9]{64}$/.test(v.tip)&&
+  Number.isSafeInteger(v.height)&&v.height>=0&&Number.isSafeInteger(v.timestamp)&&v.timestamp>=0&&
+  typeof v.issued_atoms==="string"&&/^\d{1,40}$/.test(v.issued_atoms)&&
+  Number.isSafeInteger(v.sample_blocks)&&v.sample_blocks>=0&&v.sample_blocks<=256&&
+  Number.isSafeInteger(v.sample_seconds)&&v.sample_seconds>=0&&
+  (v.hashrate_hs===null||(typeof v.hashrate_hs==="number"&&Number.isFinite(v.hashrate_hs)&&v.hashrate_hs>=0))&&
+  v.source==="node-reported"&&v.ledger_authority===false;
+}
+function showStats(v,cached=false){
+ $("global-blocks").textContent=number.format(v.height);
+ $("global-reward").textContent=formatAtoms(v.issued_atoms);
+ $("global-hashrate").textContent=v.hashrate_hs===null?"—":number.format(Math.round(v.hashrate_hs))+" H/s";
+ $("network-tip").textContent="Tip "+v.tip.slice(0,12)+"… · "+dateTime.format(v.timestamp*1000)+" WIB";
+ $("network-source").textContent=(cached?"Cache lokal · ":"")+"Snapshot node · "+number.format(v.sample_blocks)+" blok sampel · "+number.format(Math.round(v.sample_seconds/60))+" menit. Bukan verifikasi independen oleh browser.";
+}
+async function refreshStats(signal){
+ const headers=statsEtag?{"If-None-Match":statsEtag}:{};
+ const response=await fetch("/backup/api/v2/monitor-stats",{headers,cache:"no-store",credentials:"omit",redirect:"error",signal});
+ if(response.status===304){
+  if(!statsData||!statsEtag||response.headers.get("ETag")!==statsEtag)throw Error("Conditional snapshot mismatch");
+ }else{
+  if(!response.ok)throw Error("Node statistics HTTP "+response.status);
+  const raw=await response.text();if(raw.length>8192)throw Error("Node statistics too large");
+  const value=JSON.parse(raw);if(!validStats(value))throw Error("Invalid node statistics");
+  statsData=value;statsEtag=response.headers.get("ETag");
+ }
+ statsAt=Date.now();showStats(statsData,false);
+ try{localStorage.setItem("maxsave-public-monitor-stats-v1",JSON.stringify({data:statsData,etag:statsEtag,at:statsAt}));}catch{}
+}
+function restoreStats(){
+ try{
+  const raw=localStorage.getItem("maxsave-public-monitor-stats-v1");
+  if(!raw||raw.length>8192)return;
+  const saved=JSON.parse(raw);
+  if(validStats(saved.data)&&Number.isSafeInteger(saved.at)&&saved.at<=Date.now()&&Date.now()-saved.at<=RETENTION*1000){
+   statsData=saved.data;statsEtag=typeof saved.etag==="string"?saved.etag:null;statsAt=saved.at;showStats(statsData,true);
+  }
+ }catch{}
+}
+async function readReports(cursor,signal){
+ const url=new URL("/telemetry/v1/reports",location.origin);url.searchParams.set("limit",String(PAGE_SIZE));
+ if(cursor)url.searchParams.set("after",cursor);
+ const response=await fetch(url,{cache:"no-store",credentials:"omit",redirect:"error",signal});
+ if(!response.ok)throw Error("Public telemetry HTTP "+response.status);
+ const raw=await response.text();if(raw.length>262144)throw Error("Public telemetry page too large");
+ const data=JSON.parse(raw),now=Math.floor(Date.now()/1000);
+ if(data?.schema!==1||data.genesis!==GENESIS||data.source!=="miner-reported"||data.ledger_authority!==false||
+  data.retention_seconds!==RETENTION||!Number.isSafeInteger(data.observed_identities)||data.observed_identities<0||
+  !Number.isSafeInteger(data.active_identities)||data.active_identities<0||data.active_identities>data.observed_identities||
+  typeof data.rate_milli_hs!=="string"||!/^\d{1,40}$/.test(data.rate_milli_hs)||
+  !Array.isArray(data.reports)||data.reports.length>PAGE_SIZE||
+  (data.next_cursor!==null&&(typeof data.next_cursor!=="string"||!/^[a-f0-9]{64}$/.test(data.next_cursor))))throw Error("Invalid public telemetry page");
+ const valid=[];
+ for(const envelope of data.reports){
+  const stamp=envelope?.report?.timestamp;
+  if(!Number.isSafeInteger(stamp)||stamp>now+300||now-stamp>RETENTION||!await verifyReport(envelope,stamp))continue;
+  if(seen.has(envelope.report.identity))continue;
+  seen.add(envelope.report.identity);valid.push(envelope);
+ }
+ return {data,valid};
+}
+function workerRow(envelope){
+ const r=envelope.report,now=Math.floor(Date.now()/1000);
+ const li=document.createElement("li");li.className="worker-row";
+ const top=document.createElement("div");top.className="worker-top";
+ const name=document.createElement("strong");name.textContent=r.device;
+ const state=document.createElement("span");state.className="worker-state";
+ const active=now-r.timestamp<=ONLINE;
+ state.textContent=active?"Aktif · laporan ≤2 jam":"Riwayat · "+dateTime.format(r.timestamp*1000)+" WIB";
+ state.dataset.active=String(active);
+ top.append(name,state);
+ const identity=document.createElement("p");identity.className="worker-identity";identity.textContent="Perangkat "+r.identity.slice(0,12)+"…";
+ const rate=document.createElement("p");rate.className="worker-rate";rate.textContent=formatRateMilli(String(r.rate_milli_hs));
+ const actions=document.createElement("div");actions.className="worker-actions";
+ const historyButton=document.createElement("button");historyButton.type="button";historyButton.textContent="Riwayat 7 hari";
+ const history=document.createElement("div");history.className="worker-history";history.hidden=true;
+ historyButton.addEventListener("click",async()=>{
+  if(!history.hidden){history.hidden=true;historyButton.textContent="Riwayat 7 hari";return;}
+  history.hidden=false;history.textContent="Memuat riwayat…";historyButton.disabled=true;
+  try{await loadHistory(r.identity,history);historyButton.textContent="Tutup riwayat";}
+  catch{history.textContent="Riwayat perangkat belum tersedia.";}
+  finally{historyButton.disabled=false;}
+ });
+ actions.append(historyButton);li.append(top,identity,rate,actions,history);return li;
+}
+async function loadHistory(identity,container){
+ const response=await fetch("/telemetry/v1/history?identity="+encodeURIComponent(identity),{cache:"no-store",credentials:"omit",redirect:"error"});
+ if(!response.ok)throw Error("History unavailable");
+ const raw=await response.text();if(raw.length>262144)throw Error("History too large");
+ const data=JSON.parse(raw),now=Math.floor(Date.now()/1000);
+ if(data?.schema!==1||data.genesis!==GENESIS||data.identity!==identity||data.retention_seconds!==RETENTION||
+  !Array.isArray(data.samples)||data.samples.length>168)throw Error("Invalid history");
+ const samples=[];
+ for(const item of data.samples){
+  const stamp=item?.timestamp,envelope=item?.envelope;
+  if(!Number.isSafeInteger(stamp)||!envelope?.report||envelope.report.identity!==identity||
+   envelope.report.timestamp!==stamp||now-stamp>RETENTION||!await verifyReport(envelope,stamp))continue;
+  samples.push({timestamp:stamp,rate:envelope.report.rate_milli_hs});
+ }
+ const max=samples.reduce((m,x)=>Math.max(m,Number(x.rate)),0);
+ const chart=document.createElement("div");chart.className="history-bars";chart.setAttribute("aria-label","Hashrate per jam selama tujuh hari");
+ const byHour=new Map(samples.map(x=>[Math.floor(x.timestamp/3600),x]));
+ const end=Math.floor(now/3600);
+ for(let i=167;i>=0;i--){
+  const hour=end-i,item=byHour.get(hour),bar=document.createElement("span");
+  bar.className=item?"history-bar":"history-gap";
+  if(item){
+   const value=Number(item.rate)/1000,percent=max?Math.max(3,Math.round(value/(max/1000)*100)):3;
+   bar.style.height=percent+"%";
+   bar.title=dateTime.format(item.timestamp*1000)+" · "+formatRateMilli(item.rate);
+  }else{bar.style.height="2px";bar.title="Tidak ada laporan";}
+  chart.append(bar);
+ }
+ const caption=document.createElement("p");caption.className="details";caption.textContent=samples.length+" sampel jam dari maksimum 168. Jam tanpa laporan ditampilkan sebagai celah, bukan 0 H/s.";
+ container.replaceChildren(chart,caption);
+}
+async function loadFirstPage(signal){
+ seen.clear();reportCursor=null;$("worker-list").replaceChildren();
+ const {data,valid}=await readReports(null,signal);
+ $("worker-count").textContent=number.format(data.observed_identities);
+ $("worker-active").textContent=number.format(data.active_identities);
+ $("worker-hashrate").textContent=formatRateMilli(data.rate_milli_hs);
+ for(const envelope of valid)$("worker-list").append(workerRow(envelope));
+ reportCursor=data.next_cursor;
+ $("load-more").hidden=!reportCursor;
+ $("worker-status").textContent=valid.length
+  ? "Menampilkan "+number.format(valid.length)+" perangkat pertama · riwayat disimpan maksimal tujuh hari."
+  : "Belum ada perangkat yang mengirim telemetry publik. Miner MAXSAVE yang sudah diperbarui akan tampil otomatis.";
+}
+async function loadMore(){
+ if(!reportCursor||loading)return;
+ loading=true;$("load-more").disabled=true;
+ const controller=new AbortController();
+ try{
+  const {data,valid}=await readReports(reportCursor,controller.signal);
+  for(const envelope of valid)$("worker-list").append(workerRow(envelope));
+  reportCursor=data.next_cursor;$("load-more").hidden=!reportCursor;
+  $("worker-status").textContent="Menampilkan "+number.format($("worker-list").children.length)+" dari "+number.format(data.observed_identities)+" perangkat teramati.";
+ }catch{$("worker-status").textContent="Halaman berikutnya belum tersedia. Coba Perbarui.";}
+ finally{loading=false;$("load-more").disabled=false;}
+}
+async function refresh(force=false){
+ if(loading||document.hidden||!navigator.onLine)return;
+ loading=true;$("refresh").disabled=true;
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+ try{
+  const results=await Promise.allSettled([refreshStats(controller.signal),loadFirstPage(controller.signal)]);
+  if(results[0].status==="rejected"){
+   if(statsData)showStats(statsData,true);
+   $("network-status").textContent="Statistik blockchain belum diperbarui; "+(statsData?"menampilkan cache terakhir.":"data node belum tersedia.");
+  }else $("network-status").textContent="Snapshot node diperbarui · "+dateTime.format(statsAt)+" WIB.";
+  if(results[1].status==="rejected")$("worker-status").textContent="Telemetry publik belum tersedia. Mining tidak terpengaruh.";
+  updatedAt=Date.now();
+ }finally{
+  clearTimeout(timer);loading=false;$("refresh").disabled=false;
+ }
+}
+restoreStats();
+$("refresh").addEventListener("click",()=>void refresh(true));
+$("load-more").addEventListener("click",()=>void loadMore());
+setInterval(()=>{if(Date.now()-updatedAt>=REFRESH_MS)void refresh();},60000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-updatedAt>=REFRESH_MS)void refresh();});
+window.addEventListener("online",()=>void refresh());
+void refresh(true);
