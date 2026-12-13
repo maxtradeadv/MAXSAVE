@@ -102,3 +102,5 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 /* Native progress bars: measured share, no animation or extra requests. */
 .worker-rate-share { display: block; width: 100%; height: 9px; margin: 6px 0 0; accent-color: var(--blocks); }
 .worker-share-label { display: block; margin: 2px 0 10px; font-size: .75rem; }
+
+#private-worker-settings summary { cursor: pointer; color: var(--muted); font-size: .875rem; font-weight: 620; }
