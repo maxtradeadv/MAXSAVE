@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import secrets
+import sqlite3
 import os
 import re
 import time
@@ -198,3 +199,68 @@ def merge_signed_snapshots(snapshots, now, capacity=65536):
     rows=[v[1] for _,v in sorted(selected.items()) if not v[2]]
     return dict(source="miner-reported",ledger_authority=False,observed_identities=len(rows),
                 rate_milli_hs=sum(r["rate_milli_hs"] for r in rows),conflicts=sum(v[2] for v in selected.values()),workers=rows)
+
+class DiskRelayStore:
+    """Local disk-backed shard; bounded admission and indexed cursor pagination.
+
+    Not a distributed database or public service. Single operator owns each
+    database. Keep original signed reports for independent aggregation.
+    """
+    def __init__(self, path, gate, capacity=65536, shard=0, shard_count=1):
+        if type(capacity) is not int or not 1<=capacity<=1000000 or type(shard_count) is not int or not 1<=shard_count<=256 or type(shard) is not int or not 0<=shard<shard_count:
+            raise ValueError("invalid shard configuration")
+        self.capacity,self.shard,self.shard_count,self.gate=capacity,shard,shard_count,gate
+        self.db=sqlite3.connect(path,timeout=5,isolation_level=None)
+        try:
+            self.db.execute("PRAGMA journal_mode=WAL")
+            self.db.execute("PRAGMA synchronous=FULL")
+            self.db.execute("CREATE TABLE IF NOT EXISTS telemetry_config (id INTEGER PRIMARY KEY CHECK(id=1), shard INTEGER NOT NULL, shard_count INTEGER NOT NULL)")
+            self.db.execute("INSERT OR IGNORE INTO telemetry_config VALUES(1,?,?)",(shard,shard_count))
+            if self.db.execute("SELECT shard,shard_count FROM telemetry_config WHERE id=1").fetchone()!=(shard,shard_count):
+                raise ValueError("shard configuration mismatch")
+            self.db.execute("CREATE TABLE IF NOT EXISTS reports (identity TEXT PRIMARY KEY, stamp INTEGER NOT NULL, envelope BLOB NOT NULL) WITHOUT ROWID")
+            self.db.execute("CREATE INDEX IF NOT EXISTS reports_stamp ON reports(stamp)")
+        except Exception:
+            self.db.close()
+            raise
+
+    def close(self):
+        self.db.close()
+
+    def owns(self, worker):
+        return int(worker[:8],16)%self.shard_count==self.shard
+
+    def ingest(self, raw, challenge, nonce, now):
+        if not self.gate.accepts(raw,challenge,nonce,now):
+            return False
+        try:
+            envelope=json.loads(raw)
+        except (ValueError,RecursionError):
+            return False
+        if not verify(envelope,now):
+            return False
+        r=envelope["report"]
+        if not self.owns(r["identity"]):
+            return False
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            self.db.execute("DELETE FROM reports WHERE stamp<=?",(now-900,))
+            old=self.db.execute("SELECT stamp FROM reports WHERE identity=?",(r["identity"],)).fetchone()
+            accepted=not (old and r["timestamp"]-old[0]<60)
+            if accepted and old is None:
+                accepted=self.db.execute("SELECT COUNT(*) FROM reports").fetchone()[0]<self.capacity
+            if accepted:
+                self.db.execute("INSERT INTO reports VALUES(?,?,?) ON CONFLICT(identity) DO UPDATE SET stamp=excluded.stamp,envelope=excluded.envelope",(r["identity"],r["timestamp"],raw))
+            self.db.execute("COMMIT")
+            return accepted
+        except Exception:
+            self.db.execute("ROLLBACK")
+            raise
+
+    def page(self, now, after="", limit=128):
+        """Bounded, non-atomic live page; consumers must deduplicate across pages."""
+        if not isinstance(after,str) or (after and not HEX.fullmatch(after)) or type(limit) is not int or not 1<=limit<=256:
+            raise ValueError("invalid cursor or page size")
+        rows=self.db.execute("SELECT identity,envelope FROM reports WHERE identity>? AND stamp>=? AND stamp<=? ORDER BY identity LIMIT ?",(after,now-300,now+300,limit+1)).fetchall()
+        return dict(reports=[json.loads(raw) for _,raw in rows[:limit]],
+                    next_cursor=rows[limit-1][0] if len(rows)>limit else None)
