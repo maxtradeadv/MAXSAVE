@@ -15,7 +15,10 @@ from cryptography.exceptions import InvalidSignature
 DOMAIN = b"MAXSAVE/public-telemetry/v1\x00"
 GENESIS = "c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389"
 HEX = re.compile(r"[0-9a-f]{64}")
-FIELDS = {"schema", "genesis", "identity", "timestamp", "rate_milli_hs", "source", "ledger_authority"}
+FIELDS = {"schema", "genesis", "identity", "timestamp", "rate_milli_hs", "device", "source", "ledger_authority"}
+DEVICES = {"iMac", "MacBook", "macOS", "Windows", "Linux", "Android", "iPhone", "iPad", "iOS", "Other"}
+RETENTION_SECONDS = 7 * 24 * 3600
+MIN_INTERVAL = 3300
 
 def identity(path):
     """Create a dedicated local identity without registration; never read wallet keys."""
@@ -37,10 +40,12 @@ def identity(path):
 def canonical(report):
     return DOMAIN + json.dumps(report, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
 
-def sign(key, rate_milli_hs, timestamp=None):
+def sign(key, rate_milli_hs, timestamp=None, device="Desktop"):
+    if device not in DEVICES:
+        raise ValueError("invalid device label")
     report = dict(schema=1, genesis=GENESIS, identity=key.public_key().public_bytes_raw().hex(),
                   timestamp=int(time.time()) if timestamp is None else timestamp,
-                  rate_milli_hs=rate_milli_hs, source="miner-reported", ledger_authority=False)
+                  rate_milli_hs=rate_milli_hs, device=device, source="miner-reported", ledger_authority=False)
     return dict(report=report, signature=key.sign(canonical(report)).hex())
 
 def verify(envelope, now):
@@ -53,7 +58,7 @@ def verify(envelope, now):
         not isinstance(r["identity"],str) or not HEX.fullmatch(r["identity"]) or
         type(r["timestamp"]) is not int or abs(now-r["timestamp"]) > 300 or
         type(r["rate_milli_hs"]) is not int or not 0 <= r["rate_milli_hs"] <= 10**15 or
-        r["source"] != "miner-reported" or r["ledger_authority"] is not False):
+        r["device"] not in DEVICES or r["source"] != "miner-reported" or r["ledger_authority"] is not False):
         return False
     try:
         Ed25519PublicKey.from_public_bytes(bytes.fromhex(r["identity"])).verify(bytes.fromhex(sig),canonical(r))
@@ -78,9 +83,9 @@ class ResearchStore:
         if not verify(envelope,now):
             return False
         r=envelope["report"]
-        self.rows={k:v for k,v in self.rows.items() if now-v["timestamp"]<900}
+        self.rows={k:v for k,v in self.rows.items() if now-v["timestamp"]<RETENTION_SECONDS}
         old=self.rows.get(r["identity"])
-        if old and r["timestamp"]-old["timestamp"]<60:
+        if old and (r["timestamp"]<=old["timestamp"] or r["timestamp"]-old["timestamp"]<MIN_INTERVAL or r["timestamp"]//3600<=old["timestamp"]//3600):
             return False
         if old is None and len(self.rows)>=self.capacity:
             return False
@@ -183,9 +188,10 @@ def merge_signed_snapshots(snapshots, now, capacity=65536):
         if not isinstance(snapshot,list) or len(snapshot)>capacity:
             raise ValueError("snapshot exceeds budget")
         for envelope in snapshot:
-            if not verify(envelope,now):
+            r=envelope.get("report",{}) if isinstance(envelope,dict) else {}
+            stamp=r.get("timestamp")
+            if type(stamp) is not int or stamp>now+300 or now-stamp>RETENTION_SECONDS or not verify(envelope,stamp):
                 continue
-            r=envelope["report"]
             k=r["identity"]
             previous=selected.get(k)
             if previous is None:
@@ -220,6 +226,8 @@ class DiskRelayStore:
                 raise ValueError("shard configuration mismatch")
             self.db.execute("CREATE TABLE IF NOT EXISTS reports (identity TEXT PRIMARY KEY, stamp INTEGER NOT NULL, envelope BLOB NOT NULL) WITHOUT ROWID")
             self.db.execute("CREATE INDEX IF NOT EXISTS reports_stamp ON reports(stamp)")
+            self.db.execute("CREATE TABLE IF NOT EXISTS report_history (identity TEXT NOT NULL, hour INTEGER NOT NULL, stamp INTEGER NOT NULL, envelope BLOB NOT NULL, PRIMARY KEY(identity,hour)) WITHOUT ROWID")
+            self.db.execute("CREATE INDEX IF NOT EXISTS report_history_stamp ON report_history(stamp)")
             # Migration is atomic. Count existing rows once, then maintain the
             # counter in the same transaction as inserts/deletes.
             self.db.execute("BEGIN IMMEDIATE")
@@ -253,13 +261,19 @@ class DiskRelayStore:
             return False
         self.db.execute("BEGIN IMMEDIATE")
         try:
-            self.db.execute("DELETE FROM reports WHERE identity IN (SELECT identity FROM reports WHERE stamp<=? ORDER BY stamp LIMIT 256)",(now-900,))
+            self.db.execute("DELETE FROM report_history WHERE rowid IN (SELECT rowid FROM report_history WHERE stamp<=? LIMIT 512)",(now-RETENTION_SECONDS,))
+            self.db.execute("DELETE FROM reports WHERE identity IN (SELECT identity FROM reports WHERE stamp<=? ORDER BY stamp LIMIT 256)",(now-RETENTION_SECONDS,))
             old=self.db.execute("SELECT stamp FROM reports WHERE identity=?",(r["identity"],)).fetchone()
-            accepted=not (old and r["timestamp"]-old[0]<60)
+            if old and now-old[0]>RETENTION_SECONDS:
+                self.db.execute("DELETE FROM reports WHERE identity=?",(r["identity"],))
+                old=None
+            hour=now//3600
+            accepted=not (old and (now-old[0]<MIN_INTERVAL or hour<=old[0]//3600))
             if accepted and old is None:
                 accepted=self.db.execute("SELECT count FROM report_count WHERE id=1").fetchone()[0]<self.capacity
             if accepted:
                 self.db.execute("INSERT INTO reports VALUES(?,?,?) ON CONFLICT(identity) DO UPDATE SET stamp=excluded.stamp,envelope=excluded.envelope",(r["identity"],r["timestamp"],raw))
+                self.db.execute("INSERT OR REPLACE INTO report_history VALUES(?,?,?,?)",(r["identity"],hour,r["timestamp"],raw))
             self.db.execute("COMMIT")
             return accepted
         except Exception:
@@ -270,9 +284,15 @@ class DiskRelayStore:
         """Bounded, non-atomic live page; consumers must deduplicate across pages."""
         if not isinstance(after,str) or (after and not HEX.fullmatch(after)) or type(limit) is not int or not 1<=limit<=256:
             raise ValueError("invalid cursor or page size")
-        rows=self.db.execute("SELECT identity,envelope FROM reports WHERE identity>? AND stamp>=? AND stamp<=? ORDER BY identity LIMIT ?",(after,now-300,now+300,limit+1)).fetchall()
+        rows=self.db.execute("SELECT identity,envelope FROM reports WHERE identity>? AND stamp>=? AND stamp<=? ORDER BY identity LIMIT ?",(after,now-RETENTION_SECONDS,now+300,limit+1)).fetchall()
         return dict(reports=[json.loads(raw) for _,raw in rows[:limit]],
                     next_cursor=rows[limit-1][0] if len(rows)>limit else None)
+
+    def history(self, identity, now):
+        if not isinstance(identity,str) or not HEX.fullmatch(identity):
+            raise ValueError("invalid identity")
+        rows=self.db.execute("SELECT stamp,envelope FROM report_history WHERE identity=? AND stamp>=? ORDER BY hour",(identity,now-RETENTION_SECONDS)).fetchall()
+        return [dict(timestamp=stamp,envelope=json.loads(raw)) for stamp,raw in rows[-168:]]
 
 DISCOVERY_DOMAIN=b"MAXSAVE/telemetry-relay/v1\x00"
 
@@ -351,11 +371,14 @@ class DesktopReporter:
     must implement bounded timeouts; no real network transport is installed here.
     """
     def __init__(self, key, seeds, transport, clock=time.time, monotonic=time.monotonic,
-                 max_attempts=262144):
+                 max_attempts=262144, device="Desktop"):
         import queue
         import threading
         self.key=key
         self.worker=key.public_key().public_bytes_raw().hex()
+        if device not in DEVICES:
+            raise ValueError("invalid device label")
+        self.device=device
         self.seeds=relay_seeds(seeds)
         self.transport=transport
         self.clock,self.monotonic=clock,monotonic
@@ -387,7 +410,7 @@ class DesktopReporter:
         descriptors=discover_relays(self.seeds,self.transport.descriptor,now)
         # Try all compatible candidates but stop after two successful replicas.
         candidates=select_relays(self.worker,descriptors,replicas=8)
-        raw=json.dumps(sign(self.key,rate_milli_hs,now),sort_keys=True,separators=(",",":")).encode("ascii")
+        raw=json.dumps(sign(self.key,rate_milli_hs,now,self.device),sort_keys=True,separators=(",",":")).encode("ascii")
         accepted=[]
         remaining=self.max_attempts
         for origin in candidates:
