@@ -99,8 +99,8 @@ export async function summarizeDeviceClaims(chain,address,claims,crypto=globalTh
   let entry=chain.entries.get(chain.tip),successor=null;
   if(!entry)throw Error("Missing active tip");
   while(entry.parent){
-    if(entry.state?.pendingMiner===address&&candidates.has(entry.id)){
-      const ids=[...candidates.get(entry.id)];
+    if(entry.state?.pendingMiner===address){
+      const ids=[...(candidates.get(entry.id)??[])];
       let reward=null;
       if(successor){
         if(typeof successor.state?.issued!=="bigint"||typeof entry.state?.issued!=="bigint"||successor.state.issued<entry.state.issued)
@@ -109,7 +109,7 @@ export async function summarizeDeviceClaims(chain,address,claims,crypto=globalTh
       }
       history.push({blockId:entry.id,height:entry.height,timestamp:entry.timestamp,rewardAtoms:reward,
         claimedIdentity:ids.length===1?ids[0]:null,
-        attribution:ids.length===1?"device-reported":"conflicting-claims",
+        attribution:ids.length===1?"device-reported":ids.length?"conflicting-claims":"unknown",
         ledgerVerified:true,deviceVerified:false});
     }
     successor=entry;
@@ -117,4 +117,27 @@ export async function summarizeDeviceClaims(chain,address,claims,crypto=globalTh
     if(!entry)throw Error("Incomplete active chain");
   }
   return history;
+}
+
+// Historic samples are verified against their own signed observation timestamp;
+// this does not mean the reported rate was physically measured. Missing hours
+// stay null rather than implying zero hashrate.
+export async function hourlyRateSeries(envelopes,identity,now,crypto=globalThis.crypto){
+  if(typeof identity!=="string"||!claimHex.test(identity)||!Number.isSafeInteger(now)||now<0||
+     !Array.isArray(envelopes)||envelopes.length>2048)throw Error("Invalid history");
+  const end=Math.floor(now/3600),start=end-167;
+  const selected=new Map();
+  for(const envelope of envelopes){
+    const r=envelope?.report;
+    if(!r||r.identity!==identity||!Number.isSafeInteger(r.timestamp)||r.timestamp<0||r.timestamp>now)continue;
+    const hour=Math.floor(r.timestamp/3600);
+    if(hour<start||hour>end||!await verifyReport(envelope,r.timestamp,crypto))continue;
+    const old=selected.get(hour);
+    if(!old)selected.set(hour,{stamp:r.timestamp,rate:r.rate_milli_hs,conflict:false});
+    else if(r.timestamp!==old.stamp||r.rate_milli_hs!==old.rate)old.conflict=true;
+  }
+  return Array.from({length:168},(_,i)=>{
+    const hour=start+i,entry=selected.get(hour);
+    return {timestamp:hour*3600,rateHs:entry&&!entry.conflict?entry.rate/1000:null};
+  });
 }
