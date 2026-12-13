@@ -149,7 +149,7 @@ test("browser public telemetry sends pseudonymous signed reports without wallet 
   }
   throw Error("Unexpected route");
  };
- assert.equal(await publishReport(key,456000,"iMac",{crypto:webcrypto,fetchImpl,clock:()=>100000000,maxAttempts:1}),true);
+ assert.equal(await publishReport(key,456000,"iMac",{crypto:webcrypto,fetchImpl,clock:()=>100000000,maxAttempts:1,relays:["/telemetry/v1"]}),true);
  assert.deepEqual(calls.map(x=>x.url),["/telemetry/v1/challenge","/telemetry/v1/submit"]);
  assert.equal(detectDeviceLabel({platform:"iPhone"}),"iPhone");
 });
