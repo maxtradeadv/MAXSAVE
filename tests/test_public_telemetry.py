@@ -438,3 +438,27 @@ class PublicTelemetryTests(unittest.TestCase):
             response.getheader.side_effect=lambda name,default=None:{"Content-Type":"application/json","Content-Length":"2"}.get(name,default)
             response.read.return_value=b"{}"
             self.assertEqual(client.descriptor("https://relay.example"),b"{}")
+
+    def test_trial_export_contains_only_signed_matching_wallet_claims(self):
+        path=Path(__file__).resolve().parents[1]/"research/mobile-miner/export-device-claims.py"
+        spec=importlib.util.spec_from_file_location("trial_export",path)
+        exporter=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(exporter)
+        h=exporter.history
+        key=protocol.Ed25519PrivateKey.generate()
+        with tempfile.TemporaryDirectory() as directory:
+            database=Path(directory)/"claims.sqlite3"
+            store=h.HourlyHistory(database)
+            claim=h.sign_block_claim(key,"a"*64,"b"*64)
+            try:
+                self.assertTrue(store.ingest_claim(claim))
+                self.assertTrue(store.ingest_claim(h.sign_block_claim(key,"c"*64,"d"*64)))
+                bundle=exporter.export_claims(database,"b"*64)
+                self.assertEqual(bundle,{"schema":1,"genesis":protocol.GENESIS,"address":"b"*64,"claims":[claim]})
+                self.assertEqual(exporter.export_claims(database,"e"*64)["claims"],[])
+                store.db.execute("UPDATE claims SET envelope=? WHERE block_id=?",(b"{}", "a"*64))
+                store.db.commit()
+                with self.assertRaises(ValueError):
+                    exporter.export_claims(database,"b"*64)
+            finally:
+                store.close()
