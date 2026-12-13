@@ -26,9 +26,9 @@ async function run(){
   const iPhone=await signReport(phone,300000,now-3*3600,webcrypto,"iPhone",other);
   const reports=[iMac,iPhone];
   const history=[];
-  for(let i=0;i<168;i++){
-   const stamp=now-(167-i)*3600;
-   history.push({timestamp:stamp,envelope:i===167?iMac:await signReport(mac,450000+i*1000,stamp,webcrypto,"iMac",wallet)});
+  for(let i=0;i<72;i++){
+   const stamp=now-(71-i)*3600;
+   history.push({timestamp:stamp,envelope:i===71?iMac:await signReport(mac,450000+i*1000,stamp,webcrypto,"iMac",wallet)});
   }
   const requests=[];
   let etagHits=0,legacyNode=false,invalidLegacy=false;
@@ -52,13 +52,13 @@ async function run(){
      source:"node-reported",ledger_authority:false
     }));return;
    }
-   if(url.pathname==="/telemetry/v1/reports"){
+   if(url.pathname==="/telemetry/v1/snapshot"){
     const after=url.searchParams.get("after");
     const filter=url.searchParams.get("wallet");
     const selected=filter?reports.filter(x=>x.report.wallet===filter):reports;
     const page=after?[]:selected;
     res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"}).end(JSON.stringify({
-     schema:1,genesis:GENESIS,source:"miner-reported",ledger_authority:false,retention_seconds:604800,
+     schema:1,genesis:GENESIS,source:"miner-reported",ledger_authority:false,retention_seconds:259200,
      observed_identities:selected.length,active_identities:selected.filter(x=>now-x.report.timestamp<=7200).length,rate_milli_hs:String(selected.filter(x=>now-x.report.timestamp<=7200).reduce((a,x)=>a+x.report.rate_milli_hs,0)),observed_at:now,...(filter?{wallet:filter}:{}),
      reports:page,next_cursor:null
     }));return;
@@ -67,7 +67,7 @@ async function run(){
     const identity=url.searchParams.get("identity");
     const selected=history.filter(x=>x.envelope.report.identity===identity);
     res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({
-     schema:1,genesis:GENESIS,identity,retention_seconds:604800,samples:selected
+     schema:1,genesis:GENESIS,identity,retention_seconds:259200,samples:selected
     }));return;
    }
    const route=url.pathname==="/"||url.pathname==="/monitor/"?url.pathname+"index.html":url.pathname;
@@ -103,9 +103,9 @@ async function run(){
     assert.equal(await page.locator("#wallet-form").count(),0);
     assert.equal(await page.locator("#network-progress").count(),0);
     assert.equal(await page.getByText(/Mode ringan|Mode terverifikasi|Token baca monitoring/).count(),0);
-    await page.getByRole("button",{name:"Riwayat 7 hari"}).first().click();
+    await page.getByRole("button",{name:"Riwayat 3 hari"}).first().click();
     await page.locator(".history-bars").waitFor();
-    assert.equal(await page.locator(".history-bars span").count(),168);
+    assert.equal(await page.locator(".history-bars span").count(),72);
     await page.locator("#mining-wallet").fill(wallet);
     await page.getByRole("button",{name:"Cari perangkat"}).click();
     await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
@@ -116,9 +116,11 @@ async function run(){
     await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
     assert.equal(await page.locator("#worker-list li").count(),2);
     const before=etagHits;
+    const hashRequests=requests.filter(x=>x.startsWith("/telemetry/v1/snapshot")).length;
     await page.getByRole("button",{name:"Perbarui"}).click();
     await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
     assert.ok(etagHits>before);
+    assert.equal(requests.filter(x=>x.startsWith("/telemetry/v1/snapshot")).length,hashRequests);
     legacyNode=true;
     const start=requests.length;
     await page.getByRole("button",{name:"Perbarui"}).click();
@@ -139,10 +141,10 @@ async function run(){
    }finally{await browser.close();}
   }
   assert.ok(requests.some(x=>x.startsWith("/backup/api/v2/monitor-stats")));
-  assert.ok(requests.some(x=>x.startsWith("/telemetry/v1/reports")));
+  assert.ok(requests.some(x=>x.startsWith("/telemetry/v1/snapshot")));
   assert.ok(requests.some(x=>x.startsWith("/telemetry/v1/history")));
   assert.equal(requests.some(x=>x.includes("/api/v2/blocks")||x.includes("/telemetry/v1/challenge")||x.includes("/telemetry/v1/submit")),false);
-  console.log("Public Mining Monitor: no wallet/token UI, lightweight node snapshot, anonymous device list and 168-hour history PASS");
+  console.log("Public Mining Monitor: no wallet/token UI, lightweight node snapshot, anonymous device list and 72-hour history PASS");
  }finally{
   if(server)await new Promise(resolve=>server.close(resolve));
   fs.rmSync(root,{recursive:true,force:true});
