@@ -93,7 +93,11 @@ test("device attribution is separate from verified delayed rewards and reorgs",a
  ]);
  const claims=[await claim(key,id1),await claim(key,id2),await claim(other,orphan)];
  const chain={entries,tip:id2};
- let rows=await summarizeDeviceClaims(chain,address,claims,webcrypto);
+ let rows=await summarizeDeviceClaims(chain,address,[],webcrypto);
+ assert.equal(rows.length,2);
+ assert.equal(rows[1].attribution,"unknown");
+ assert.equal(rows[1].rewardAtoms,34950000n);
+ rows=await summarizeDeviceClaims(chain,address,claims,webcrypto);
  assert.deepEqual(rows.map(r=>[r.blockId,r.rewardAtoms]),[[id2,null],[id1,34950000n]]);
  assert.equal(rows[1].deviceVerified,false);
  assert.equal(rows[1].ledgerVerified,true);
@@ -103,4 +107,21 @@ test("device attribution is separate from verified delayed rewards and reorgs",a
  chain.tip=orphan;
  rows=await summarizeDeviceClaims(chain,address,claims,webcrypto);
  assert.deepEqual(rows.map(r=>[r.blockId,r.rewardAtoms]),[[orphan,null],[id1,0n]]);
+});
+
+import {hourlyRateSeries} from "./public-monitor-model.mjs";
+test("seven-day hourly rate series preserves gaps and rejects expired or conflicting samples",async()=>{
+ const key=await createIdentity(webcrypto);
+ const now=3600*1000;
+ const recent=await signReport(key,456000,now,webcrypto);
+ const previous=await signReport(key,300000,now-7200,webcrypto);
+ const expired=await signReport(key,999000,now-168*3600,webcrypto);
+ const rows=await hourlyRateSeries([recent,previous,expired,recent],recent.report.identity,now,webcrypto);
+ assert.equal(rows.length,168);
+ assert.equal(rows.at(-1).rateHs,456);
+ assert.equal(rows.at(-2).rateHs,null);
+ assert.equal(rows.at(-3).rateHs,300);
+ assert.equal(rows[0].timestamp,now-167*3600);
+ const conflict=await signReport(key,999000,now,webcrypto);
+ assert.equal((await hourlyRateSeries([recent,conflict],recent.report.identity,now,webcrypto)).at(-1).rateHs,null);
 });
