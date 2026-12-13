@@ -79,7 +79,7 @@ export class PublicTelemetry{
    for(const [key,value] of page){
     if(!value||!Number.isSafeInteger(value.last_seen)||value.last_seen<cutoff){
      const identity=key.slice(4);
-     await this.storage.delete([key,"history:"+identity]);
+     await this.storage.delete([key,"report:"+identity,"history:"+identity]);
      const count=await this.storage.get("count")||0;
      await this.storage.put("count",Math.max(0,count-1));
     }
@@ -163,7 +163,8 @@ export class PublicTelemetry{
      if(!history.some(item=>Math.floor(item.timestamp/3600)===hour))history.push({timestamp:report.timestamp,rate_milli_hs:report.rate_milli_hs,device:report.device,envelope});
      history.sort((a,b)=>a.timestamp-b.timestamp);
      while(history.length>168)history.shift();
-     await tx.put(key,{identity,device:report.device,last_seen:now,last_hour:hour,rate_milli_hs:report.rate_milli_hs,envelope});
+     await tx.put(key,{identity,device:report.device,last_seen:now,last_hour:hour,rate_milli_hs:report.rate_milli_hs});
+     await tx.put("report:"+identity,envelope);
      await tx.put(historyKey,history);
      await tx.put("count",count);
      return {status:200,ok:true};
@@ -183,7 +184,7 @@ export class PublicTelemetry{
     const page=await this.storage.list({prefix:"idx:",startAfter:after?"idx:"+after:undefined,limit:Math.min(1000,limit+1)});
     const all=[...page.entries()].filter(([,value])=>value&&now-value.last_seen<=TTL);
     const selected=all.slice(0,limit);
-    const reports=selected.map(([,value])=>value.envelope);
+    const reports=await Promise.all(selected.map(([,value])=>this.storage.get("report:"+value.identity)));
     const next_cursor=all.length>limit?selected.at(-1)?.[1].identity??null:null;
     return json({schema:1,genesis:GENESIS,source:"miner-reported",ledger_authority:false,retention_seconds:TTL,
       ...summary,observed_at:now,reports,next_cursor});
