@@ -127,21 +127,6 @@ export class PublicTelemetry{
   const signature=await crypto.subtle.sign("Ed25519",key,encoder.encode(DISCOVERY_DOMAIN+sorted(value)));
   return {descriptor:value,signature:hex(signature)};
  }
- async summary(now,prefix="idx:"){
-  let cursor,observed=0,active=0,rate=0n;
-  for(;;){
-   const page=await this.storage.list({prefix,startAfter:cursor,limit:1000});
-   if(!page.size)break;
-   for(const value of page.values()){
-    if(!value||!inWindow(value.last_seen,now))continue;
-    observed++;
-    if(now-value.last_seen<=ONLINE){active++;rate+=BigInt(value.rate_milli_hs);}
-   }
-   cursor=[...page.keys()].at(-1);
-   if(page.size<1000)break;
-  }
-  return {observed_identities:observed,active_identities:active,rate_milli_hs:rate.toString()};
- }
  async hourlySnapshot(now){
   const hour=hourOf(now);
   if(this.snapshot?.hour===hour)return this.snapshot;
@@ -224,7 +209,8 @@ export class PublicTelemetry{
     return json(result.status===200?{accepted:true}:{error:result.error},result.status);
    }catch{return json({error:"Invalid submission"},400);}
   }
-  if(url.pathname==="/telemetry/v1/snapshot"&&request.method==="GET"){
+  // Both public list routes share one hourly snapshot to bound storage reads.
+  if(["/telemetry/v1/snapshot","/telemetry/v1/reports"].includes(url.pathname)&&request.method==="GET"){
    try{
     const allowed=new Set(["after","limit","wallet"]);
     for(const key of url.searchParams.keys())if(!allowed.has(key)||url.searchParams.getAll(key).length!==1)return json({error:"Invalid query"},400);
@@ -236,33 +222,6 @@ export class PublicTelemetry{
     return json({schema:1,genesis:GENESIS,source:"miner-reported",ledger_authority:false,retention_seconds:TTL,
      ...summary,...(wallet?{wallet}:{}),observed_at:snapshot.observed_at,reports:page.slice(0,limit),next_cursor:page.length>limit?page[limit-1].report.identity:null});
    }catch{return json({error:"Telemetry snapshot unavailable"},503);}
-  }
-  if(url.pathname==="/telemetry/v1/reports"&&request.method==="GET"){
-   try{
-    const allowed=new Set(["after","limit","wallet"]);
-    for(const key of url.searchParams.keys())if(!allowed.has(key))return json({error:"Invalid query"},400);
-    const after=url.searchParams.get("after")||"";
-    const limitRaw=url.searchParams.get("limit")||"100";
-    if((after&&!HEX.test(after))||!/^(?:[1-9][0-9]{0,2})$/.test(limitRaw))return json({error:"Invalid cursor"},400);
-    const limit=Number(limitRaw);if(limit>PAGE_MAX)return json({error:"Invalid limit"},400);
-    const wallet=url.searchParams.get("wallet");
-    if(wallet!==null&&!HEX.test(wallet))return json({error:"Invalid wallet"},400);
-    const prefix=wallet?"wallet:"+wallet+":":"idx:";
-    const summary=await this.summary(now,prefix);
-    const all=[];let cursor=after?prefix+after:undefined;
-    while(all.length<=limit){
-     const page=await this.storage.list({prefix,startAfter:cursor,limit:1000});
-     if(!page.size)break;
-     for(const [,value] of page){if(value&&inWindow(value.last_seen,now))all.push(value);if(all.length>limit)break;}
-     cursor=[...page.keys()].at(-1);
-     if(page.size<1000)break;
-    }
-    const selected=all.slice(0,limit);
-    const reports=await Promise.all(selected.map(value=>this.storage.get("report:"+value.identity)));
-    const next_cursor=all.length>limit?selected.at(-1)?.identity??null:null;
-    return json({schema:1,genesis:GENESIS,source:"miner-reported",ledger_authority:false,retention_seconds:TTL,
-      ...summary,...(wallet?{wallet}:{}),observed_at:now,reports,next_cursor});
-   }catch{return json({error:"Telemetry unavailable"},503);}
   }
   if(url.pathname==="/telemetry/v1/history"&&request.method==="GET"){
    const identity=url.searchParams.get("identity")||"";
