@@ -1,0 +1,30 @@
+# MAXSAVE public Mining Monitor
+
+## User experience
+
+- `/monitor/` is a lightweight public dashboard.
+- No wallet address, READ token, account, or manual worker registration is requested.
+- It does not replay blocks or run RandomX verification in the browser.
+- Chain height, issued atoms, and sampled network hashrate come from the node monitor snapshot. The browser labels this `node-reported` and does not claim independent ledger authority.
+- Miner hashrate is a signed report, not proof of work, block acceptance, or balance.
+
+## Device identity and reporting
+
+- Desktop miners create a dedicated Ed25519 telemetry key in their node data directory as `public-telemetry-ed25519.key` (mode 0600).
+- Browser miners create a separate non-extractable Ed25519 identity in IndexedDB.
+- These identities are pseudonymous and are not derived from wallet keys or wallet addresses.
+- Updated desktop and browser miners submit a signed hashrate observation approximately once per hour.
+- Reports include a bounded device-family label, rate, timestamp, network genesis, and a signature.
+- No wallet address, private wallet key, hostname, IP address, or account identifier is included in the report.
+- Reports are admitted with a small bounded challenge, signature verification, and one-report-per-hour identity limit.
+- Each public relay retains up to 168 hourly samples (seven days) and expires older worker records.
+- Desktop and browser clients replicate to both `mobile.maxsave.workers.dev` and `coin.maxsave.workers.dev`. The public monitor merges and deduplicates reports from both relays.
+
+## Limits and rollout
+
+- No per-device registration is required, but a device must run a miner build that includes this reporter before it can appear. Older miners cannot be discovered magically.
+- Device labels are self-reported platform families; they are not hardware attestation.
+- Public hashrate is miner-reported and may be inaccurate or fabricated. It must never be used for consensus, difficulty, reward, wallet balance, or block acceptance.
+- Per-device block/reward attribution is separate and must be based on signed device claims reconciled against the active chain. The public hashrate list alone does not establish who earned a block.
+- The public telemetry relays are optional monitor infrastructure. Their availability does not affect mining, block validation, wallet state, or consensus.
+- Deploy neither Worker until the mobile and coin Worker CI, browser smoke, Python tests, and physical-device failover checks pass.
