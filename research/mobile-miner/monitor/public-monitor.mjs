@@ -7,6 +7,7 @@ const number=new Intl.NumberFormat("id-ID");
 const dateTime=new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Jakarta"});
 let statsEtag=null,statsData=null,statsAt=0,reportCursor=null,loading=false,updatedAt=0;
 const seen=new Set();
+let walletFilter=null;
 const TELEMETRY_RELAYS=["/telemetry/v1",...(location.hostname==="127.0.0.1"||location.hostname==="localhost"?[]:["https://coin.maxsave.workers.dev/telemetry/v1"])];
 async function fetchTelemetry(path,signal){
  let failure=null;
@@ -100,6 +101,8 @@ function restoreStats(){
 async function readReports(cursor,signal){
  const params=new URLSearchParams({limit:String(PAGE_SIZE)});
  if(cursor)params.set("after",cursor);
+ const wallet=walletFilter;
+ if(wallet)params.set("wallet",wallet);
  const now=Math.floor(Date.now()/1000);
  const results=await Promise.allSettled(TELEMETRY_RELAYS.map(async base=>{
   const response=await fetch(base+"/reports?"+params.toString(),{cache:"no-store",credentials:"omit",redirect:"error",signal});
@@ -107,7 +110,7 @@ async function readReports(cursor,signal){
   const raw=await response.text();if(raw.length>262144)throw Error("Public telemetry page too large");
   const data=JSON.parse(raw);
   if(data?.schema!==1||data.genesis!==GENESIS||data.source!=="miner-reported"||data.ledger_authority!==false||
-   data.retention_seconds!==RETENTION||!Number.isSafeInteger(data.observed_identities)||data.observed_identities<0||
+   data.retention_seconds!==RETENTION||(wallet&&data.wallet!==wallet)||!Number.isSafeInteger(data.observed_identities)||data.observed_identities<0||
    !Number.isSafeInteger(data.active_identities)||data.active_identities<0||data.active_identities>data.observed_identities||
    typeof data.rate_milli_hs!=="string"||!/^\d{1,40}$/.test(data.rate_milli_hs)||
    !Array.isArray(data.reports)||data.reports.length>PAGE_SIZE||
@@ -115,7 +118,7 @@ async function readReports(cursor,signal){
   const valid=[];
   for(const envelope of data.reports){
    const stamp=envelope?.report?.timestamp;
-   if(!Number.isSafeInteger(stamp)||stamp>now+300||now-stamp>RETENTION||!await verifyReport(envelope,stamp))continue;
+   if(!Number.isSafeInteger(stamp)||stamp>now+300||now-stamp>RETENTION||(wallet&&envelope?.report?.wallet!==wallet)||!await verifyReport(envelope,stamp))continue;
    valid.push(envelope);
   }
   return {data,valid};
@@ -158,16 +161,17 @@ function workerRow(envelope){
  historyButton.addEventListener("click",async()=>{
   if(!history.hidden){history.hidden=true;historyButton.textContent="Riwayat 7 hari";return;}
   history.hidden=false;history.textContent="Memuat riwayat…";historyButton.disabled=true;
-  try{await loadHistory(r.identity,history);historyButton.textContent="Tutup riwayat";}
+  try{await loadHistory(r.identity,history,r.wallet??null);historyButton.textContent="Tutup riwayat";}
   catch{history.textContent="Riwayat perangkat belum tersedia.";}
   finally{historyButton.disabled=false;}
  });
  actions.append(historyButton);li.append(top,identity,rate,actions,history);return li;
 }
-async function loadHistory(identity,container){
+async function loadHistory(identity,container,wallet){
+ const signal=AbortSignal.timeout(15000);
  const now=Math.floor(Date.now()/1000);
  const results=await Promise.allSettled(TELEMETRY_RELAYS.map(async base=>{
-  const response=await fetch(base+"/history?identity="+encodeURIComponent(identity),{cache:"no-store",credentials:"omit",redirect:"error"});
+  const response=await fetch(base+"/history?identity="+encodeURIComponent(identity),{cache:"no-store",credentials:"omit",redirect:"error",signal});
   if(!response.ok)throw Error("History unavailable");
   const raw=await response.text();if(raw.length>262144)throw Error("History too large");
   const data=JSON.parse(raw);
@@ -181,7 +185,7 @@ async function loadHistory(identity,container){
  for(const item of samplesFrom){
   const stamp=item?.timestamp,envelope=item?.envelope;
   if(!Number.isSafeInteger(stamp)||!envelope?.report||envelope.report.identity!==identity||
-   envelope.report.timestamp!==stamp||now-stamp>RETENTION||stamp>now+300||!await verifyReport(envelope,stamp))continue;
+   (wallet&&envelope.report.wallet!==wallet)||envelope.report.timestamp!==stamp||now-stamp>RETENTION||stamp>now+300||!await verifyReport(envelope,stamp))continue;
   const hour=Math.floor(stamp/3600),old=byHour.get(hour);
   if(!old)byHour.set(hour,envelope);
   else if(old.signature!==envelope.signature)conflicts.add(hour);
@@ -208,6 +212,8 @@ async function loadHistory(identity,container){
 }
 async function loadFirstPage(signal){
  seen.clear();reportCursor=null;$("worker-list").replaceChildren();
+ $("load-more").hidden=true;
+ for(const id of ["worker-count","worker-active","worker-hashrate"])$(id).textContent="—";
  const {data,valid}=await readReports(null,signal);
  $("worker-count").textContent=number.format(data.observed_identities);
  $("worker-active").textContent=number.format(data.active_identities);
@@ -217,23 +223,24 @@ async function loadFirstPage(signal){
  $("load-more").hidden=!reportCursor;
  $("worker-status").textContent=valid.length
   ? "Menampilkan "+number.format(valid.length)+" perangkat pertama · riwayat disimpan maksimal tujuh hari."
-  : "Belum ada perangkat yang mengirim telemetry publik. Miner MAXSAVE yang sudah diperbarui akan tampil otomatis.";
+  : walletFilter?"Belum ada laporan perangkat untuk wallet ini.":"Belum ada perangkat yang mengirim telemetry publik. Miner MAXSAVE yang sudah diperbarui akan tampil otomatis.";
 }
 async function loadMore(){
  if(!reportCursor||loading)return;
  loading=true;$("load-more").disabled=true;
- const controller=new AbortController();
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+ $("wallet-search").disabled=$("wallet-clear").disabled=true;
  try{
   const {data,valid}=await readReports(reportCursor,controller.signal);
   for(const envelope of valid)$("worker-list").append(workerRow(envelope));
   reportCursor=data.next_cursor;$("load-more").hidden=!reportCursor;
   $("worker-status").textContent="Menampilkan "+number.format($("worker-list").children.length)+" dari "+number.format(data.observed_identities)+" perangkat teramati.";
  }catch{$("worker-status").textContent="Halaman berikutnya belum tersedia. Coba Perbarui.";}
- finally{loading=false;$("load-more").disabled=false;}
+ finally{clearTimeout(timer);loading=false;$("load-more").disabled=false;$("wallet-search").disabled=$("wallet-clear").disabled=false;}
 }
 async function refresh(force=false){
  if(loading||document.hidden||!navigator.onLine)return;
- loading=true;$("refresh").disabled=true;
+ loading=true;$("refresh").disabled=true;$("wallet-search").disabled=$("wallet-clear").disabled=true;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
  try{
   const results=await Promise.allSettled([refreshStats(controller.signal),loadFirstPage(controller.signal)]);
@@ -244,10 +251,21 @@ async function refresh(force=false){
   if(results[1].status==="rejected")$("worker-status").textContent="Telemetry publik belum tersedia. Mining tidak terpengaruh.";
   updatedAt=Date.now();
  }finally{
-  clearTimeout(timer);loading=false;$("refresh").disabled=false;
+  clearTimeout(timer);loading=false;$("refresh").disabled=false;$("wallet-search").disabled=$("wallet-clear").disabled=false;
  }
 }
 restoreStats();
+$("wallet-filter").addEventListener("submit",event=>{
+ event.preventDefault();
+ if(loading)return;
+ const address=$("mining-wallet").value.trim();
+ if(address&&!/^[a-f0-9]{64}$/.test(address))return;
+ walletFilter=address||null;void refresh(true);
+});
+$("wallet-clear").addEventListener("click",()=>{
+ if(loading)return;
+ $("mining-wallet").value="";walletFilter=null;void refresh(true);
+});
 $("refresh").addEventListener("click",()=>void refresh(true));
 $("load-more").addEventListener("click",()=>void loadMore());
 setInterval(()=>{if(Date.now()-updatedAt>=REFRESH_MS)void refresh();},60000);
