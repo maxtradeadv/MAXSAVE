@@ -149,8 +149,10 @@ jobs:
             "$GITHUB_WORKSPACE/research/mobile-miner/package-offline.py"
           run_check monitor-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview" \
             "$GITHUB_WORKSPACE/research/mobile-miner/package-offline.py"
-      - name: Validate isolated mobile Worker configuration
-        run: npx --yes wrangler@4.166.0 deploy --config wrangler.mobile.jsonc --dry-run --outdir /tmp/mobile-worker
+      - name: Validate isolated mobile and coin Worker configurations
+        run: |
+          npx --yes wrangler@4.166.0 deploy --config wrangler.mobile.jsonc --dry-run --outdir /tmp/mobile-worker
+          npx --yes wrangler@4.166.0 deploy --config wrangler.jsonc --dry-run --outdir /tmp/coin-worker
       - uses: actions/upload-artifact@v4
         with:
           name: maxsave-mobile-benchmark
