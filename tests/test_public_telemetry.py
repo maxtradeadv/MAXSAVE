@@ -475,3 +475,16 @@ class PublicTelemetryTests(unittest.TestCase):
             with patch.object(runtime,"_load",side_effect=AssertionError("Cloud telemetry initialized")):
                 self.assertIsNone(runtime.create_reporter(directory,allow_cloudflare=False))
             self.assertEqual(list(Path(directory).iterdir()),[])
+
+    def test_public_wallet_association_signed_and_tamper_rejected(self):
+        key=protocol.Ed25519PrivateKey.generate()
+        old=protocol.sign(key,456000,1000)
+        scoped=protocol.sign(key,456000,1000,"iMac","a"*64)
+        self.assertTrue(protocol.verify(old,1000))
+        self.assertTrue(protocol.verify(scoped,1000))
+        self.assertEqual(scoped["report"]["schema"],2)
+        self.assertEqual(scoped["report"]["wallet"],"a"*64)
+        scoped["report"]["wallet"]="b"*64
+        self.assertFalse(protocol.verify(scoped,1000))
+        with self.assertRaises(ValueError):
+            protocol.sign(key,456000,1000,"iMac","not-a-wallet")
