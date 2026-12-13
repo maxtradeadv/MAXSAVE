@@ -7,6 +7,19 @@ const number=new Intl.NumberFormat("id-ID");
 const dateTime=new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Jakarta"});
 let statsEtag=null,statsData=null,statsAt=0,reportCursor=null,loading=false,updatedAt=0;
 const seen=new Set();
+const TELEMETRY_RELAYS=["/telemetry/v1","https://coin.maxsave.workers.dev/telemetry/v1"];
+async function fetchTelemetry(path,signal){
+ let failure=null;
+ for(const base of TELEMETRY_RELAYS){
+  try{
+   const response=await fetch(base+path,{cache:"no-store",credentials:"omit",redirect:"error",signal});
+   if(response.ok)return response;
+   failure=Error("Telemetry HTTP "+response.status);
+  }catch(error){failure=error;}
+  if(signal?.aborted)break;
+ }
+ throw failure||Error("Public telemetry unavailable");
+}
 
 function formatAtoms(value){
  if(typeof value!=="string"||!/^\d{1,40}$/.test(value))return "—";
@@ -61,10 +74,9 @@ function restoreStats(){
  }catch{}
 }
 async function readReports(cursor,signal){
- const url=new URL("/telemetry/v1/reports",location.origin);url.searchParams.set("limit",String(PAGE_SIZE));
- if(cursor)url.searchParams.set("after",cursor);
- const response=await fetch(url,{cache:"no-store",credentials:"omit",redirect:"error",signal});
- if(!response.ok)throw Error("Public telemetry HTTP "+response.status);
+ const params=new URLSearchParams({limit:String(PAGE_SIZE)});
+ if(cursor)params.set("after",cursor);
+ const response=await fetchTelemetry("/reports?"+params.toString(),signal);
  const raw=await response.text();if(raw.length>262144)throw Error("Public telemetry page too large");
  const data=JSON.parse(raw),now=Math.floor(Date.now()/1000);
  if(data?.schema!==1||data.genesis!==GENESIS||data.source!=="miner-reported"||data.ledger_authority!==false||
@@ -107,8 +119,7 @@ function workerRow(envelope){
  actions.append(historyButton);li.append(top,identity,rate,actions,history);return li;
 }
 async function loadHistory(identity,container){
- const response=await fetch("/telemetry/v1/history?identity="+encodeURIComponent(identity),{cache:"no-store",credentials:"omit",redirect:"error"});
- if(!response.ok)throw Error("History unavailable");
+ const response=await fetchTelemetry("/history?identity="+encodeURIComponent(identity));
  const raw=await response.text();if(raw.length>262144)throw Error("History too large");
  const data=JSON.parse(raw),now=Math.floor(Date.now()/1000);
  if(data?.schema!==1||data.genesis!==GENESIS||data.identity!==identity||data.retention_seconds!==RETENTION||
