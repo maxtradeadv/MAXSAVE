@@ -101,18 +101,36 @@ async function localTelemetry(request,env,url) {
  const write=op==="challenge"||op==="submit";
  if (request.method!==(write?"POST":"GET")) return Response.json({error:"Method not allowed"},{status:405});
  if (url.search.length>512||((write||op==="descriptor")&&url.search)) return Response.json({error:"Invalid query"},{status:400});
+ let stage="request-body";
+ let signal;
+ const started=Date.now();
  try {
   const body=write?await limitedBody(request,op==="challenge"?2048:4096):undefined;
   if (body===null||write&&!body.length) return Response.json({error:"Invalid body size"},{status:413});
   const headers={"Authorization":"Bearer "+relay.token,"Accept":"application/json"};
   if (write) headers["Content-Type"]="application/json";
-  const response=await fetch(new URL(url.pathname+url.search,relay.origin),{method:request.method,headers,body,redirect:"error",signal:AbortSignal.timeout(5000)});
+  // Match the known-working backup mining transport, including its timeout.
+  stage="fetch";
+  signal=AbortSignal.timeout(8000);
+  const response=await fetch(new URL(url.pathname+url.search,relay.origin),{method:request.method,headers,body,redirect:"manual",signal});
+  const replyHeaders={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
+  if (response.status>=300&&response.status<400) {
+   return Response.json({error:"Local public telemetry unavailable",reason:"upstream-redirect"},{status:503,headers:replyHeaders});
+  }
+  stage="response-body";
   const result=await limitedBody(response,262144);
-  if (!result||!result.length||response.status>=300&&response.status<400) throw Error("Invalid telemetry response");
-  const value=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(result));
-  return Response.json(value,{status:response.status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
- } catch {
-  return Response.json({error:"Local public telemetry unavailable"},{status:503,headers:{"Cache-Control":"no-store"}});
+  if (!result||!result.length) {
+   return Response.json({error:"Local public telemetry unavailable",reason:"invalid-response-size"},{status:503,headers:replyHeaders});
+  }
+  stage="response-json";
+  // Validate JSON but transmit the original bytes; never copy upstream headers.
+  JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(result));
+  stage="response";
+  return new Response(result,{status:response.status,headers:{...replyHeaders,"Content-Type":"application/json"}});
+ } catch(error) {
+  const reason=signal?.aborted||error?.name==="TimeoutError"?"timeout":stage==="fetch"?"fetch-error":stage;
+  console.warn("MAXSAVE public telemetry forwarding failed",{op,method:request.method,reason,elapsed_ms:Math.max(0,Date.now()-started)});
+  return Response.json({error:"Local public telemetry unavailable",reason},{status:503,headers:{"Cache-Control":"no-store"}});
  }
 }
 
