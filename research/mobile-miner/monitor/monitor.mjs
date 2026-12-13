@@ -42,7 +42,7 @@ function restoreDisplay() {
     for (const key of displayFields) el(key).textContent = saved.fields[key];
     el("snapshot-tip").textContent = "Cache tampilan (belum diverifikasi ulang) · " +
       dateTime.format(saved.at) + " WIB. " + saved.fields["snapshot-tip"];
-    networkStatus.textContent = "Menampilkan cache statistik; memeriksa snapshot perangkat…";
+    networkStatus.textContent = "Memperbarui statistik…";
   } catch { /* Storage is optional; cache is never authoritative. */ }
 }
 function saveDisplay() {
@@ -222,8 +222,8 @@ async function initialize() {
     if (hasSnapshot(cached)) snapshot = cached;
   }
   render();
-  networkStatus.textContent = hasSnapshot(snapshot) ? "Snapshot terverifikasi dari perangkat ini." :
-    "Perbarui statistik untuk memverifikasi arsip jaringan. Cache tampilan bukan bukti saldo atau chain."
+  networkStatus.textContent = hasSnapshot(snapshot) ? "Statistik terakhir dari blockchain terverifikasi." :
+    "Menyiapkan statistik blockchain…"
 }
 
 async function save(archive) {
@@ -239,7 +239,7 @@ function showVerificationProgress(archive) {
 }
 
 function syncError(error, signal) {
-  if (signal.aborted) return "Verifikasi dijeda. Pilih Perbarui untuk melanjutkan.";
+  if (signal.aborted) return "Pembaruan dijeda. Pilih Perbarui untuk melanjutkan.";
   let reason = "Arsip jaringan belum dapat diverifikasi.";
   if (!navigator.onLine) reason = "Perangkat sedang offline.";
   else if (error.status) reason = "Relay sementara tidak tersedia (HTTP " + error.status + ").";
@@ -254,8 +254,8 @@ function relayUnavailable(error) {
 async function refreshArchive(archive, proof, signal, announceBackup) {
   archive.statusVerified = false;
   archive.chain.hash = proof.hash;
-  networkStatus.textContent = archive.gateway === primary ? "Menghubungi relay untuk memuat arsip…" :
-    "Menghubungi relay cadangan untuk memuat arsip…";
+  networkStatus.textContent = archive.gateway === primary ? "Memperbarui data jaringan…" :
+    "Memperbarui data melalui jaringan cadangan…";
   progress.removeAttribute("value");
   progress.hidden = false;
   const status = await read(archive, "status", signal, announceBackup);
@@ -303,8 +303,8 @@ async function sync(force = false) {
         await refreshArchive(archive, proof, controller.signal, announceBackup);
         snapshot = archive;
         try { localStorage.setItem(lastRelayKey, gateway); } catch { /* Local storage is optional. */ }
-        networkStatus.textContent = gateway === primary ? "Snapshot relay terverifikasi." :
-          "Snapshot relay cadangan terverifikasi.";
+        networkStatus.textContent = gateway === primary ? "Data blockchain terverifikasi." :
+          "Data blockchain terverifikasi.";
         break;
       } catch (error) {
         if (!hasSnapshot(snapshot) && hasSnapshot(archive)) snapshot = archive;
@@ -531,12 +531,24 @@ function startPrivateTelemetry() {
       const rated=rows.filter(w=>w.rate_60s!==null);
       el("telemetry-count").textContent=number.format(rows.length);
       el("telemetry-rate").textContent=rated.length?formatRate(rated.reduce((sum,w)=>sum+w.rate_60s,0))+" ("+rated.length+"/"+rows.length+")":"—";
+      const totalRate=rated.reduce((sum,w)=>sum+w.rate_60s,0);
       list.replaceChildren();
       for(const w of rows){
         const item=document.createElement("li");
         item.textContent=w.worker+" · "+w.address.slice(0,8)+"… · 10s "+formatRate(w.rate_10s)+
           " · 60s "+formatRate(w.rate_60s)+" · 15m "+formatRate(w.rate_15m)+" · "+number.format(w.total_hashes)+
           " hashes · laporan "+dateTime.format(w.received_at*1000)+" WIB";
+        if(w.rate_60s!==null&&totalRate>0){
+          const share=document.createElement("progress");
+          share.className="worker-rate-share";
+          share.max=totalRate;
+          share.value=w.rate_60s;
+          share.setAttribute("aria-label",w.worker+" · proporsi hashrate 60 detik dari worker yang melapor");
+          const label=document.createElement("span");
+          label.className="worker-share-label details";
+          label.textContent=new Intl.NumberFormat("id-ID",{style:"percent",maximumFractionDigits:1}).format(w.rate_60s/totalRate)+" dari total hashrate 60s yang dilaporkan";
+          item.append(share,label);
+        }
         list.append(item);
       }
       results.hidden=false;
