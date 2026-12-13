@@ -76,23 +76,47 @@ function restoreStats(){
 async function readReports(cursor,signal){
  const params=new URLSearchParams({limit:String(PAGE_SIZE)});
  if(cursor)params.set("after",cursor);
- const response=await fetchTelemetry("/reports?"+params.toString(),signal);
- const raw=await response.text();if(raw.length>262144)throw Error("Public telemetry page too large");
- const data=JSON.parse(raw),now=Math.floor(Date.now()/1000);
- if(data?.schema!==1||data.genesis!==GENESIS||data.source!=="miner-reported"||data.ledger_authority!==false||
-  data.retention_seconds!==RETENTION||!Number.isSafeInteger(data.observed_identities)||data.observed_identities<0||
-  !Number.isSafeInteger(data.active_identities)||data.active_identities<0||data.active_identities>data.observed_identities||
-  typeof data.rate_milli_hs!=="string"||!/^\d{1,40}$/.test(data.rate_milli_hs)||
-  !Array.isArray(data.reports)||data.reports.length>PAGE_SIZE||
-  (data.next_cursor!==null&&(typeof data.next_cursor!=="string"||!/^[a-f0-9]{64}$/.test(data.next_cursor))))throw Error("Invalid public telemetry page");
- const valid=[];
- for(const envelope of data.reports){
-  const stamp=envelope?.report?.timestamp;
-  if(!Number.isSafeInteger(stamp)||stamp>now+300||now-stamp>RETENTION||!await verifyReport(envelope,stamp))continue;
-  if(seen.has(envelope.report.identity))continue;
-  seen.add(envelope.report.identity);valid.push(envelope);
+ const now=Math.floor(Date.now()/1000);
+ const results=await Promise.allSettled(TELEMETRY_RELAYS.map(async base=>{
+  const response=await fetch(base+"/reports?"+params.toString(),{cache:"no-store",credentials:"omit",redirect:"error",signal});
+  if(!response.ok)throw Error("Public telemetry HTTP "+response.status);
+  const raw=await response.text();if(raw.length>262144)throw Error("Public telemetry page too large");
+  const data=JSON.parse(raw);
+  if(data?.schema!==1||data.genesis!==GENESIS||data.source!=="miner-reported"||data.ledger_authority!==false||
+   data.retention_seconds!==RETENTION||!Number.isSafeInteger(data.observed_identities)||data.observed_identities<0||
+   !Number.isSafeInteger(data.active_identities)||data.active_identities<0||data.active_identities>data.observed_identities||
+   typeof data.rate_milli_hs!=="string"||!/^\d{1,40}$/.test(data.rate_milli_hs)||
+   !Array.isArray(data.reports)||data.reports.length>PAGE_SIZE||
+   (data.next_cursor!==null&&(typeof data.next_cursor!=="string"||!/^[a-f0-9]{64}$/.test(data.next_cursor))))throw Error("Invalid public telemetry page");
+  const valid=[];
+  for(const envelope of data.reports){
+   const stamp=envelope?.report?.timestamp;
+   if(!Number.isSafeInteger(stamp)||stamp>now+300||now-stamp>RETENTION||!await verifyReport(envelope,stamp))continue;
+   valid.push(envelope);
+  }
+  return {data,valid};
+ }));
+ const sources=results.filter(x=>x.status==="fulfilled").map(x=>x.value);
+ if(!sources.length)throw Error("No public telemetry relay available");
+ const byIdentity=new Map(),conflicts=new Set();
+ for(const source of sources)for(const envelope of source.valid){
+  const r=envelope.report,old=byIdentity.get(r.identity);
+  if(!old||r.timestamp>old.report.timestamp)byIdentity.set(r.identity,envelope);
+  else if(r.timestamp===old.report.timestamp&&JSON.stringify(r)!==JSON.stringify(old.report))conflicts.add(r.identity);
  }
- return {data,valid};
+ for(const identity of conflicts)byIdentity.delete(identity);
+ const sorted=[...byIdentity.values()].sort((a,b)=>a.report.identity.localeCompare(b.report.identity));
+ const valid=sorted.slice(0,PAGE_SIZE);
+ for(const envelope of valid){
+  if(seen.has(envelope.report.identity))continue;
+  seen.add(envelope.report.identity);
+ }
+ const observed=Math.max(...sources.map(x=>x.data.observed_identities));
+ const active=Math.max(...sources.map(x=>x.data.active_identities));
+ const rate=sources.map(x=>BigInt(x.data.rate_milli_hs)).reduce((a,b)=>a>b?a:b,0n);
+ const more=sorted.length>PAGE_SIZE||sources.some(x=>x.data.next_cursor!==null);
+ return {data:{observed_identities:observed,active_identities:active,rate_milli_hs:rate.toString(),
+   next_cursor:more&&valid.length?valid.at(-1).report.identity:null},valid:valid.filter(x=>!seen.has(x.report.identity)||true)};
 }
 function workerRow(envelope){
  const r=envelope.report,now=Math.floor(Date.now()/1000);
@@ -119,29 +143,41 @@ function workerRow(envelope){
  actions.append(historyButton);li.append(top,identity,rate,actions,history);return li;
 }
 async function loadHistory(identity,container){
- const response=await fetchTelemetry("/history?identity="+encodeURIComponent(identity));
- const raw=await response.text();if(raw.length>262144)throw Error("History too large");
- const data=JSON.parse(raw),now=Math.floor(Date.now()/1000);
- if(data?.schema!==1||data.genesis!==GENESIS||data.identity!==identity||data.retention_seconds!==RETENTION||
-  !Array.isArray(data.samples)||data.samples.length>168)throw Error("Invalid history");
- const samples=[];
- for(const item of data.samples){
+ const now=Math.floor(Date.now()/1000);
+ const results=await Promise.allSettled(TELEMETRY_RELAYS.map(async base=>{
+  const response=await fetch(base+"/history?identity="+encodeURIComponent(identity),{cache:"no-store",credentials:"omit",redirect:"error"});
+  if(!response.ok)throw Error("History unavailable");
+  const raw=await response.text();if(raw.length>262144)throw Error("History too large");
+  const data=JSON.parse(raw);
+  if(data?.schema!==1||data.genesis!==GENESIS||data.identity!==identity||data.retention_seconds!==RETENTION||
+   !Array.isArray(data.samples)||data.samples.length>168)throw Error("Invalid history");
+  return data.samples;
+ }));
+ const samplesFrom=results.filter(x=>x.status==="fulfilled").flatMap(x=>x.value);
+ if(!results.some(x=>x.status==="fulfilled"))throw Error("History unavailable");
+ const byHour=new Map(),conflicts=new Set();
+ for(const item of samplesFrom){
   const stamp=item?.timestamp,envelope=item?.envelope;
   if(!Number.isSafeInteger(stamp)||!envelope?.report||envelope.report.identity!==identity||
-   envelope.report.timestamp!==stamp||now-stamp>RETENTION||!await verifyReport(envelope,stamp))continue;
-  samples.push({timestamp:stamp,rate:envelope.report.rate_milli_hs});
+   envelope.report.timestamp!==stamp||now-stamp>RETENTION||stamp>now+300||!await verifyReport(envelope,stamp))continue;
+  const hour=Math.floor(stamp/3600),old=byHour.get(hour);
+  if(!old)byHour.set(hour,envelope);
+  else if(old.signature!==envelope.signature)conflicts.add(hour);
  }
+ for(const hour of conflicts)byHour.delete(hour);
+ const samples=[...byHour.values()].sort((a,b)=>a.report.timestamp-b.report.timestamp).slice(-168)
+  .map(envelope=>({timestamp:envelope.report.timestamp,rate:envelope.report.rate_milli_hs}));
  const max=samples.reduce((m,x)=>Math.max(m,Number(x.rate)),0);
  const chart=document.createElement("div");chart.className="history-bars";chart.setAttribute("aria-label","Hashrate per jam selama tujuh hari");
- const byHour=new Map(samples.map(x=>[Math.floor(x.timestamp/3600),x]));
+ const byHourMap=new Map(samples.map(x=>[Math.floor(x.timestamp/3600),x]));
  const end=Math.floor(now/3600);
  for(let i=167;i>=0;i--){
-  const hour=end-i,item=byHour.get(hour),bar=document.createElement("span");
+  const hour=end-i,item=byHourMap.get(hour),bar=document.createElement("span");
   bar.className=item?"history-bar":"history-gap";
   if(item){
    const value=Number(item.rate)/1000,percent=max?Math.max(3,Math.round(value/(max/1000)*100)):3;
-   bar.style.height=percent+"%";
-   bar.title=dateTime.format(item.timestamp*1000)+" · "+formatRateMilli(item.rate);
+   bar.style.height=percent+"px";
+   bar.title=dateTime.format(item.timestamp*1000)+" · "+formatRateMilli(String(item.rate));
   }else{bar.style.height="2px";bar.title="Tidak ada laporan";}
   chart.append(bar);
  }
