@@ -337,3 +337,40 @@ class PublicTelemetryTests(unittest.TestCase):
                 self.assertEqual(store.db.execute("SELECT COUNT(*) FROM reports").fetchone()[0],1)
             finally:
                 store.close()
+
+    def test_hourly_retention_keeps_block_claims(self):
+        history_path=Path(__file__).resolve().parents[1]/"research/mobile-miner/public-telemetry-history.py"
+        spec=importlib.util.spec_from_file_location("public_telemetry_history",history_path)
+        history=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(history)
+        key=protocol.Ed25519PrivateKey.generate()
+        worker=key.public_key().public_bytes_raw().hex()
+        claim=history.sign_block_claim(key,"a"*64,"b"*64)
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/"history.sqlite3"
+            store=history.HourlyHistory(path)
+            try:
+                self.assertTrue(store.ingest_claim(claim))
+                self.assertFalse(store.ingest_claim(claim))
+                forged=json.loads(json.dumps(claim))
+                forged["report"]["block_id"]="c"*64
+                self.assertFalse(store.ingest_claim(forged))
+                start=3600*1000
+                for i in range(169):
+                    t=start+i*3600
+                    report=protocol.sign(key,456000,t)
+                    self.assertTrue(store.ingest_rate(report,t))
+                    self.assertFalse(store.ingest_rate(report,t))
+                rows=store.samples(worker,t)
+                self.assertEqual(len(rows),168)
+                self.assertEqual(rows[0]["report"]["timestamp"],start+3600)
+                self.assertEqual(store.db.execute("SELECT COUNT(*) FROM hourly").fetchone()[0],168)
+                self.assertEqual(store.claims_for("a"*64),[claim])
+            finally:
+                store.close()
+            store=history.HourlyHistory(path)
+            try:
+                self.assertEqual(store.samples(worker,t+168*3600),[])
+                self.assertEqual(store.claims_for("a"*64),[claim])
+            finally:
+                store.close()
