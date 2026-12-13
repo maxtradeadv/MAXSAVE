@@ -56,7 +56,7 @@ async function submit(relay,envelope,origin="https://mobile.example"){
  return relay.fetch(new Request(origin+"/telemetry/v1/submit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({raw,challenge,nonce})}));
 }
 
-test("public relay is tokenless, signed, hourly, bounded and retains seven days",async()=>{
+test("public relay is tokenless, signed, hourly, bounded and retains three days",async()=>{
  const storage=new MemoryStorage(),relay=new PublicTelemetry({storage}),origin="https://mobile.example";
  await relay.ready;
  const key=await webcrypto.subtle.generateKey({name:"Ed25519"},false,["sign","verify"]);
@@ -132,7 +132,7 @@ test("wallet filter isolates signed reports, updates index on wallet switch and 
   assert.deepEqual(history.samples.map(x=>x.envelope.report.wallet),[a,b]);
   const tampered={...second,report:{...second.report,wallet:a}};
   assert.equal((await submit(relay,tampered)).status,400);
-  Date.now=()=>original()+8*86400000;
+  Date.now=()=>original()+4*86400000;
   await relay.alarm();
   assert.equal((await page(b)).observed_identities,0);
   assert.equal(storage.data.has("wallet:"+b+":"+first.report.identity),false);
