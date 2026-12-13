@@ -104,7 +104,10 @@ class WalletRewardIndex:
                 for block_height,block_id,parent,stamp,miner in self.db.execute("SELECT height,id,parent,stamp,miner FROM staging ORDER BY height"):
                     if previous:
                         if parent!=previous[0] or stamp<=previous[3]:raise ValueError("invalid active ancestry")
-                        rows=self.db.execute("SELECT id,parent,height,stamp,miner,issued FROM active ORDER BY height DESC LIMIT 11").fetchall()
+                        # Consensus emission_elapsed samples 11 timestamps but
+                        # resolves the next parent after its final iteration.
+                        # Include that extra ancestor without changing consensus.
+                        rows=self.db.execute("SELECT id,parent,height,stamp,miner,issued FROM active ORDER BY height DESC LIMIT 12").fetchall()
                         context=RewardContext(rows)
                         _,_,reward=context.settled_reward(context.entries[bytes.fromhex(previous[0])],bytes.fromhex(block_id))
                         self.db.execute("UPDATE active SET reward=? WHERE height=?",(reward,previous[2]))
