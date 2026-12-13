@@ -31,7 +31,7 @@ export class MobileReporter{
     this.identity=identity;this.deliver=deliver;this.crypto=crypto;this.clock=clock;this.monotonic=monotonic;this.last=-Infinity;this.busy=false;this.closed=false;this.controller=null;
   }
   async offer(rate){
-    if(this.closed||this.busy||!Number.isSafeInteger(rate)||rate<0||rate>1e15||this.monotonic()-this.last<65000)return false;
+    if(this.closed||this.busy||!Number.isSafeInteger(rate)||rate<0||rate>1e15||this.monotonic()-this.last<3600000)return false;
     this.last=this.monotonic();this.busy=true;
     const controller=new AbortController();this.controller=controller;
     const timeout=setTimeout(()=>controller.abort(),10000);
