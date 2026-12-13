@@ -5,7 +5,7 @@ const DISCOVERY_DOMAIN="MAXSAVE/telemetry-relay/v1\0";
 const encoder=new TextEncoder();
 const HEX=/^[a-f0-9]{64}$/;
 const SIGNATURE=/^[a-f0-9]{128}$/;
-const DEVICES=new Set(["iMac","MacBook","macOS","Windows","Linux","Android","iPhone","iPad","iOS","Other"]);
+const DEVICES=new Set(["iMac","MacBook","macOS","Windows","Linux","Android","iPhone","iPad","iOS","Other","Desktop"]);
 const TTL=7*24*3600, ONLINE=2*3600, MIN_INTERVAL=3300, MAX_WORKERS=20000, MAX_BODY=4096, PAGE_MAX=100, BITS=10;
 const json=(value,status=200)=>Response.json(value,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const hex=value=>Array.from(new Uint8Array(value),b=>b.toString(16).padStart(2,"0")).join("");
