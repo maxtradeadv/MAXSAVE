@@ -1,4 +1,4 @@
-// Public, pseudonymous mining telemetry relay. No wallet, account or bearer token.
+// Public mining telemetry. Optional public mining address; no account or bearer token.
 const GENESIS="c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389";
 const DOMAIN="MAXSAVE/public-telemetry/v1\0";
 const DISCOVERY_DOMAIN="MAXSAVE/telemetry-relay/v1\0";
@@ -34,9 +34,9 @@ const readLimited=async(request,limit)=>{
 function validShape(envelope,now){
  if(!envelope||typeof envelope!=="object"||Array.isArray(envelope)||Object.keys(envelope).sort().join(",")!=="report,signature")return false;
  const r=envelope.report;
- if(!r||typeof r!=="object"||Array.isArray(r)||Object.keys(r).sort().join(",")!=="device,genesis,identity,ledger_authority,rate_milli_hs,schema,source,timestamp")return false;
- return r.schema===1&&r.genesis===GENESIS&&typeof r.identity==="string"&&HEX.test(r.identity)&&
-  Number.isSafeInteger(r.timestamp)&&Math.abs(now-r.timestamp)<=300&&
+ if(!r||typeof r!=="object"||Array.isArray(r)||![1,2].includes(r.schema)||Object.keys(r).sort().join(",")!==("device,genesis,identity,ledger_authority,rate_milli_hs,schema,source,timestamp"+(r.schema===2?",wallet":"")))return false;
+ return (r.schema===1||typeof r.wallet==="string"&&HEX.test(r.wallet))&&r.genesis===GENESIS&&typeof r.identity==="string"&&HEX.test(r.identity)&&
+  Number.isSafeInteger(r.timestamp)&&r.timestamp>=0&&Math.abs(now-r.timestamp)<=300&&
   Number.isSafeInteger(r.rate_milli_hs)&&r.rate_milli_hs>=0&&r.rate_milli_hs<=1e15&&
   DEVICES.has(r.device)&&r.source==="miner-reported"&&r.ledger_authority===false&&
   typeof envelope.signature==="string"&&SIGNATURE.test(envelope.signature);
@@ -79,9 +79,13 @@ export class PublicTelemetry{
    for(const [key,value] of page){
     if(!value||!Number.isSafeInteger(value.last_seen)||value.last_seen<cutoff){
      const identity=key.slice(4);
-     await this.storage.delete([key,"report:"+identity,"history:"+identity]);
-     const count=await this.storage.get("count")||0;
-     await this.storage.put("count",Math.max(0,count-1));
+     await this.storage.transaction(async tx=>{
+      const current=await tx.get(key);
+      if(!current||current.last_seen>=cutoff)return;
+      await tx.delete([key,"report:"+identity,"history:"+identity,...(current.wallet?["wallet:"+current.wallet+":"+identity]:[])]);
+      const count=await tx.get("count")||0;
+      await tx.put("count",Math.max(0,count-1));
+     });
     }
    }
    cursor=[...page.keys()].at(-1);
@@ -111,10 +115,10 @@ export class PublicTelemetry{
   const signature=await crypto.subtle.sign("Ed25519",key,encoder.encode(DISCOVERY_DOMAIN+sorted(value)));
   return {descriptor:value,signature:hex(signature)};
  }
- async summary(now){
+ async summary(now,prefix="idx:"){
   let cursor,observed=0,active=0,rate=0n;
   for(;;){
-   const page=await this.storage.list({prefix:"idx:",startAfter:cursor,limit:1000});
+   const page=await this.storage.list({prefix,startAfter:cursor,limit:1000});
    if(!page.size)break;
    for(const value of page.values()){
     if(!value||now-value.last_seen>TTL)continue;
@@ -160,10 +164,13 @@ export class PublicTelemetry{
       count++;
      }
      const history=(await tx.get(historyKey)||[]).filter(item=>item.timestamp>=now-TTL);
-     if(!history.some(item=>Math.floor(item.timestamp/3600)===hour))history.push({timestamp:report.timestamp,rate_milli_hs:report.rate_milli_hs,device:report.device,signature:envelope.signature});
+     if(!history.some(item=>Math.floor(item.timestamp/3600)===hour))history.push({timestamp:report.timestamp,rate_milli_hs:report.rate_milli_hs,device:report.device,signature:envelope.signature,...(report.schema===2?{wallet:report.wallet}:{})});
      history.sort((a,b)=>a.timestamp-b.timestamp);
      while(history.length>168)history.shift();
-     await tx.put(key,{identity,device:report.device,last_seen:now,last_hour:hour,rate_milli_hs:report.rate_milli_hs});
+     const metadata={identity,device:report.device,last_seen:now,last_hour:hour,rate_milli_hs:report.rate_milli_hs,...(report.schema===2?{wallet:report.wallet}:{})};
+     if(old?.wallet&&old.wallet!==metadata.wallet)await tx.delete("wallet:"+old.wallet+":"+identity);
+     await tx.put(key,metadata);
+     if(metadata.wallet)await tx.put("wallet:"+metadata.wallet+":"+identity,metadata);
      await tx.put("report:"+identity,envelope);
      await tx.put(historyKey,history);
      await tx.put("count",count);
@@ -174,20 +181,29 @@ export class PublicTelemetry{
   }
   if(url.pathname==="/telemetry/v1/reports"&&request.method==="GET"){
    try{
-    const allowed=new Set(["after","limit"]);
+    const allowed=new Set(["after","limit","wallet"]);
     for(const key of url.searchParams.keys())if(!allowed.has(key))return json({error:"Invalid query"},400);
     const after=url.searchParams.get("after")||"";
     const limitRaw=url.searchParams.get("limit")||"100";
     if((after&&!HEX.test(after))||!/^(?:[1-9][0-9]{0,2})$/.test(limitRaw))return json({error:"Invalid cursor"},400);
     const limit=Number(limitRaw);if(limit>PAGE_MAX)return json({error:"Invalid limit"},400);
-    const summary=await this.summary(now);
-    const page=await this.storage.list({prefix:"idx:",startAfter:after?"idx:"+after:undefined,limit:Math.min(1000,limit+1)});
-    const all=[...page.entries()].filter(([,value])=>value&&now-value.last_seen<=TTL);
+    const wallet=url.searchParams.get("wallet");
+    if(wallet!==null&&!HEX.test(wallet))return json({error:"Invalid wallet"},400);
+    const prefix=wallet?"wallet:"+wallet+":":"idx:";
+    const summary=await this.summary(now,prefix);
+    const all=[];let cursor=after?prefix+after:undefined;
+    while(all.length<=limit){
+     const page=await this.storage.list({prefix,startAfter:cursor,limit:1000});
+     if(!page.size)break;
+     for(const [,value] of page){if(value&&now-value.last_seen<=TTL)all.push(value);if(all.length>limit)break;}
+     cursor=[...page.keys()].at(-1);
+     if(page.size<1000)break;
+    }
     const selected=all.slice(0,limit);
-    const reports=await Promise.all(selected.map(([,value])=>this.storage.get("report:"+value.identity)));
-    const next_cursor=all.length>limit?selected.at(-1)?.[1].identity??null:null;
+    const reports=await Promise.all(selected.map(value=>this.storage.get("report:"+value.identity)));
+    const next_cursor=all.length>limit?selected.at(-1)?.identity??null:null;
     return json({schema:1,genesis:GENESIS,source:"miner-reported",ledger_authority:false,retention_seconds:TTL,
-      ...summary,observed_at:now,reports,next_cursor});
+      ...summary,...(wallet?{wallet}:{}),observed_at:now,reports,next_cursor});
    }catch{return json({error:"Telemetry unavailable"},503);}
   }
   if(url.pathname==="/telemetry/v1/history"&&request.method==="GET"){
@@ -196,7 +212,7 @@ export class PublicTelemetry{
    const history=await this.storage.get("history:"+identity)||[];
    const samples=history.filter(item=>item.timestamp>=now-TTL).map(item=>({
     timestamp:item.timestamp,
-    envelope:{report:{schema:1,genesis:GENESIS,identity,timestamp:item.timestamp,rate_milli_hs:item.rate_milli_hs,
+    envelope:{report:{schema:item.wallet?2:1,genesis:GENESIS,identity,timestamp:item.timestamp,rate_milli_hs:item.rate_milli_hs,...(item.wallet?{wallet:item.wallet}:{}),
       device:item.device,source:"miner-reported",ledger_authority:false},signature:item.signature}
    }));
    return json({schema:1,genesis:GENESIS,identity,retention_seconds:TTL,samples});
