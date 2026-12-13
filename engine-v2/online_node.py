@@ -299,6 +299,13 @@ def main():
             log("net","public mining monitor reporter ready · pseudonymous device identity")
     except Exception:
         log("net","public mining monitor unavailable · mining unaffected")
+    claim_recorder=None
+    try:
+        from public_telemetry_runtime import LocalClaimRecorder
+        claim_recorder=LocalClaimRecorder(a.data_dir)
+        atexit.register(claim_recorder.close)
+    except Exception:
+        log("net","local device history unavailable · mining unaffected")
     def speed_report(attempts,elapsed):
         nonlocal peak,last_report,total_hashes
         now=time.monotonic()
@@ -425,6 +432,11 @@ def main():
                                 raw=result.header.encode()
                                 e=db.accept(raw,payload,local_time=int(time.time()),enqueue=True)
                                 publish_network(db)
+                                if claim_recorder is not None:
+                                    try:
+                                        claim_recorder.record(e.block_id.hex(),a.address)
+                                    except Exception:
+                                        log("net","local device claim unavailable · mining unaffected")
                                 coin=e.state.coins.get(e.block_id.hex()+":reward")
                                 tier,_,paid=db.chain.settled_reward(parent,e.block_id)
                                 # Reward settles the previous miner; report only this wallet's payout.
