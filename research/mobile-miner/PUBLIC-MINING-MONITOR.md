@@ -17,7 +17,7 @@
 - Reports include a bounded device-family label, rate, timestamp, network genesis, and a signature.
 - Schema 2 reports include the public mining payout address and link that address to the pseudonymous device identity. This public association is self-reported, not wallet ownership proof. Schema 1 reports remain accepted. No private wallet key, hostname, IP address, or account identifier is included. The relay provider can still observe the connecting IP at the network edge; this application does not persist it in telemetry records.
 - Reports are admitted with a small bounded challenge, signature verification, and one-report-per-hour identity limit.
-- Each public relay retains up to 168 hourly samples (seven days) and expires older worker records.
+- Each public relay retains up to 72 hourly samples (three days) and expires older worker records. A shared per-hour snapshot serves both global and wallet-filtered reads without rescanning the index for each visitor. Browser loads a fresh hashrate snapshot at most once per hour for the current wallet; chain statistics refresh separately every minute.
 - Desktop and browser clients attempt delivery to both `mobile.maxsave.workers.dev` and `coin.maxsave.workers.dev`, continuing if one relay fails. The public monitor merges and deduplicates reports from both available relays; delivery is best-effort, not a consensus guarantee.
 
 ## Limits and rollout
