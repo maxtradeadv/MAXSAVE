@@ -258,6 +258,63 @@ async function loadMore(){
  }catch{$("worker-status").textContent="Halaman berikutnya belum tersedia. Coba Perbarui.";}
  finally{clearTimeout(timer);loading=false;$("load-more").disabled=false;$("wallet-search").disabled=false;}
 }
+const PERIODS=new Set(["1h","3h","24h","7d","30d","all"]);
+let period="all";
+const walletKey="maxsave-monitor-wallet-v2";
+const historyCache=new Map();
+function validHistory(v,wallet,p){
+ if(v?.schema!==1||v.genesis!==GENESIS||v.source!=="node-reported"||v.ledger_authority!==false||
+ v.wallet!==wallet||v.period!==p||!(/^[a-f0-9]{64}$/.test(v.tip||""))||
+ !Number.isSafeInteger(v.blocks)||v.blocks<0||!validAtoms(v.reward_atoms)||!Array.isArray(v.points)||v.points.length<1||v.points.length>72)return false;
+ let last=-1,blocks=-1,reward=-1n;
+ for(const x of v.points){
+  if(!Number.isSafeInteger(x.timestamp)||x.timestamp<=last||x.timestamp>8640000000000||
+   !Number.isSafeInteger(x.blocks)||x.blocks<blocks||!validAtoms(x.reward_atoms)||BigInt(x.reward_atoms)<reward)return false;
+  last=x.timestamp;blocks=x.blocks;reward=BigInt(x.reward_atoms);
+ }
+ return blocks===v.blocks&&reward===BigInt(v.reward_atoms);
+}
+function validAtoms(v){return typeof v==="string"&&/^\d{1,16}$/.test(v)&&BigInt(v)<=9900000000000000n;}
+function clearHistory(kind,message){
+ drawLines($(kind+"-chart"),[{values:[],color:"#73d7a1"},{values:[],color:"#efd191"}]);
+ $(kind+"-chart-status").textContent=message;
+ if(kind==="wallet"){$("wallet-blocks").textContent="—";$("wallet-reward").textContent="—";}
+}
+function showHistory(v,cached=false){
+ const kind=v.wallet?"wallet":"network";
+ if(v.wallet){$("wallet-blocks").textContent=number.format(v.blocks);$("wallet-reward").textContent=formatAtoms(v.reward_atoms);}
+ drawLines($(kind+"-chart"),[
+  {values:v.points.map(x=>x.blocks),color:"#73d7a1"},
+  {values:v.points.map(x=>Number(BigInt(x.reward_atoms))/1e8),color:"#efd191"}
+ ],[dateTime.format(v.points[0].timestamp*1000),dateTime.format(v.points.at(-1).timestamp*1000)]);
+ $(kind+"-chart-status").textContent=(cached?"Cache terakhir · ":"Snapshot node · ")+v.points.length+" titik · tip "+v.tip.slice(0,12)+"… · kumulatif.";
+}
+function historyKey(wallet,p){return "maxsave-monitor-history-v2:"+(wallet||"global")+":"+p;}
+async function refreshHistory(wallet,p,signal){
+ const kind=wallet?"wallet":"network",key=historyKey(wallet,p);
+ let saved=historyCache.get(key);
+ if(!saved)try{const raw=localStorage.getItem(key);if(raw&&raw.length<=16384){const v=JSON.parse(raw);if(validHistory(v,wallet,p))saved=v;}}catch{}
+ if(saved)showHistory(saved,true);else clearHistory(kind,"Memuat snapshot historis…");
+ try{
+  const q=new URLSearchParams({period:p});if(wallet)q.set("wallet",wallet);
+  const response=await fetch("/backup/api/v2/monitor-history?"+q,{cache:"no-store",credentials:"omit",redirect:"error",signal});
+  if(!response.ok)throw Error("History HTTP "+response.status);
+  const raw=await response.text();if(raw.length>16384)throw Error("History response too large");
+  const v=JSON.parse(raw);if(!validHistory(v,wallet,p))throw Error("Invalid monitoring snapshot");
+  historyCache.set(key,v);if(historyCache.size>14)historyCache.delete(historyCache.keys().next().value);
+  showHistory(v);
+  // Persist global and only the currently selected wallet; remove stale wallet keys.
+  try{localStorage.setItem(key,JSON.stringify(v));}catch{}
+ }catch{
+  if(saved){showHistory(saved,true);$(kind+"-chart-status").textContent+=" · Pembaruan belum tersedia.";}
+  else clearHistory(kind,"Data historis node belum tersedia. Pilih Perbarui untuk mencoba lagi.");
+ }
+}
+async function refreshCharts(signal){
+ const address=walletFilter,p=period;
+ if(!address)clearHistory("wallet","Masukkan alamat wallet publik.");
+ await Promise.all([refreshHistory(null,p,signal),address?refreshHistory(address,p,signal):Promise.resolve()]);
+}
 async function refresh(force=false){
  if(loading||document.hidden||!navigator.onLine)return;
  loading=true;$("refresh").disabled=true;$("wallet-search").disabled=true;
@@ -265,7 +322,7 @@ async function refresh(force=false){
  try{
   const hour=Math.floor(Date.now()/REFRESH_MS);
   const needsHash=loadedHour!==hour||loadedWallet!==walletFilter;
-  const results=await Promise.allSettled([refreshStats(controller.signal),needsHash?loadFirstPage(controller.signal):Promise.resolve()]);
+  const results=await Promise.allSettled([refreshStats(controller.signal),needsHash?loadFirstPage(controller.signal):Promise.resolve(),refreshCharts(controller.signal)]);
   if(needsHash&&results[1].status==="fulfilled"){loadedHour=hour;loadedWallet=walletFilter;}
   if(results[0].status==="rejected"){
    if(statsData)showStats(statsData,true);
@@ -278,12 +335,31 @@ async function refresh(force=false){
  }
 }
 restoreStats();
+try{
+ const saved=localStorage.getItem(walletKey);
+ if(saved&&/^[a-f0-9]{64}$/.test(saved)){$("mining-wallet").value=saved;walletFilter=saved;}
+}catch{}
+for(const button of document.querySelectorAll("[data-period]")){
+ button.addEventListener("click",async()=>{
+  if(loading||!PERIODS.has(button.dataset.period))return;
+  period=button.dataset.period;
+  for(const b of document.querySelectorAll("[data-period]"))b.setAttribute("aria-pressed",String(b===button));
+  loading=true;$("refresh").disabled=$("wallet-search").disabled=true;
+  try{await refreshCharts(AbortSignal.timeout(15000));}
+  finally{loading=false;$("refresh").disabled=$("wallet-search").disabled=false;}
+ });
+}
 $("wallet-filter").addEventListener("submit",event=>{
  event.preventDefault();
  if(loading)return;
  const address=$("mining-wallet").value.trim();
  if(address&&!/^[a-f0-9]{64}$/.test(address))return;
- walletFilter=address||null;void refresh(true);
+ walletFilter=address||null;
+ try{
+  for(let i=localStorage.length-1;i>=0;i--){const key=localStorage.key(i);if(key?.startsWith("maxsave-monitor-history-v2:")&&!key.startsWith("maxsave-monitor-history-v2:global:")&&(!walletFilter||!key.startsWith("maxsave-monitor-history-v2:"+walletFilter+":")))localStorage.removeItem(key);}
+  if(walletFilter)localStorage.setItem(walletKey,walletFilter);else localStorage.removeItem(walletKey);
+ }catch{}
+ void refresh(true);
 });
 $("refresh").addEventListener("click",()=>void refresh(true));
 $("load-more").addEventListener("click",()=>void loadMore());
