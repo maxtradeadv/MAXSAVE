@@ -374,3 +374,31 @@ class PublicTelemetryTests(unittest.TestCase):
                 self.assertEqual(store.claims_for("a"*64),[claim])
             finally:
                 store.close()
+
+    def test_desktop_block_log_attribution_requires_unique_committed_payload(self):
+        import sqlite3
+        import hashlib
+        path=Path(__file__).resolve().parents[1]/"research/mobile-miner/desktop-block-history.py"
+        spec=importlib.util.spec_from_file_location("desktop_history",path)
+        desktop=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(desktop)
+        address="a"*64
+        payload=json.dumps([address,0,[]],separators=(",",":")).encode()
+        raw=b"MSVPOW02"+bytes(32)+hashlib.sha256(payload).digest()+bytes(48)
+        block_id=hashlib.sha256(hashlib.sha256(raw).digest()).digest()
+        line="accepted block 12 · "+block_id.hex()[:12]+" · Dust"
+        db=sqlite3.connect(":memory:")
+        try:
+            db.execute("CREATE TABLE lab_blocks(block_id BLOB UNIQUE,raw BLOB,payload BLOB)")
+            db.execute("INSERT INTO lab_blocks VALUES(?,?,?)",(block_id,raw,payload))
+            self.assertEqual(desktop.resolve_claim(line,db,address),block_id.hex())
+            self.assertIsNone(desktop.resolve_claim(line,db,"b"*64))
+            self.assertIsNone(desktop.resolve_claim("new block "+block_id.hex()[:12],db,address))
+            db.execute("UPDATE lab_blocks SET payload=?",(b"[]",))
+            self.assertIsNone(desktop.resolve_claim(line,db,address))
+            db.execute("UPDATE lab_blocks SET payload=?",(payload,))
+            collision=block_id[:6]+bytes(26)
+            db.execute("INSERT INTO lab_blocks VALUES(?,?,?)",(collision,raw,payload))
+            self.assertIsNone(desktop.resolve_claim(line,db,address))
+        finally:
+            db.close()
