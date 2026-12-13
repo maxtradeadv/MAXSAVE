@@ -120,9 +120,10 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        if self.path in ("/monitor/", "/monitor/telemetry.js", "/monitor/telemetry.css"):
-            is_html = self.path == "/monitor/"
-            is_css = self.path == "/monitor/telemetry.css"
+        url = urlsplit(self.path)
+        if not (url.scheme or url.netloc or url.fragment) and url.path in ("/monitor/", "/monitor/telemetry.js", "/monitor/telemetry.css"):
+            is_html = url.path == "/monitor/"
+            is_css = url.path == "/monitor/telemetry.css"
             body = (MONITOR_HTML if is_html else MONITOR_CSS if is_css else MONITOR_JS).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8" if is_html else "text/css; charset=utf-8" if is_css else "text/javascript; charset=utf-8")
