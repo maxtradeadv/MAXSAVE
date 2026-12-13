@@ -44,33 +44,42 @@ const nonceBytes=value=>{
 };
 const fromHex=value=>Uint8Array.from(value.match(/../g),part=>parseInt(part,16));
 export async function publishReport(identity,rate,device=detectDeviceLabel(),{
-  crypto=globalThis.crypto,fetchImpl=globalThis.fetch,clock=()=>Date.now(),maxAttempts=8192
+  crypto=globalThis.crypto,fetchImpl=globalThis.fetch,clock=()=>Date.now(),maxAttempts=8192,
+  relays=["/telemetry/v1","https://coin.maxsave.workers.dev/telemetry/v1"]
 }={}){
-  if(typeof fetchImpl!=="function"||!Number.isSafeInteger(maxAttempts)||maxAttempts<1||maxAttempts>65536)throw new Error("Telemetry transport unavailable");
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+  if(typeof fetchImpl!=="function"||!Number.isSafeInteger(maxAttempts)||maxAttempts<1||maxAttempts>65536||!Array.isArray(relays)||!relays.length||relays.length>4)throw new Error("Telemetry transport unavailable");
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
   try{
     const envelope=await signReport(identity,rate,Math.floor(clock()/1000),crypto,device);
-    const raw=JSON.stringify(envelope);
-    const challengeResponse=await fetchImpl("/telemetry/v1/challenge",{method:"POST",body:raw,
-      headers:{"Content-Type":"application/json"},cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
-    if(!challengeResponse.ok)throw new Error("Telemetry challenge unavailable");
-    const challenge=await challengeResponse.json();
-    if(!challenge||challenge.bits!==10||!Number.isSafeInteger(challenge.epoch)||typeof challenge.tag!=="string"||!/^[a-f0-9]{64}$/.test(challenge.tag))throw new Error("Invalid telemetry challenge");
-    const prefix=fromHex(challenge.tag),target=1n<<BigInt(256-challenge.bits);
-    let nonce=null;
-    for(let i=0;i<maxAttempts;i++){
-      if(controller.signal.aborted)throw new Error("Telemetry timeout");
-      const input=new Uint8Array(40);input.set(prefix);input.set(nonceBytes(i),32);
-      const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",input));
-      if(BigInt("0x"+hex(digest))<target){nonce=i;break;}
+    const raw=JSON.stringify(envelope);let accepted=0;
+    for(const base of relays){
+      if(controller.signal.aborted)break;
+      try{
+        const challengeResponse=await fetchImpl(base+"/challenge",{method:"POST",body:raw,
+          headers:{"Content-Type":"application/json"},cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+        if(!challengeResponse.ok)continue;
+        const challenge=await challengeResponse.json();
+        if(!challenge||challenge.bits!==10||!Number.isSafeInteger(challenge.epoch)||typeof challenge.tag!=="string"||!/^[a-f0-9]{64}$/.test(challenge.tag))continue;
+        const prefix=fromHex(challenge.tag),target=1n<<BigInt(256-challenge.bits);
+        let nonce=null;
+        for(let i=0;i<maxAttempts;i++){
+          if(controller.signal.aborted)break;
+          const input=new Uint8Array(40);input.set(prefix);input.set(nonceBytes(i),32);
+          const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",input));
+          if(BigInt("0x"+hex(digest))<target){nonce=i;break;}
+        }
+        if(nonce===null)continue;
+        const response=await fetchImpl(base+"/submit",{method:"POST",
+          headers:{"Content-Type":"application/json"},body:JSON.stringify({raw,challenge,nonce}),
+          cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+        if(!response.ok)continue;
+        const result=await response.json();
+        if(result?.accepted===true)accepted++;
+      }catch{
+        // Each relay is independent; a failure must not block the next destination.
+      }
     }
-    if(nonce===null)throw new Error("Telemetry admission budget exhausted");
-    const response=await fetchImpl("/telemetry/v1/submit",{method:"POST",
-      headers:{"Content-Type":"application/json"},body:JSON.stringify({raw,challenge,nonce}),
-      cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
-    if(!response.ok)throw new Error("Telemetry submission rejected");
-    const result=await response.json();
-    return result?.accepted===true;
+    return accepted>0;
   }finally{clearTimeout(timer);}
 }
 
