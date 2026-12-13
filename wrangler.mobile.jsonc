@@ -7,7 +7,8 @@
     "binding": "ASSETS",
     "run_worker_first": [
       "/api/*",
-      "/backup/api/*"
+      "/backup/api/*",
+      "/telemetry/*"
     ]
   },
   "main": "research/mobile-miner/mobile-relay.mjs",
@@ -22,6 +23,10 @@
       {
         "name": "MONITOR_TELEMETRY",
         "class_name": "MonitorTelemetry"
+      },
+      {
+        "name": "PUBLIC_TELEMETRY",
+        "class_name": "PublicTelemetry"
       }
     ]
   },
@@ -30,6 +35,12 @@
       "tag": "monitor-v1",
       "new_sqlite_classes": [
         "MonitorTelemetry"
+      ]
+    },
+    {
+      "tag": "public-telemetry-v1",
+      "new_sqlite_classes": [
+        "PublicTelemetry"
       ]
     }
   ]

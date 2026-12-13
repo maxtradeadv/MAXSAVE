@@ -1,4 +1,6 @@
 import walletUpgrade from "../maxsave/online-wallet-upgrade.mjs";
+import {publicTelemetryRoute} from "../research/mobile-miner/public-telemetry-edge.mjs";
+export {PublicTelemetry} from "../research/mobile-miner/public-telemetry-edge.mjs";
 
 // Public bounded Discovery testnet relay. No ledger authority or wallet API.
 const MAX_CLIENTS = 8;
@@ -86,9 +88,23 @@ function validBase64Field(value,bytes){
  }catch{return false;}
 }
 
+async function publicTelemetryCors(request,env){
+  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{
+    "Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET,POST,OPTIONS",
+    "Access-Control-Allow-Headers":"Content-Type","Access-Control-Max-Age":"86400","Vary":"Origin"
+  }});
+  const response=await publicTelemetryRoute(request,env);
+  const headers=new Headers(response.headers);
+  headers.set("Access-Control-Allow-Origin","*");
+  headers.set("Access-Control-Allow-Methods","GET,POST,OPTIONS");
+  headers.set("Access-Control-Allow-Headers","Content-Type");
+  headers.set("Vary","Origin");
+  return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+}
 export default {
   async fetch(request, env) {
     const path=new URL(request.url).pathname;
+    if(path.startsWith("/telemetry/v1/"))return publicTelemetryCors(request,env);
     if(path==="/api/v2/status"||path==="/api/v2/blocks"||path==="/api/v2/mempool"){
       if(request.method!=="GET"&&!((path==="/api/v2/blocks"||path==="/api/v2/mempool")&&request.method==="POST"))return new Response("Method not allowed",{status:405});
       return env.RELAY.get(env.RELAY.idFromName("randomx-v2-preview")).fetch(request);

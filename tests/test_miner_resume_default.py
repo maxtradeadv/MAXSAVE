@@ -2,6 +2,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 import sys
+import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -38,3 +39,28 @@ class MinerResumeDefaultTest(unittest.TestCase):
                 self.assertEqual(journal.call_args.kwargs["checkpoint"], expected)
                 self.assertEqual(journal.call_args.kwargs["checkpoint_interval"],
                                  32 if expected is not None else 0)
+
+    def test_telemetry_resources_closed_on_journal_failure(self):
+        # Keep a strong reference so CPython garbage collection cannot hide a leak.
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research/mobile-miner"))
+        try:
+            import public_telemetry_runtime as runtime
+        finally:
+            sys.path.pop(0)
+        with TemporaryDirectory() as folder:
+            recorder = runtime.LocalClaimRecorder(folder)
+            args = ["miner", "--native", "test-engine", "--address", "a" * 64,
+                    "--data-dir", folder, "--wallet-data-dir", folder, "--no-secure-resume"]
+            with patch.object(sys, "argv", args), redirect_stdout(StringIO()), patch.object(
+                online_node, "Basket"
+            ), patch.object(runtime, "create_reporter") as create_reporter, patch.object(
+                runtime, "LocalClaimRecorder", return_value=recorder
+            ), patch.object(online_node, "ResearchJournal", side_effect=RuntimeError("journal boundary")):
+                try:
+                    with self.assertRaisesRegex(RuntimeError, "journal boundary"):
+                        online_node.main()
+                    create_reporter.return_value.close.assert_called_once_with()
+                    with self.assertRaises(sqlite3.ProgrammingError):
+                        recorder.db.execute("SELECT 1")
+                finally:
+                    recorder.close()

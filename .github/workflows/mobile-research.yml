@@ -2,10 +2,10 @@ name: Mobile RandomX feasibility
 on:
   push:
     branches: [main, research/mobile-miner, research/mobile-dual-experiment]
-    paths: ['pwa/**', 'research/mobile-miner/**', 'research/wallet-security/browser/**', 'maxsave/online-wallet-upgrade.mjs', '.github/workflows/mobile-research.yml', 'wrangler.mobile.jsonc']
+    paths: ['pwa/**', 'research/mobile-miner/**', 'research/wallet-security/browser/**', 'maxsave/online-wallet-upgrade.mjs', '.github/workflows/mobile-research.yml', 'wrangler.mobile.jsonc', 'wrangler.jsonc']
   pull_request:
     branches: [main, research/mobile-miner, research/mobile-dual-experiment]
-    paths: ['pwa/**', 'research/mobile-miner/**', 'research/wallet-security/browser/**', 'maxsave/online-wallet-upgrade.mjs', '.github/workflows/mobile-research.yml', 'wrangler.mobile.jsonc']
+    paths: ['pwa/**', 'research/mobile-miner/**', 'research/wallet-security/browser/**', 'maxsave/online-wallet-upgrade.mjs', '.github/workflows/mobile-research.yml', 'wrangler.mobile.jsonc', 'wrangler.jsonc']
   workflow_dispatch:
     inputs:
       deploy_mobile:
@@ -77,7 +77,7 @@ jobs:
           cp research/mobile-miner/browser.html mobile-preview/index.html
           cp research/mobile-miner/browser.css research/mobile-miner/browser-ui.js research/mobile-miner/browser-worker.js mobile-preview/
           em++ -O3 -flto -I upstream-randomx/src research/mobile-miner/browser_probe.cpp build-wasm/librandomx.a softfloat/build/Linux-x86_64-GCC/softfloat.a --no-entry -sMODULARIZE=1 -sEXPORT_NAME=createMobileProbe -sENVIRONMENT=worker -sINITIAL_MEMORY=335544320 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=402653184 -sEXPORTED_FUNCTIONS='["_malloc","_free","_probe_init","_probe_hash","_probe_close"]' -o mobile-preview/mobile-probe.js
-          cp research/mobile-miner/{header-chain,ledger,emission,proof-integration,online-miner,block-cache,worker-policy,parallel-replay,gateways,proof-cache,chainstate-cache,proof-worker-client}.mjs research/mobile-miner/proof-worker.js mobile-preview/
+          cp research/mobile-miner/{header-chain,ledger,emission,proof-integration,online-miner,block-cache,worker-policy,parallel-replay,gateways,proof-cache,chainstate-cache,proof-worker-client,public-device-local,public-telemetry-mobile,public-monitor-model}.mjs research/mobile-miner/proof-worker.js mobile-preview/
           npm --prefix research/wallet-security/browser ci --ignore-scripts --no-audit --no-fund
           npm --prefix research/wallet-security/browser run build:mobile-policy -- --outfile="${GITHUB_WORKSPACE}/mobile-preview/online-wallet-policy.mjs"
           python3 research/mobile-miner/proof-vectors.py /tmp/native-proof > mobile-preview/proof-vectors.json
@@ -149,8 +149,10 @@ jobs:
             "$GITHUB_WORKSPACE/research/mobile-miner/package-offline.py"
           run_check monitor-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview" \
             "$GITHUB_WORKSPACE/research/mobile-miner/package-offline.py"
-      - name: Validate isolated mobile Worker configuration
-        run: npx --yes wrangler@4.166.0 deploy --config wrangler.mobile.jsonc --dry-run --outdir /tmp/mobile-worker
+      - name: Validate isolated mobile and coin Worker configurations
+        run: |
+          npx --yes wrangler@4.166.0 deploy --config wrangler.mobile.jsonc --dry-run --outdir /tmp/mobile-worker
+          npx --yes wrangler@4.166.0 deploy --config wrangler.jsonc --dry-run --outdir /tmp/coin-worker
       - uses: actions/upload-artifact@v4
         with:
           name: maxsave-mobile-benchmark
@@ -169,7 +171,7 @@ jobs:
       - name: Install desktop reference dependencies
         run: python -m pip install -r requirements-local.txt
       - name: Test mobile gateway transport
-        run: node --test research/mobile-miner/gateways.test.mjs research/mobile-miner/mobile-relay.test.mjs research/mobile-miner/proof-cache.test.mjs research/mobile-miner/chainstate-cache.test.mjs research/mobile-miner/proof-worker.test.mjs
+        run: node --test research/mobile-miner/gateways.test.mjs research/mobile-miner/mobile-relay.test.mjs research/mobile-miner/public-telemetry-edge.test.mjs research/mobile-miner/proof-cache.test.mjs research/mobile-miner/chainstate-cache.test.mjs research/mobile-miner/proof-worker.test.mjs research/mobile-miner/public-telemetry-mobile.test.mjs
       - name: Compare browser and desktop header rules
         run: |
           python research/mobile-miner/header_vectors.py > /tmp/header-vectors.json
@@ -247,7 +249,7 @@ jobs:
             return 1
           }
           verify_asset index.html ''
-          for asset in monitor.mjs mining-stats.mjs timeline-chart.mjs monitor.css manifest.webmanifest; do
+          for asset in public-monitor.mjs monitor.css manifest.webmanifest; do
             verify_asset "$asset" "$asset"
           done
       - name: Verify the live Mobile relay serves the Online network

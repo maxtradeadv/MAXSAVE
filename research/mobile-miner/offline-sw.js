@@ -8,12 +8,12 @@ const monitor = new URL("monitor/", root);
 const ASSETS = [
  "./", "browser.css", "offline-register.js", "manifest.webmanifest", "coin.png",
  "icon-180.png", "icon-192.png", "icon-512.png", "online-miner.mjs",
+ "public-device-local.mjs", "public-telemetry-mobile.mjs", "public-monitor-model.mjs",
  "header-chain.mjs", "ledger.mjs", "emission.mjs", "online-wallet-policy.mjs", "block-cache.mjs",
  "worker-policy.mjs", "parallel-replay.mjs", "gateways.mjs",
  "chainstate-cache.mjs", "proof-cache.mjs", "proof-revision.mjs", "proof-worker-client.mjs",
  "proof-worker.js", "mobile-probe.js", "mobile-probe.wasm",
- "monitor/", "monitor/monitor.css", "monitor/manifest.webmanifest",
- "monitor/monitor.mjs", "monitor/mining-stats.mjs", "monitor/timeline-chart.mjs",
+ "monitor/", "monitor/monitor.css", "monitor/manifest.webmanifest", "monitor/public-monitor.mjs",
 ].map(path => new URL(path, root).href);
 
 function assetRequest(url, cache) {

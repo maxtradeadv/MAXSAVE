@@ -49,6 +49,36 @@ jobs:
               print(f"::error::{test.id()}: {detail}")
           sys.exit(not result.wasSuccessful())
           PY
+      - name: Verify official pinned signed engine archives (read only)
+        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.13'
+        run: |
+          python -B - <<'PY'
+          import hashlib
+          import tempfile
+          import urllib.request
+          from pathlib import Path
+          from maxsave import native_release as release
+
+          expected_commit = "2e949b863f5611b224f6b978e07b2d82463a47f7"
+          expected_key = "4796d5e8335f0b4216ce6f3d956ae734ac44731c67cf7e3b85dc36e4a4bd7731"
+          if release.RELEASE_COMMIT != expected_commit or release.RELEASE_KEY_SHA256 != expected_key:
+              raise SystemExit("Official engine release pin changed")
+          base = "https://github.com/maxtradeadv/MAXSAVE/releases/download/miner-" + expected_commit[:12] + "/"
+          with tempfile.TemporaryDirectory() as folder:
+              for platform in ("linux-x64", "macos-x64", "windows-x64"):
+                  name = "maxsave-engine-" + platform + ".zip"
+                  expected = release.signed_digest(name)
+                  with urllib.request.urlopen(base + name, timeout=60) as response:
+                      data = response.read(release.ARCHIVE_LIMIT + 1)
+                  actual = hashlib.sha256(data).hexdigest()
+                  if len(data) > release.ARCHIVE_LIMIT or actual != expected:
+                      raise SystemExit(name + ": official signed digest mismatch")
+                  Path(folder, name).write_bytes(data)
+                  print(name + ": official signature and downloaded SHA-256 PASS " + actual)
+          PY
+      - name: Benchmark permissionless telemetry prototype
+        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.13'
+        run: python -B research/mobile-miner/public-telemetry-benchmark.py --count 1000 --bits 8
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.13'
         with:

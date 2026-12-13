@@ -74,3 +74,22 @@ test("relay rejects malformed package shapes",()=>{
  assert.equal(validPackageShape([[input,[output],"bad"]]),false);
  assert.equal(validPackageShape([[input,[[output[0],-1]],sig]]),false);
 });
+
+
+test("coin worker exposes independent public telemetry without credentials and with CORS",async()=>{
+ const calls=[];
+ const env={ASSETS:{fetch:()=>new Response("PWA")},RELAY:{idFromName:()=>1,get:()=>({fetch:()=>new Response("public")})},
+  PUBLIC_TELEMETRY:{idFromName:name=>name,get:id=>({fetch:async request=>{
+   calls.push({id,request});
+   return Response.json({schema:1,source:"miner-reported",ledger_authority:false});
+  }})}};
+ const response=await worker.fetch(new Request("https://coin.example/telemetry/v1/reports"),env);
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get("Access-Control-Allow-Origin"),"*");
+ assert.equal((await response.json()).source,"miner-reported");
+ assert.equal(calls[0].id,"maxsave-public-mining-telemetry-v1");
+ assert.equal(calls[0].request.headers.get("Authorization"),null);
+ const preflight=await worker.fetch(new Request("https://coin.example/telemetry/v1/submit",{method:"OPTIONS"}),env);
+ assert.equal(preflight.status,204);
+ assert.equal(preflight.headers.get("Access-Control-Allow-Methods"),"GET,POST,OPTIONS");
+});
