@@ -17,7 +17,7 @@ GENESIS = "c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389"
 HEX = re.compile(r"[0-9a-f]{64}")
 FIELDS = {"schema", "genesis", "identity", "timestamp", "rate_milli_hs", "device", "source", "ledger_authority"}
 DEVICES = {"iMac", "MacBook", "macOS", "Windows", "Linux", "Android", "iPhone", "iPad", "iOS", "Other", "Desktop"}
-RETENTION_SECONDS = 7 * 24 * 3600
+RETENTION_SECONDS = 72 * 3600
 MIN_INTERVAL = 3300
 
 def identity(path):
@@ -298,7 +298,7 @@ class DiskRelayStore:
         if not isinstance(identity,str) or not HEX.fullmatch(identity):
             raise ValueError("invalid identity")
         rows=self.db.execute("SELECT stamp,envelope FROM report_history WHERE identity=? AND stamp>=? ORDER BY hour",(identity,now-RETENTION_SECONDS)).fetchall()
-        return [dict(timestamp=stamp,envelope=json.loads(raw)) for stamp,raw in rows[-168:]]
+        return [dict(timestamp=stamp,envelope=json.loads(raw)) for stamp,raw in rows[-72:]]
 
 DISCOVERY_DOMAIN=b"MAXSAVE/telemetry-relay/v1\x00"
 
