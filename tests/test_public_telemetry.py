@@ -488,3 +488,25 @@ class PublicTelemetryTests(unittest.TestCase):
         self.assertFalse(protocol.verify(scoped,1000))
         with self.assertRaises(ValueError):
             protocol.sign(key,456000,1000,"iMac","not-a-wallet")
+
+    def test_desktop_local_claims_persist_without_network(self):
+        from unittest.mock import patch
+        runtime_path=Path(__file__).resolve().parents[1]/"research/mobile-miner/public_telemetry_runtime.py"
+        spec=importlib.util.spec_from_file_location("claim_runtime_test",runtime_path)
+        runtime=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runtime)
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("socket.create_connection",side_effect=AssertionError("Unexpected network")):
+                recorder=runtime.LocalClaimRecorder(directory)
+                try:
+                    self.assertTrue(recorder.record("a"*64,"b"*64))
+                    self.assertFalse(recorder.record("a"*64,"b"*64))
+                    key=recorder.key.public_key().public_bytes_raw()
+                finally:recorder.close()
+                recorder=runtime.LocalClaimRecorder(directory)
+                try:
+                    self.assertEqual(recorder.key.public_key().public_bytes_raw(),key)
+                    self.assertEqual(recorder.db.execute("SELECT COUNT(*) FROM claims").fetchone()[0],1)
+                    envelope=json.loads(recorder.db.execute("SELECT envelope FROM claims").fetchone()[0])
+                    self.assertTrue(recorder.history.verify_block_claim(envelope))
+                finally:recorder.close()
