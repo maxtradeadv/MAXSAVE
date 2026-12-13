@@ -103,7 +103,7 @@ class PublicHTTPS:
             raise ValueError("invalid submission")
         data=json.dumps(dict(raw=raw.decode("ascii"),challenge=challenge,nonce=nonce),separators=(",",":")).encode("ascii")
         return json.loads(self._request(origin,"/telemetry/v1/submit",data))=={"accepted":True}
-    def page(self,origin,after="",limit=128):
+    def page(self,origin,after="",limit=100):
         if not isinstance(after,str) or (after and not protocol.HEX.fullmatch(after)) or type(limit) is not int or not 1<=limit<=256:
             raise ValueError("invalid page")
         return json.loads(self._request(origin,"/telemetry/v1/reports?"+urlencode({"after":after,"limit":limit}),limit=262144))
