@@ -7,6 +7,7 @@ import os
 import re
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.exceptions import InvalidSignature
 
@@ -144,3 +145,56 @@ class AdmissionStore(ResearchStore):
         if not self.gate.accepts(raw,challenge,nonce,now):
             return False
         return super().ingest(raw,now)
+
+def relay_seeds(values):
+    """Normalize an operator-controlled bootstrap list; never trust unsolicited URLs.
+
+    Public discovery transport is deliberately separate from this offline policy.
+    DNS/IP egress validation is required before any server-side network requests.
+    """
+    if not isinstance(values,list) or not 1<=len(values)<=8:
+        raise ValueError("invalid relay list")
+    result=[]
+    for value in values:
+        if not isinstance(value,str) or not 1<=len(value)<=512 or any(ord(c)<=32 or ord(c)>=127 for c in value) or "\\" in value or "%" in value:
+            raise ValueError("invalid relay URL")
+        u=urlsplit(value)
+        if u.scheme!="https" or not u.hostname or u.username is not None or u.password is not None or u.query or u.fragment or u.path not in ("","/"):
+            raise ValueError("invalid relay URL")
+        if not re.fullmatch(r"[a-zA-Z0-9.-]+",u.hostname) or "." not in u.hostname or u.port not in (None,443,8443):
+            raise ValueError("invalid relay host")
+        origin="https://"+u.hostname.lower()+(":"+str(u.port) if u.port not in (None,443) else "")
+        if origin not in result:
+            result.append(origin)
+    return result
+
+def merge_signed_snapshots(snapshots, now, capacity=65536):
+    """Offline aggregation of bounded snapshots from independent relay operators.
+
+    Verify original signatures, not relay-supplied totals. A conflicting signed
+    report for the same identity/timestamp is excluded until a newer report.
+    Counts are observations only, not an estimate of unique people or network PoW.
+    """
+    if type(capacity) is not int or not 1<=capacity<=65536 or not isinstance(snapshots,list) or len(snapshots)>8:
+        raise ValueError("invalid snapshot budget")
+    selected={}
+    for snapshot in snapshots:
+        if not isinstance(snapshot,list) or len(snapshot)>capacity:
+            raise ValueError("snapshot exceeds budget")
+        for envelope in snapshot:
+            if not verify(envelope,now):
+                continue
+            r=envelope["report"]
+            k=r["identity"]
+            previous=selected.get(k)
+            if previous is None:
+                if len(selected)>=capacity:
+                    raise ValueError("aggregate capacity exceeded")
+                selected[k]=(r["timestamp"],r.copy(),False)
+            elif r["timestamp"]>previous[0]:
+                selected[k]=(r["timestamp"],r.copy(),False)
+            elif r["timestamp"]==previous[0] and r!=previous[1]:
+                selected[k]=(previous[0],previous[1],True)
+    rows=[v[1] for _,v in sorted(selected.items()) if not v[2]]
+    return dict(source="miner-reported",ledger_authority=False,observed_identities=len(rows),
+                rate_milli_hs=sum(r["rate_milli_hs"] for r in rows),conflicts=sum(v[2] for v in selected.values()),workers=rows)
