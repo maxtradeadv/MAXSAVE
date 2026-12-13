@@ -249,7 +249,7 @@ jobs:
             return 1
           }
           verify_asset index.html ''
-          for asset in monitor.mjs mining-stats.mjs timeline-chart.mjs monitor.css manifest.webmanifest; do
+          for asset in public-monitor.mjs monitor.css manifest.webmanifest; do
             verify_asset "$asset" "$asset"
           done
       - name: Verify the live Mobile relay serves the Online network
