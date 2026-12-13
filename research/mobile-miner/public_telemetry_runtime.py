@@ -34,7 +34,10 @@ def device_label():
         return "macOS"
     return {"Windows":"Windows", "Linux":"Linux"}.get(system, "Other")
 
-def create_reporter(data_dir):
+def create_reporter(data_dir, *, allow_cloudflare=True):
+    # Explicit peer-only mining must never silently contact Cloudflare for telemetry.
+    if not allow_cloudflare:
+        return None
     protocol = _load("maxsave_public_telemetry", HERE / "public-telemetry.py")
     transport_module = _load("maxsave_public_telemetry_https", HERE / "public-telemetry-https.py")
     key = protocol.identity(Path(data_dir) / "public-telemetry-ed25519.key")
