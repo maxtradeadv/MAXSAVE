@@ -157,7 +157,7 @@ test("browser public telemetry sends pseudonymous signed reports without wallet 
 
 test("browser telemetry fails over between public relays without blocking mining",async()=>{
  const key=await createIdentity(webcrypto),calls=[];
- const tag="0".repeat(64);
+ const tag="0".repeat(60)+"051e";
  const fetchImpl=async(url,init)=>{
   calls.push(url);
   if(url.startsWith("https://mobile.maxsave.workers.dev/"))return new Response("offline",{status:503});
