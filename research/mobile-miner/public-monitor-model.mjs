@@ -14,7 +14,7 @@ export async function summarizePublicReports(snapshots,now,crypto=globalThis.cry
     checked+=snapshot.length;available++;
     for(const envelope of snapshot){
       const stamp=envelope?.report?.timestamp;
-      if(!Number.isSafeInteger(stamp)||stamp>now+300||now-stamp>7*24*3600||!await verifyReport(envelope,stamp,crypto)){rejected++;continue;}
+      if(!Number.isSafeInteger(stamp)||stamp>now+300||now-stamp>72*3600||!await verifyReport(envelope,stamp,crypto)){rejected++;continue;}
       const r=envelope.report,old=selected.get(r.identity);
       if(!old){
         if(selected.size>=MAX_IDENTITIES)throw new Error("Identity budget exceeded");
@@ -126,7 +126,7 @@ export async function summarizeDeviceClaims(chain,address,claims,crypto=globalTh
 export async function hourlyRateSeries(envelopes,identity,now,crypto=globalThis.crypto){
   if(typeof identity!=="string"||!claimHex.test(identity)||!Number.isSafeInteger(now)||now<0||
      !Array.isArray(envelopes)||envelopes.length>2048)throw Error("Invalid history");
-  const end=Math.floor(now/3600),start=end-167;
+  const end=Math.floor(now/3600),start=end-71;
   const selected=new Map();
   for(const envelope of envelopes){
     const r=envelope?.report;
@@ -137,7 +137,7 @@ export async function hourlyRateSeries(envelopes,identity,now,crypto=globalThis.
     if(!old)selected.set(hour,{stamp:r.timestamp,rate:r.rate_milli_hs,conflict:false});
     else if(r.timestamp!==old.stamp||r.rate_milli_hs!==old.rate)old.conflict=true;
   }
-  return Array.from({length:168},(_,i)=>{
+  return Array.from({length:72},(_,i)=>{
     const hour=start+i,entry=selected.get(hour);
     return {timestamp:hour*3600,rateHs:entry&&!entry.conflict?entry.rate/1000:null};
   });
