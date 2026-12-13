@@ -95,9 +95,10 @@ async function run(){
     await page.getByRole("button",{name:"Riwayat 7 hari"}).first().click();
     await page.locator(".history-bars").waitFor();
     assert.equal(await page.locator(".history-bars span").count(),168);
+    const before=etagHits;
     await page.getByRole("button",{name:"Perbarui"}).click();
-    await page.getByText("Snapshot node diperbarui",{exact:false}).waitFor();
-    assert.ok(etagHits>=1);
+    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+    assert.ok(etagHits>before);
     assert.equal(await page.locator("#telemetry-read-token").count(),0);
     assert.deepEqual(errors,[]);
    }finally{await browser.close();}
