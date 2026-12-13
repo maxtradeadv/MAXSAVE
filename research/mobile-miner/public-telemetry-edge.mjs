@@ -160,7 +160,7 @@ export class PublicTelemetry{
       count++;
      }
      const history=(await tx.get(historyKey)||[]).filter(item=>item.timestamp>=now-TTL);
-     if(!history.some(item=>Math.floor(item.timestamp/3600)===hour))history.push({timestamp:report.timestamp,rate_milli_hs:report.rate_milli_hs,device:report.device});
+     if(!history.some(item=>Math.floor(item.timestamp/3600)===hour))history.push({timestamp:report.timestamp,rate_milli_hs:report.rate_milli_hs,device:report.device,envelope});
      history.sort((a,b)=>a.timestamp-b.timestamp);
      while(history.length>168)history.shift();
      await tx.put(key,{identity,device:report.device,last_seen:now,last_hour:hour,rate_milli_hs:report.rate_milli_hs,envelope});
