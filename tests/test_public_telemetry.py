@@ -254,3 +254,47 @@ class PublicTelemetryTests(unittest.TestCase):
         finally:
             reporter.close()
         self.assertFalse(reporter.offer(456000))
+
+    def test_loopback_http_end_to_end(self):
+        import threading
+        from urllib.error import HTTPError
+        http_path=Path(__file__).resolve().parents[1]/"research/mobile-miner/public-telemetry-http.py"
+        http_spec=importlib.util.spec_from_file_location("public_telemetry_http",http_path)
+        http=importlib.util.module_from_spec(http_spec)
+        http_spec.loader.exec_module(http)
+        origins=["https://relay-a.example","https://relay-b.example"]
+        with tempfile.TemporaryDirectory() as directory:
+            servers=[]
+            threads=[]
+            try:
+                for i,origin in enumerate(origins):
+                    server=http.ResearchServer(origin,Path(directory)/str(i),protocol.Ed25519PrivateKey.generate(),protocol.AdmissionGate(bytes([i+1])*32,bits=8),clock=lambda:1000)
+                    servers.append(server)
+                    thread=threading.Thread(target=server.serve_forever,daemon=True)
+                    thread.start()
+                    threads.append(thread)
+                transport=http.LoopbackTransport({origin:server.server_port for origin,server in zip(origins,servers)})
+                reporter=protocol.DesktopReporter(protocol.Ed25519PrivateKey.generate(),origins,transport,clock=lambda:1000)
+                try:
+                    self.assertEqual(set(reporter.deliver(456000)),set(origins))
+                    pages=[transport.page(origin)["reports"] for origin in origins]
+                    self.assertEqual([len(p) for p in pages],[1,1])
+                    merged=protocol.merge_signed_snapshots(pages,1000)
+                    self.assertEqual(merged["observed_identities"],1)
+                    self.assertEqual(merged["rate_milli_hs"],456000)
+                    with self.assertRaises(HTTPError) as error:
+                        transport.request(origins[0],"/telemetry/v1/submit",b"{}")
+                    self.assertEqual(error.exception.code,400)
+                    error.exception.close()
+                    with self.assertRaises(HTTPError) as error:
+                        transport.request(origins[0],"/telemetry/v1/reports?limit=257")
+                    self.assertEqual(error.exception.code,400)
+                    error.exception.close()
+                finally:
+                    reporter.close()
+            finally:
+                for server in servers:
+                    server.shutdown()
+                    server.server_close()
+                for thread in threads:
+                    thread.join(5)
