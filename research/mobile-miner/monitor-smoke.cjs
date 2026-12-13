@@ -24,7 +24,11 @@ async function run(){
   const iMac=await signReport(mac,456000,now,webcrypto,"iMac");
   const iPhone=await signReport(phone,300000,now-3*3600,webcrypto,"iPhone");
   const reports=[iMac,iPhone];
-  const history=Array.from({length:168},(_,i)=>({timestamp:now-(167-i)*3600,envelope:i===167?iMac:await signReport(mac,450000+i*1000,now-(167-i)*3600,webcrypto,"iMac")}));
+  const history=[];
+  for(let i=0;i<168;i++){
+   const stamp=now-(167-i)*3600;
+   history.push({timestamp:stamp,envelope:i===167?iMac:await signReport(mac,450000+i*1000,stamp,webcrypto,"iMac")});
+  }
   const requests=[];
   let etagHits=0;
   server=http.createServer(async(req,res)=>{
