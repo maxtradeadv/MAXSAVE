@@ -40,7 +40,7 @@ function restoreDisplay() {
     for (const key of displayFields) el(key).textContent = saved.fields[key];
     el("snapshot-tip").textContent = "Cache tampilan (belum diverifikasi ulang) · " +
       dateTime.format(saved.at) + " WIB. " + saved.fields["snapshot-tip"];
-    networkStatus.textContent = "Menampilkan cache statistik; memeriksa snapshot perangkat…";
+    networkStatus.textContent = "Memperbarui statistik…";
   } catch { /* Storage is optional; cache is never authoritative. */ }
 }
 function saveDisplay() {
@@ -191,8 +191,8 @@ async function initialize() {
     if (hasSnapshot(cached)) snapshot = cached;
   }
   render();
-  networkStatus.textContent = hasSnapshot(snapshot) ? "Snapshot terverifikasi dari perangkat ini." :
-    "Perbarui statistik untuk memverifikasi arsip jaringan. Cache tampilan bukan bukti saldo atau chain."
+  networkStatus.textContent = hasSnapshot(snapshot) ? "Statistik terakhir dari blockchain terverifikasi." :
+    "Menyiapkan statistik blockchain…"
 }
 
 async function save(archive) {
@@ -208,7 +208,7 @@ function showVerificationProgress(archive) {
 }
 
 function syncError(error, signal) {
-  if (signal.aborted) return "Verifikasi dijeda. Pilih Perbarui untuk melanjutkan.";
+  if (signal.aborted) return "Pembaruan dijeda. Pilih Perbarui untuk melanjutkan.";
   let reason = "Arsip jaringan belum dapat diverifikasi.";
   if (!navigator.onLine) reason = "Perangkat sedang offline.";
   else if (error.status) reason = "Relay sementara tidak tersedia (HTTP " + error.status + ").";
@@ -223,8 +223,8 @@ function relayUnavailable(error) {
 async function refreshArchive(archive, proof, signal, announceBackup) {
   archive.statusVerified = false;
   archive.chain.hash = proof.hash;
-  networkStatus.textContent = archive.gateway === primary ? "Menghubungi relay untuk memuat arsip…" :
-    "Menghubungi relay cadangan untuk memuat arsip…";
+  networkStatus.textContent = archive.gateway === primary ? "Memperbarui data jaringan…" :
+    "Memperbarui data melalui jaringan cadangan…";
   progress.removeAttribute("value");
   progress.hidden = false;
   const status = await read(archive, "status", signal, announceBackup);
@@ -272,8 +272,8 @@ async function sync(force = false) {
         await refreshArchive(archive, proof, controller.signal, announceBackup);
         snapshot = archive;
         try { localStorage.setItem(lastRelayKey, gateway); } catch { /* Local storage is optional. */ }
-        networkStatus.textContent = gateway === primary ? "Snapshot relay terverifikasi." :
-          "Snapshot relay cadangan terverifikasi.";
+        networkStatus.textContent = gateway === primary ? "Data blockchain terverifikasi." :
+          "Data blockchain terverifikasi.";
         break;
       } catch (error) {
         if (!hasSnapshot(snapshot) && hasSnapshot(archive)) snapshot = archive;

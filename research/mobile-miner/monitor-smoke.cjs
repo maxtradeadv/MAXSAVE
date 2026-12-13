@@ -190,9 +190,11 @@ async function run() {
         await page.getByRole("button", {name: "Pantau"}).click();
         await progress.waitFor();
         assert.equal(await progress.getAttribute("value"), null);
-        assert.match(await page.locator("#network-status").textContent(), /Menghubungi relay/);
+        assert.match(await page.locator("#network-status").textContent(), /Memperbarui data jaringan/);
         statusGate.resolve();
         await page.getByText("Relay sementara tidak tersedia (HTTP 502).", {exact: false}).waitFor();
+        await progress.waitFor({state:"hidden"});
+        await page.waitForFunction(() => !document.getElementById("refresh").disabled);
         assert.equal(await progress.count(), 0);
         assert.ok(await page.locator("#network-figure").isHidden());
         apiUnavailable = false;
@@ -202,7 +204,12 @@ async function run() {
         assert.equal(await progress.getAttribute("value"), "1");
         assert.equal(await progress.getAttribute("max"), "4");
         secondPageGate.resolve();
-        await page.getByText("Snapshot relay terverifikasi", {exact: false}).waitFor();
+        await page.locator("#network-status").filter({hasText:/^Data blockchain terverifikasi\.$/}).waitFor();
+        assert.equal(await page.locator('a[href="?mode=light"]').count(),0);
+        assert.equal(await page.locator("#network-title").textContent(),"Jaringan global");
+        assert.ok(await page.locator("#telemetry-read-token").isHidden());
+        await progress.waitFor({state:"hidden"});
+        await page.waitForFunction(() => !document.getElementById("refresh").disabled);
         assert.equal(await progress.count(), 0);
         assert.equal(await page.locator(".chart-legend").count(), 2);
         assert.equal(await page.locator(".chart-legend .blocks-key").first().textContent(), "Blok kumulatif");
@@ -240,7 +247,7 @@ async function run() {
         await page.getByRole("button", {name: "ALL", exact: true}).click();
         assert.ok(await page.locator("#global-period").isHidden());
         assert.ok(await page.locator("#wallet-period").isHidden());
-        assert.match(await page.locator("#worker-panel").textContent(), /Belum tersedia/);
+        assert.match(await page.locator("#worker-panel").textContent(), /Belum ada riwayat perangkat/);
         assert.equal(await page.evaluate(() => localStorage.getItem("maxsave-monitor-public-wallet")), publicAddress);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
         assert.ok(apiRequests.some(([, route]) => route === "/api/v2/blocks?after=0"));
@@ -254,7 +261,7 @@ async function run() {
         announceBackup = true;
         const backupStart = apiRequests.length;
         await page.getByRole("button", {name: "Perbarui"}).click();
-        await page.getByText("Snapshot relay cadangan terverifikasi.").waitFor();
+        await page.locator("#network-status").filter({hasText:/^Data blockchain terverifikasi\.$/}).waitFor();
         await page.waitForFunction(() => !document.getElementById("refresh").disabled);
         assert.deepEqual(apiRequests.slice(backupStart, backupStart + 3), [
           ["GET", "/api/v2/status"], ["GET", "/backup/api/v2/status"], ["GET", "/backup/api/v2/blocks?after=0"],
@@ -292,7 +299,8 @@ async function run() {
         const partial = await browser.newPage();
         const partialStart = apiRequests.length;
         await partial.goto(url + "/monitor/");
-        await partial.getByText("Snapshot relay cadangan terverifikasi.").waitFor();
+        await partial.locator("#network-status").filter({hasText:/^Data blockchain terverifikasi\.$/}).waitFor();
+        await partial.waitForFunction(() => !document.getElementById("refresh").disabled);
         assert.deepEqual(apiRequests.slice(partialStart, partialStart + 5), [
           ["GET", "/api/v2/status"], ["GET", "/api/v2/blocks?after=0"], ["GET", "/api/v2/blocks?after=1"],
           ["GET", "/backup/api/v2/status"], ["GET", "/backup/api/v2/blocks?after=0"],
@@ -319,6 +327,8 @@ async function run() {
         assert.equal(workers,0);
         assert.ok(apiRequests.slice(lightStart).every(([method,route])=>method==="GET"&&route==="/backup/api/v2/monitor-stats"));
         const telemetryStart=apiRequests.length;
+        assert.ok(await light.locator("#telemetry-read-token").isHidden());
+        await light.locator("#private-worker-settings summary").click();
         await light.locator("#telemetry-read-token").fill("f".repeat(64));
         await light.locator("#telemetry-connect").click();
         await light.getByText("Telemetry tidak tersedia.",{exact:false}).waitFor();

@@ -20,13 +20,12 @@
   </header>
   <main>
     <h1>Monitor mining</h1>
-    <p class="details"><a href="?mode=light">Mode ringan (tanpa RandomX)</a> · <a href="./">Mode terverifikasi</a></p>
-    <p id="light-note" class="details" hidden>Mode ringan: statistik global dari node, bukan bukti saldo. Grafik historis dan wallet tersedia di mode terverifikasi. Tidak ada fallback otomatis ke RandomX.</p>
+    <p id="light-note" class="details" hidden>Statistik jaringan dari node. Untuk statistik wallet dan riwayat blok, <a href="./">buka monitor lengkap</a>.</p>
     <p id="network-status" class="status" role="status">Memeriksa snapshot perangkat…</p>
     <progress id="network-progress" aria-label="Progres verifikasi arsip" hidden></progress>
     <section class="panel" aria-labelledby="network-title">
       <div class="section-head">
-        <h2 id="network-title">Jaringan global · Online</h2>
+        <h2 id="network-title">Jaringan global</h2>
         <button id="refresh" type="button">Perbarui</button>
       </div>
       <div class="stat-grid" aria-label="Total jaringan sejak genesis">
@@ -36,7 +35,7 @@
       <div class="stat"><span>Estimasi hashrate jaringan · jendela 24 jam</span><strong id="global-hashrate">—</strong></div>
       <p id="hashrate-sample" class="details">Menunggu sampel blok.</p>
       <p id="snapshot-tip" class="details">Menunggu data blockchain terverifikasi.</p>
-      <fieldset class="periods"><legend>Timeframe · berlaku untuk jaringan dan wallet (WIB)</legend>
+      <fieldset class="periods"><legend>Periode blok &amp; reward (WIB)</legend>
         <div class="period-options">
           <button type="button" data-period="1h" aria-pressed="false">1H</button>
           <button type="button" data-period="3h" aria-pressed="false">3H</button>
@@ -98,7 +97,8 @@
       </figure>
     </section>
     <section class="panel" aria-labelledby="private-workers-title">
-      <h2 id="private-workers-title">Worker privat · telemetry</h2>
+      <details id="private-worker-settings">
+      <summary id="private-workers-title">Monitoring privat (opsional)</summary>
       <label for="telemetry-read-token">Token baca monitoring (bukan private key)</label>
       <div class="lookup"><input id="telemetry-read-token" type="password" maxlength="64" autocomplete="off" spellcheck="false"><button id="telemetry-connect" type="button">Hubungkan</button></div>
       <label for="telemetry-imac-token">Token baca iMac (opsional, terpisah)</label>
@@ -110,10 +110,11 @@
         <ul id="telemetry-workers"></ul>
         <p class="details">Counter per sesi, bukan saldo atau bukti mining. Worker yang tidak melapor selama 15 menit tidak ditampilkan.</p>
       </div>
+      </details>
     </section>
     <section class="panel" aria-labelledby="workers-title" id="worker-panel" hidden>
       <h2 id="workers-title">Hashrate &amp; mining workers</h2>
-      <p class="details">Belum tersedia: miner belum mengirim telemetry. Hashrate, total hashes dan jumlah worker tidak dapat diketahui dari blok saja.</p>
+      <p class="details">Belum ada riwayat perangkat yang tersedia.</p>
     </section>
   </main>
 </body>
