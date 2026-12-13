@@ -261,7 +261,7 @@ class DiskRelayStore:
             return False
         self.db.execute("BEGIN IMMEDIATE")
         try:
-            self.db.execute("DELETE FROM report_history WHERE stamp<=?",(now-RETENTION_SECONDS,))
+            self.db.execute("DELETE FROM report_history WHERE (identity,hour) IN (SELECT identity,hour FROM report_history WHERE stamp<=? LIMIT 512)",(now-RETENTION_SECONDS,))
             self.db.execute("DELETE FROM reports WHERE identity IN (SELECT identity FROM reports WHERE stamp<=? ORDER BY stamp LIMIT 256)",(now-RETENTION_SECONDS,))
             old=self.db.execute("SELECT stamp FROM reports WHERE identity=?",(r["identity"],)).fetchone()
             if old and now-old[0]>RETENTION_SECONDS:
