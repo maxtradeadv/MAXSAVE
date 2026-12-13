@@ -37,10 +37,10 @@ class PublicTelemetryTests(unittest.TestCase):
         self.assertTrue(send(key,1000))
         self.assertFalse(send(key,1000))
         self.assertFalse(send(key,1059))
-        self.assertTrue(send(key,1060))
+        self.assertFalse(send(key,1060))
         self.assertFalse(send(second,1060))
         self.assertFalse(store.ingest(b"x"*2049,1060))
-        self.assertTrue(send(second,1960))
+        self.assertTrue(send(second,1000+protocol.RETENTION_SECONDS+1))
         self.assertEqual(len(store.rows),1)
 
     def test_no_wallet_authority_or_invalid_rates(self):
@@ -104,7 +104,7 @@ class PublicTelemetryTests(unittest.TestCase):
             self.assertEqual(merged["rate_milli_hs"],300000)
         newer=protocol.sign(a,600000,1120)
         self.assertEqual(protocol.merge_signed_snapshots([[new,conflict],[newer]],1120)["rate_milli_hs"],600000)
-        self.assertEqual(protocol.merge_signed_snapshots([[old]],1400)["observed_identities"],0)
+        self.assertEqual(protocol.merge_signed_snapshots([[old]],1000+protocol.RETENTION_SECONDS+1)["observed_identities"],0)
         with self.assertRaises(ValueError):
             protocol.merge_signed_snapshots([[new],[other]],1060,capacity=1)
 
@@ -138,9 +138,10 @@ class PublicTelemetryTests(unittest.TestCase):
             try:
                 self.assertEqual(len(store.page(1000)["reports"]),2)
                 self.assertFalse(send(keys[0],1000))
-                self.assertEqual(store.page(1400)["reports"],[])
-                self.assertTrue(send(keys[2],1900))
-                self.assertEqual(len(store.page(1900)["reports"]),1)
+                self.assertEqual(len(store.page(1400)["reports"]),2)
+                expiry=1000+protocol.RETENTION_SECONDS+1
+                self.assertTrue(send(keys[2],expiry))
+                self.assertEqual(len(store.page(expiry)["reports"]),1)
                 with self.assertRaises(ValueError):
                     store.page(1900,limit=257)
                 with self.assertRaises(ValueError):
@@ -319,12 +320,13 @@ class PublicTelemetryTests(unittest.TestCase):
                     self.assertIsNotNone(nonce)
                     self.assertLess(nonce,2**53)
                     return store.ingest(raw,challenge,nonce,t)
-                self.assertTrue(send(1900))
+                expiry=1000+protocol.RETENTION_SECONDS+1
+                self.assertTrue(send(expiry))
                 self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],45)
-                self.assertTrue(send(1960))
-                self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],1)
-                self.assertFalse(send(1960))
-                self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],1)
+                self.assertTrue(send(expiry+3600))
+                self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],2)
+                self.assertFalse(send(expiry+3600))
+                self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],2)
                 store.db.execute("BEGIN")
                 store.db.execute("DELETE FROM reports")
                 store.db.execute("ROLLBACK")
@@ -333,8 +335,8 @@ class PublicTelemetryTests(unittest.TestCase):
                 store.close()
             store=protocol.DiskRelayStore(path,gate,capacity=301)
             try:
-                self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],1)
-                self.assertEqual(store.db.execute("SELECT COUNT(*) FROM reports").fetchone()[0],1)
+                self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],2)
+                self.assertEqual(store.db.execute("SELECT COUNT(*) FROM reports").fetchone()[0],2)
             finally:
                 store.close()
 
