@@ -44,6 +44,10 @@
         {
           "name": "RELAY",
           "class_name": "DiscoveryRelay"
+        },
+        {
+          "name": "PUBLIC_TELEMETRY",
+          "class_name": "PublicTelemetry"
         }
       ]
     }
