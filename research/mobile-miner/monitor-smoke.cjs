@@ -204,7 +204,7 @@ async function run() {
         assert.equal(await progress.getAttribute("value"), "1");
         assert.equal(await progress.getAttribute("max"), "4");
         secondPageGate.resolve();
-        await page.getByText("Data blockchain terverifikasi", {exact: false}).waitFor();
+        await page.locator("#network-status").filter({hasText:/^Data blockchain terverifikasi\.$/}).waitFor();
         assert.equal(await page.locator('a[href="?mode=light"]').count(),0);
         assert.equal(await page.locator("#network-title").textContent(),"Jaringan global");
         assert.ok(await page.locator("#telemetry-read-token").isHidden());
@@ -261,7 +261,7 @@ async function run() {
         announceBackup = true;
         const backupStart = apiRequests.length;
         await page.getByRole("button", {name: "Perbarui"}).click();
-        await page.getByText("Data blockchain terverifikasi.").waitFor();
+        await page.locator("#network-status").filter({hasText:/^Data blockchain terverifikasi\.$/}).waitFor();
         await page.waitForFunction(() => !document.getElementById("refresh").disabled);
         assert.deepEqual(apiRequests.slice(backupStart, backupStart + 3), [
           ["GET", "/api/v2/status"], ["GET", "/backup/api/v2/status"], ["GET", "/backup/api/v2/blocks?after=0"],
@@ -299,7 +299,8 @@ async function run() {
         const partial = await browser.newPage();
         const partialStart = apiRequests.length;
         await partial.goto(url + "/monitor/");
-        await partial.getByText("Data blockchain terverifikasi.").waitFor();
+        await partial.locator("#network-status").filter({hasText:/^Data blockchain terverifikasi\.$/}).waitFor();
+        await partial.waitForFunction(() => !document.getElementById("refresh").disabled);
         assert.deepEqual(apiRequests.slice(partialStart, partialStart + 5), [
           ["GET", "/api/v2/status"], ["GET", "/api/v2/blocks?after=0"], ["GET", "/api/v2/blocks?after=1"],
           ["GET", "/backup/api/v2/status"], ["GET", "/backup/api/v2/blocks?after=0"],
