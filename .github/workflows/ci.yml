@@ -49,6 +49,9 @@ jobs:
               print(f"::error::{test.id()}: {detail}")
           sys.exit(not result.wasSuccessful())
           PY
+      - name: Benchmark permissionless telemetry prototype
+        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.13'
+        run: python -B research/mobile-miner/public-telemetry-benchmark.py --count 1000 --bits 8
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.13'
         with:
