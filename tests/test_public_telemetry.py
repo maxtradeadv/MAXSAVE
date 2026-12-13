@@ -462,3 +462,38 @@ class PublicTelemetryTests(unittest.TestCase):
                     exporter.export_claims(database,"b"*64)
             finally:
                 store.close()
+
+    def test_trial_monitor_journal_read_only_archive(self):
+        import sqlite3
+        import hashlib
+        import base64
+        path=Path(__file__).resolve().parents[1]/"research/mobile-miner/trial-monitor.py"
+        spec=importlib.util.spec_from_file_location("trial_monitor",path)
+        monitor=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(monitor)
+        with tempfile.TemporaryDirectory() as directory:
+            database=Path(directory)/"journal.sqlite3"
+            db=sqlite3.connect(database)
+            payload=b'["'+b'a'*64+b'",0,[]]'
+            raw=b"MSVPOW02"+bytes.fromhex(monitor.GENESIS)+hashlib.sha256(payload).digest()+bytes(48)
+            ident=hashlib.sha256(hashlib.sha256(raw).digest()).digest()
+            db.execute("CREATE TABLE lab_identity(id INTEGER PRIMARY KEY,config TEXT)")
+            db.execute("INSERT INTO lab_identity VALUES(1,?)",("maxsave-v2:"+monitor.GENESIS+":fixture",))
+            db.execute("CREATE TABLE lab_blocks(seq INTEGER PRIMARY KEY,block_id BLOB,raw BLOB,payload BLOB)")
+            db.execute("INSERT INTO lab_blocks VALUES(1,?,?,?)",(ident,raw,payload))
+            db.commit()
+            db.close()
+            reader=monitor.read_only(database)
+            try:
+                self.assertEqual(monitor.archive_status(reader)["cached_blocks"],1)
+                self.assertFalse(monitor.archive_status(reader)["ledger_authority"])
+                self.assertEqual(monitor.archive_page(reader,0)["blocks"],[dict(seq=1,id=ident.hex(),parent=monitor.GENESIS,data=base64.b64encode(raw+payload).decode())])
+                self.assertEqual(monitor.archive_page(reader,1),{"blocks":[]})
+                with self.assertRaises(sqlite3.OperationalError):
+                    reader.execute("DELETE FROM lab_blocks")
+            finally:
+                reader.close()
+            bad=Path(directory)/"bad.zip"
+            bad.write_bytes(b"invalid artifact")
+            with self.assertRaises(ValueError):
+                monitor.prepare(bad,Path(directory))
