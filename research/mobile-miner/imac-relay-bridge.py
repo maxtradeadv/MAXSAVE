@@ -17,7 +17,10 @@ import sys
 from tempfile import NamedTemporaryFile
 import time
 from threading import BoundedSemaphore, Lock
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
+import sqlite3
+import hashlib
+import hmac
 
 GENESIS = "c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389"
 UPSTREAM_PORT = 18444
@@ -51,6 +54,132 @@ def relay_request(method, path, body, upstream_port, authorization=None, *, time
         connection.close()
 
 
+# Separate display-only database. Never import or touch the blockchain journal.
+PUBLIC_ORIGIN = "https://mobile.maxsave.workers.dev"
+PUBLIC_PATH = re.compile(r"/telemetry/v1/(descriptor|challenge|submit|snapshot|reports|history)")
+PUBLIC_FIELDS = {"schema","genesis","identity","timestamp","rate_milli_hs","device","source","ledger_authority"}
+PUBLIC_DEVICES = {"iMac","MacBook","macOS","Windows","Linux","Android","iPhone","iPad","iOS","Other","Desktop"}
+PUBLIC_TTL = 72*3600
+PUBLIC_CAPACITY = 20000
+
+def public_json(value):
+    return json.dumps(value,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")
+
+class LocalPublicTelemetry:
+    def __init__(self, directory, relay_secret):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        self.path = directory / "public-telemetry.sqlite3"
+        self.lock = Lock()
+        # Domain separation; never expose or reuse the internal bearer itself.
+        self.secret = hmac.digest(bytes.fromhex(relay_secret),b"MSV-local-telemetry-gate-v1","sha256")
+        self.key = Ed25519PrivateKey.from_private_bytes(hmac.digest(bytes.fromhex(relay_secret),b"MSV-local-telemetry-descriptor-v1","sha256"))
+        self.snapshot = None
+        self.last_prune = None
+        with self.connection() as db:
+            db.execute("PRAGMA journal_mode=WAL").fetchone()
+            db.execute("CREATE TABLE IF NOT EXISTS samples(identity TEXT NOT NULL,wallet TEXT NOT NULL,hour INTEGER NOT NULL,stamp INTEGER NOT NULL,rate INTEGER NOT NULL,envelope BLOB NOT NULL,PRIMARY KEY(identity,wallet,hour)) WITHOUT ROWID")
+            db.execute("CREATE INDEX IF NOT EXISTS samples_hour ON samples(hour)")
+            db.execute("CREATE TABLE IF NOT EXISTS latest(identity TEXT PRIMARY KEY,wallet TEXT NOT NULL,hour INTEGER NOT NULL,stamp INTEGER NOT NULL,rate INTEGER NOT NULL,envelope BLOB NOT NULL) WITHOUT ROWID")
+            db.execute("CREATE INDEX IF NOT EXISTS latest_hour ON latest(hour)")
+            db.execute("CREATE INDEX IF NOT EXISTS latest_wallet ON latest(wallet,identity)")
+            db.commit()
+
+    def connection(self):
+        from contextlib import contextmanager
+        @contextmanager
+        def opened():
+            db=sqlite3.connect(str(self.path),timeout=1)
+            try:
+                with db:yield db
+            finally:db.close()
+        return opened()
+
+    def verify(self,envelope,now):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        from cryptography.exceptions import InvalidSignature
+        try:
+            if not isinstance(envelope,dict) or set(envelope)!={"report","signature"}:return False
+            r=envelope["report"];sig=envelope["signature"]
+            if not isinstance(r,dict) or type(r.get("schema")) is not int or r["schema"] not in (1,2):return False
+            if set(r)!=PUBLIC_FIELDS|({"wallet"} if r["schema"]==2 else set()):return False
+            if not TOKEN.fullmatch(r["identity"]) or (r["schema"]==2 and not TOKEN.fullmatch(r["wallet"])):return False
+            if r["genesis"]!=GENESIS or r["source"]!="miner-reported" or r["ledger_authority"] is not False or r["device"] not in PUBLIC_DEVICES:return False
+            if type(r["timestamp"]) is not int or abs(r["timestamp"]-now)>300 or r["timestamp"]//3600>now//3600:return False
+            if type(r["rate_milli_hs"]) is not int or not 0<=r["rate_milli_hs"]<=10**15 or not re.fullmatch("[0-9a-f]{128}",sig):return False
+            Ed25519PublicKey.from_public_bytes(bytes.fromhex(r["identity"])).verify(bytes.fromhex(sig),b"MAXSAVE/public-telemetry/v1\x00"+public_json(r))
+            return True
+        except (ValueError,TypeError,KeyError,InvalidSignature):return False
+
+    def challenge(self,raw,epoch):
+        message=f"MAXSAVE/telemetry-admission/v1:{epoch}:10:{hashlib.sha256(raw).hexdigest()}".encode("ascii")
+        return {"epoch":epoch,"bits":10,"tag":hmac.digest(self.secret,message,"sha256").hex()}
+
+    def prune(self,db,hour):
+        if self.last_prune==hour:return
+        db.execute("DELETE FROM samples WHERE hour<?",(hour-71,))
+        db.execute("DELETE FROM latest WHERE hour<?",(hour-71,))
+        # Only mark successful pruning after transaction commit by callers.
+    
+    def handle(self,method,url,raw,now):
+        route=PUBLIC_PATH.fullmatch(url.path)
+        if not route or url.scheme or url.netloc or url.fragment:return 404,{"error":"Not found"}
+        op=route[1];hour=now//3600
+        if op=="descriptor" and method=="GET" and not url.query:
+            d={"schema":1,"genesis":GENESIS,"origin":PUBLIC_ORIGIN,"relay_key":self.key.public_key().public_bytes_raw().hex(),"shard":0,"shard_count":1,"issued":now,"expires":now+300}
+            return 200,{"descriptor":d,"signature":self.key.sign(b"MAXSAVE/telemetry-relay/v1\x00"+public_json(d)).hex()}
+        if op=="challenge" and method=="POST" and not url.query:
+            if len(raw)>2048 or not self.verify(json.loads(raw),now):return 400,{"error":"Invalid report"}
+            return 200,self.challenge(raw,now//60)
+        if op=="submit" and method=="POST" and not url.query:
+            v=json.loads(raw)
+            if not isinstance(v,dict) or set(v)!={"raw","challenge","nonce"} or not isinstance(v["raw"],str):return 400,{"error":"Invalid submission"}
+            signed=v["raw"].encode("ascii");g=v["challenge"];n=v["nonce"]
+            if len(signed)>2048 or not isinstance(g,dict) or set(g)!={"epoch","bits","tag"} or type(g["epoch"]) is not int or g["epoch"] not in (now//60,now//60-1) or type(n) is not int or not 0<=n<2**53:return 400,{"error":"Admission rejected"}
+            expected=self.challenge(signed,g["epoch"])
+            if g!=expected or int.from_bytes(hashlib.sha256(bytes.fromhex(expected["tag"])+n.to_bytes(8,"big")).digest(),"big")>=1<<246:return 400,{"error":"Admission rejected"}
+            envelope=json.loads(signed)
+            if not self.verify(envelope,now):return 400,{"error":"Invalid signature"}
+            r=envelope["report"];identity=r["identity"];wallet=r.get("wallet","");stamp=r["timestamp"];rh=stamp//3600
+            with self.lock:
+                with self.connection() as db:
+                    self.prune(db,hour)
+                    old=db.execute("SELECT stamp,hour FROM latest WHERE identity=?",(identity,)).fetchone()
+                    if old and (stamp-old[0]<3300 or rh<=old[1]):return 429,{"error":"Report interval not reached"}
+                    if not old and db.execute("SELECT COUNT(*) FROM latest").fetchone()[0]>=PUBLIC_CAPACITY:return 429,{"error":"Public telemetry capacity reached"}
+                    row=(identity,wallet,rh,stamp,r["rate_milli_hs"],signed)
+                    db.execute("INSERT INTO samples VALUES(?,?,?,?,?,?)",row)
+                    db.execute("INSERT OR REPLACE INTO latest VALUES(?,?,?,?,?,?)",row)
+                self.last_prune=hour
+            return 200,{"accepted":True}
+        if method!="GET":return 405,{"error":"Method not allowed"}
+        q=parse_qs(url.query,keep_blank_values=True,strict_parsing=True,max_num_fields=3)
+        if any(len(v)!=1 for v in q.values()):return 400,{"error":"Invalid query"}
+        if op in ("snapshot","reports"):
+            if set(q)-{"wallet","after","limit"}:return 400,{"error":"Invalid query"}
+            wallet=q.get("wallet",[None])[0];after=q.get("after",[""])[0];limit=q.get("limit",["100"])[0]
+            if (wallet is not None and not TOKEN.fullmatch(wallet)) or (after and not TOKEN.fullmatch(after)) or not re.fullmatch("[1-9][0-9]{0,2}",limit) or int(limit)>100:return 400,{"error":"Invalid query"}
+            limit=int(limit)
+            with self.lock:
+                if self.snapshot is None or self.snapshot[0]!=hour:
+                    with self.connection() as db:
+                        self.prune(db,hour)
+                        rows=[json.loads(r[0]) for r in db.execute("SELECT envelope FROM latest WHERE hour BETWEEN ? AND ? ORDER BY identity",(hour-71,hour))]
+                    self.last_prune=hour
+                    self.snapshot=(hour,now,rows)
+                _,observed,rows=self.snapshot
+                selected=[e for e in rows if wallet is None or e["report"].get("wallet")==wallet]
+                active=[e for e in selected if observed-e["report"]["timestamp"]<=7200]
+                page=[e for e in selected if e["report"]["identity"]>after][:limit+1]
+                value={"schema":1,"genesis":GENESIS,"source":"miner-reported","ledger_authority":False,"retention_seconds":PUBLIC_TTL,"observed_identities":len(selected),"active_identities":len(active),"rate_milli_hs":str(sum(e["report"]["rate_milli_hs"] for e in active)),"observed_at":observed,"reports":page[:limit],"next_cursor":page[limit-1]["report"]["identity"] if len(page)>limit else None}
+                if wallet is not None:value["wallet"]=wallet
+                return 200,value
+        if op=="history" and set(q)=={"identity"} and TOKEN.fullmatch(q["identity"][0]):
+            identity=q["identity"][0]
+            with self.lock,self.connection() as db:
+                rows=db.execute("SELECT stamp,envelope FROM samples WHERE identity=? AND hour BETWEEN ? AND ? ORDER BY hour DESC LIMIT 72",(identity,hour-71,hour)).fetchall()
+            return 200,{"schema":1,"genesis":GENESIS,"identity":identity,"retention_seconds":PUBLIC_TTL,"samples":[{"timestamp":s,"envelope":json.loads(e)} for s,e in reversed(rows)]}
+        return 400,{"error":"Invalid query"}
+
 class BridgeServer(ThreadingHTTPServer):
     def __init__(self, token, port=PORT, upstream_port=UPSTREAM_PORT, telemetry_tokens=None):
         if not TOKEN.fullmatch(token):
@@ -65,6 +194,9 @@ class BridgeServer(ThreadingHTTPServer):
         self.slots = BoundedSemaphore(8)
         self.telemetry = {}
         self.telemetry_lock = Lock()
+        self.public_lock = Lock()
+        self.public_telemetry = None
+        self.public_secret = token
         super().__init__(("127.0.0.1", port), Handler)
 
     def process_request(self, request, client_address):
@@ -206,6 +338,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(401, b'{"error":"Unauthorized"}')
         if url.path == "/api/v2/monitor-telemetry":
             return self.telemetry(url)
+        if PUBLIC_PATH.fullmatch(url.path):
+            try:
+                raw=b""
+                if self.command=="POST":
+                    lengths=self.headers.get_all("Content-Length",[])
+                    if self.headers.get("Transfer-Encoding") is not None or len(lengths)!=1 or not re.fullmatch(r"[0-9]{1,4}",lengths[0]) or not 1<=int(lengths[0])<=4096:
+                        return self.reply(400,b'{"error":"Invalid body size"}')
+                    raw=self.rfile.read(int(lengths[0]))
+                    if len(raw)!=int(lengths[0]):return self.reply(400,b'{"error":"Incomplete body"}')
+                with self.server.public_lock:
+                    if self.server.public_telemetry is None:
+                        self.server.public_telemetry=LocalPublicTelemetry(DATA,self.server.public_secret)
+                status,value=self.server.public_telemetry.handle(self.command,url,raw,int(time.time()))
+                return self.reply(status,public_json(value))
+            except (ValueError,TypeError,KeyError,RecursionError):return self.reply(400,b'{"error":"Invalid telemetry request"}')
+            except (OSError,sqlite3.Error,ImportError):return self.reply(503,b'{"error":"Local public telemetry unavailable"}')
         route = ROUTE.fullmatch(url.path)
         if not route or url.scheme or url.netloc or url.fragment:
             return self.reply(404, b'{"error":"Route unavailable"}')
