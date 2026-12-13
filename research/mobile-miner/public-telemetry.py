@@ -334,3 +334,84 @@ def select_relays(worker, descriptors, replicas=2):
         if len(chosen)==replicas:
             break
     return chosen
+
+class DesktopReporter:
+    """Opt-in research sidecar. Injected transport; no native miner dependency.
+
+    At most one pending report and one background thread. Network methods
+    must implement bounded timeouts; no real network transport is installed here.
+    """
+    def __init__(self, key, seeds, transport, clock=time.time, monotonic=time.monotonic,
+                 max_attempts=262144):
+        import queue
+        import threading
+        self.key=key
+        self.worker=key.public_key().public_bytes_raw().hex()
+        self.seeds=relay_seeds(seeds)
+        self.transport=transport
+        self.clock,self.monotonic=clock,monotonic
+        if type(max_attempts) is not int or not 1<=max_attempts<=262144:
+            raise ValueError("invalid desktop work budget")
+        self.max_attempts=max_attempts
+        self.pending=queue.Queue(maxsize=1)
+        self.closed=threading.Event()
+        self.last=float("-inf")
+        self.thread=threading.Thread(target=self._run,daemon=True)
+        self.thread.start()
+
+    def offer(self, rate_milli_hs):
+        import queue
+        if self.closed.is_set() or type(rate_milli_hs) is not int or not 0<=rate_milli_hs<=10**15:
+            return False
+        now=self.monotonic()
+        if now-self.last<65:
+            return False
+        try:
+            self.pending.put_nowait(rate_milli_hs)
+        except queue.Full:
+            return False
+        self.last=now
+        return True
+
+    def deliver(self, rate_milli_hs):
+        now=int(self.clock())
+        descriptors=discover_relays(self.seeds,self.transport.descriptor,now)
+        # Try all compatible candidates but stop after two successful replicas.
+        candidates=select_relays(self.worker,descriptors,replicas=8)
+        raw=json.dumps(sign(self.key,rate_milli_hs,now),sort_keys=True,separators=(",",":")).encode("ascii")
+        accepted=[]
+        remaining=self.max_attempts
+        for origin in candidates:
+            if self.closed.is_set() or len(accepted)>=2 or remaining<=0:
+                break
+            try:
+                challenge=self.transport.challenge(origin,raw)
+                # Share one conservative work budget across all destinations.
+                budget=min(remaining,max(1,self.max_attempts//max(1,len(candidates))))
+                remaining-=budget
+                nonce=solve_challenge(challenge,budget)
+                if nonce is not None and not self.closed.is_set() and self.transport.submit(origin,raw,challenge,nonce) is True:
+                    accepted.append(origin)
+            except (OSError,ValueError,TypeError,RecursionError):
+                continue
+        return accepted
+
+    def _run(self):
+        import queue
+        while not self.closed.is_set():
+            try:
+                rate=self.pending.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            try:
+                if not self.closed.is_set():
+                    self.deliver(rate)
+            except Exception:
+                # Monitoring cannot terminate or block the mining log producer.
+                pass
+            finally:
+                self.pending.task_done()
+
+    def close(self):
+        self.closed.set()
+        self.thread.join(timeout=1)
