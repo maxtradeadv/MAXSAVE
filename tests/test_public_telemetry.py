@@ -307,6 +307,7 @@ class PublicTelemetryTests(unittest.TestCase):
             with sqlite3.connect(path) as db:
                 db.execute("CREATE TABLE reports(identity TEXT PRIMARY KEY, stamp INTEGER NOT NULL, envelope BLOB NOT NULL) WITHOUT ROWID")
                 db.executemany("INSERT INTO reports VALUES(?,?,?)",[(format(i,"064x"),1000,b"{}") for i in range(300)])
+            db.close()
             store=protocol.DiskRelayStore(path,gate,capacity=301)
             try:
                 self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],300)
