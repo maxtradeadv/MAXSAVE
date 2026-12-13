@@ -1,5 +1,8 @@
 """Research-only permissionless signed telemetry; no wallet keys or consensus authority."""
+import hashlib
+import hmac
 import json
+import secrets
 import os
 import re
 import time
@@ -81,3 +84,63 @@ class ResearchStore:
             return False
         self.rows[r["identity"]]=r.copy()
         return True
+
+class AdmissionGate:
+    """Research-only stateless relay challenge. Raises cost, not proof of unique miners.
+
+    Relay-specific secret is never distributed to miners. Challenge binds the
+    exact signed envelope; short expiry and bounded store prevent unbounded memory.
+    No RandomX or mining consensus work is performed.
+    """
+    def __init__(self, secret, bits=16):
+        if not isinstance(secret, bytes) or len(secret)<32 or type(bits) is not int or not 8<=bits<=24:
+            raise ValueError("invalid admission policy")
+        self.secret, self.bits = secret, bits
+
+    def challenge(self, raw, now):
+        if not isinstance(raw, bytes) or len(raw)>2048:
+            raise ValueError("invalid envelope size")
+        epoch=now//60
+        digest=hashlib.sha256(raw).hexdigest()
+        message=f"MAXSAVE/telemetry-admission/v1:{epoch}:{self.bits}:{digest}".encode("ascii")
+        return dict(epoch=epoch,bits=self.bits,tag=hmac.new(self.secret,message,hashlib.sha256).hexdigest())
+
+    def accepts(self, raw, challenge, nonce, now):
+        if not isinstance(raw,bytes) or len(raw)>2048 or not isinstance(challenge,dict):
+            return False
+        if set(challenge)!={"epoch","bits","tag"} or type(challenge["epoch"]) is not int or challenge["epoch"] not in (now//60,now//60-1):
+            return False
+        if type(challenge["bits"]) is not int or challenge["bits"]!=self.bits or not isinstance(challenge["tag"],str) or not HEX.fullmatch(challenge["tag"]):
+            return False
+        if type(nonce) is not int or not 0<=nonce<2**64:
+            return False
+        expected=self.challenge(raw,challenge["epoch"]*60)
+        if not hmac.compare_digest(expected["tag"],challenge["tag"]):
+            return False
+        digest=hashlib.sha256(bytes.fromhex(challenge["tag"])+nonce.to_bytes(8,"big")).digest()
+        return int.from_bytes(digest,"big") < 1 << (256-self.bits)
+
+def solve_challenge(challenge, max_attempts=262144):
+    """Optional bounded admission work, never run inside mining or proof verification."""
+    if not isinstance(challenge,dict) or type(challenge.get("bits")) is not int or not 8<=challenge["bits"]<=24 or not isinstance(challenge.get("tag"),str) or not HEX.fullmatch(challenge["tag"]):
+        raise ValueError("invalid challenge")
+    if type(max_attempts) is not int or not 1<=max_attempts<=2**24:
+        raise ValueError("invalid attempt budget")
+    prefix=bytes.fromhex(challenge["tag"])
+    target=1 << (256-challenge["bits"])
+    start=secrets.randbits(63)
+    for offset in range(max_attempts):
+        nonce=start+offset
+        if int.from_bytes(hashlib.sha256(prefix+nonce.to_bytes(8,"big")).digest(),"big")<target:
+            return nonce
+    return None
+
+class AdmissionStore(ResearchStore):
+    """Prototype admission before signature validation, no public transport yet."""
+    def __init__(self, gate, capacity=1024):
+        super().__init__(capacity)
+        self.gate=gate
+    def ingest_admitted(self, raw, challenge, nonce, now):
+        if not self.gate.accepts(raw,challenge,nonce,now):
+            return False
+        return super().ingest(raw,now)
