@@ -21,13 +21,14 @@ async function run(){
   const {createIdentity,signReport}=await import(modulePath);
   const now=Math.floor(Date.now()/1000);
   const mac=await createIdentity(webcrypto),phone=await createIdentity(webcrypto);
-  const iMac=await signReport(mac,456000,now,webcrypto,"iMac");
-  const iPhone=await signReport(phone,300000,now-3*3600,webcrypto,"iPhone");
+  const wallet="a".repeat(64),other="b".repeat(64);
+  const iMac=await signReport(mac,456000,now,webcrypto,"iMac",wallet);
+  const iPhone=await signReport(phone,300000,now-3*3600,webcrypto,"iPhone",other);
   const reports=[iMac,iPhone];
   const history=[];
   for(let i=0;i<168;i++){
    const stamp=now-(167-i)*3600;
-   history.push({timestamp:stamp,envelope:i===167?iMac:await signReport(mac,450000+i*1000,stamp,webcrypto,"iMac")});
+   history.push({timestamp:stamp,envelope:i===167?iMac:await signReport(mac,450000+i*1000,stamp,webcrypto,"iMac",wallet)});
   }
   const requests=[];
   let etagHits=0,legacyNode=false,invalidLegacy=false;
@@ -53,10 +54,12 @@ async function run(){
    }
    if(url.pathname==="/telemetry/v1/reports"){
     const after=url.searchParams.get("after");
-    const page=after?[]:reports;
+    const filter=url.searchParams.get("wallet");
+    const selected=filter?reports.filter(x=>x.report.wallet===filter):reports;
+    const page=after?[]:selected;
     res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"}).end(JSON.stringify({
      schema:1,genesis:GENESIS,source:"miner-reported",ledger_authority:false,retention_seconds:604800,
-     observed_identities:2,active_identities:1,rate_milli_hs:"456000",observed_at:now,
+     observed_identities:selected.length,active_identities:selected.filter(x=>now-x.report.timestamp<=7200).length,rate_milli_hs:String(selected.filter(x=>now-x.report.timestamp<=7200).reduce((a,x)=>a+x.report.rate_milli_hs,0)),observed_at:now,...(filter?{wallet:filter}:{}),
      reports:page,next_cursor:null
     }));return;
    }
@@ -103,6 +106,15 @@ async function run(){
     await page.getByRole("button",{name:"Riwayat 7 hari"}).first().click();
     await page.locator(".history-bars").waitFor();
     assert.equal(await page.locator(".history-bars span").count(),168);
+    await page.locator("#mining-wallet").fill(wallet);
+    await page.getByRole("button",{name:"Cari perangkat"}).click();
+    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+    assert.equal(await page.locator("#worker-list li").count(),1);
+    assert.match(await page.locator("#worker-list").textContent(),/iMac/);
+    assert.equal(await page.locator("#worker-count").textContent(),"1");
+    await page.getByRole("button",{name:"Semua perangkat"}).click();
+    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+    assert.equal(await page.locator("#worker-list li").count(),2);
     const before=etagHits;
     await page.getByRole("button",{name:"Perbarui"}).click();
     await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
