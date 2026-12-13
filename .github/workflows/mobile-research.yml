@@ -77,7 +77,7 @@ jobs:
           cp research/mobile-miner/browser.html mobile-preview/index.html
           cp research/mobile-miner/browser.css research/mobile-miner/browser-ui.js research/mobile-miner/browser-worker.js mobile-preview/
           em++ -O3 -flto -I upstream-randomx/src research/mobile-miner/browser_probe.cpp build-wasm/librandomx.a softfloat/build/Linux-x86_64-GCC/softfloat.a --no-entry -sMODULARIZE=1 -sEXPORT_NAME=createMobileProbe -sENVIRONMENT=worker -sINITIAL_MEMORY=335544320 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=402653184 -sEXPORTED_FUNCTIONS='["_malloc","_free","_probe_init","_probe_hash","_probe_close"]' -o mobile-preview/mobile-probe.js
-          cp research/mobile-miner/{header-chain,ledger,emission,proof-integration,online-miner,block-cache,worker-policy,parallel-replay,gateways,proof-cache,chainstate-cache,proof-worker-client}.mjs research/mobile-miner/proof-worker.js mobile-preview/
+          cp research/mobile-miner/{header-chain,ledger,emission,proof-integration,online-miner,block-cache,worker-policy,parallel-replay,gateways,proof-cache,chainstate-cache,proof-worker-client,public-device-local,public-telemetry-mobile}.mjs research/mobile-miner/proof-worker.js mobile-preview/
           npm --prefix research/wallet-security/browser ci --ignore-scripts --no-audit --no-fund
           npm --prefix research/wallet-security/browser run build:mobile-policy -- --outfile="${GITHUB_WORKSPACE}/mobile-preview/online-wallet-policy.mjs"
           python3 research/mobile-miner/proof-vectors.py /tmp/native-proof > mobile-preview/proof-vectors.json
