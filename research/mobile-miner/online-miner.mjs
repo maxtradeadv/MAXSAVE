@@ -26,13 +26,13 @@ const fmt=n=>String(n/100000000n)+"."+String(n%100000000n).padStart(8,"0");
 const duration=ms=>[Math.floor(ms/3600000),Math.floor(ms/60000)%60,Math.floor(ms/1000)%60].map(x=>String(x).padStart(2,"0")).join(":");
 function maybePublishTelemetry(state){
  const m=state.metrics,now=performance.now();
- if(m.hashMs<60000||m.hashes<=0||now-(m.lastTelemetryAt??-Infinity)<3600000||m.telemetryPending)return;
+ if(state.cancelled||m.hashMs<60000||m.hashes<=0||now-(m.lastTelemetryAt??-Infinity)<3600000||m.telemetryPending)return;
  const rate=Math.round(m.hashes*1000000/m.hashMs);
  if(!Number.isSafeInteger(rate)||rate<0||rate>1e15)return;
  m.lastTelemetryAt=now;m.telemetryPending=true;
  void (async()=>{
   const identity=await localDeviceIdentity();
-  await publishReport(identity,rate);
+  if(!state.cancelled)await publishReport(identity,rate,undefined,{wallet:state.address});
  })().catch(()=>{}).finally(()=>{m.telemetryPending=false;});
 }
 function render(s){
@@ -429,7 +429,7 @@ if(el("online-start"))el("online-start").onclick=()=>{
  const address=el("online-address").value.trim();
  if(!/^[a-f0-9]{64}$/.test(address)){display("Alamat wallet harus 64 karakter hex lowercase");return;}
  if(!confirm("Mulai mining CPU di perangkat ini? Dapat menguras baterai dan memanaskan perangkat. Hentikan kapan saja."))return;
- const state={dual:!!el("dual-worker")?.checked,cancelled:false,abort:new AbortController(),worker:null,reject:null,metrics:{started:performance.now(),readyMs:null,hashes:0,hashMs:0,peak:0,samples:[],discovered:0,accepted:0,stale:0,rejected:0,reconnects:0,recoveries:0,lastError:""}};active=state;
+ const state={address,dual:!!el("dual-worker")?.checked,cancelled:false,abort:new AbortController(),worker:null,reject:null,metrics:{started:performance.now(),readyMs:null,hashes:0,hashMs:0,peak:0,samples:[],discovered:0,accepted:0,stale:0,rejected:0,reconnects:0,recoveries:0,lastError:""}};active=state;
  el("online-start").disabled=true;el("online-stop").disabled=false;el("online-address").disabled=true;if(el("dual-worker"))el("dual-worker").disabled=true;el("summary").hidden=true;
  el("online-height").textContent="—";el("online-balance").textContent="Belum disinkronkan";restoreBalance(address);el("session-reward").textContent="—";
  state.clock=setInterval(()=>{if(active===state)render(state);},1000);render(state);display("Menghubungkan ke jaringan MAXSAVE…");
