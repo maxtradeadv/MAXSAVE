@@ -165,3 +165,44 @@ class PublicTelemetryTests(unittest.TestCase):
                     self.assertEqual(store.ingest(raw,challenge,nonce,1000),shard==owner)
                 finally:
                     store.close()
+
+    def test_signed_relay_discovery_and_failover(self):
+        a=protocol.Ed25519PrivateKey.generate()
+        b=protocol.Ed25519PrivateKey.generate()
+        origins=["https://relay-a.example","https://relay-b.example","https://relay-c.example"]
+        da=protocol.relay_descriptor(a,origins[0],0,1,1000)
+        db=protocol.relay_descriptor(b,origins[1],0,1,1000)
+        self.assertIsNotNone(protocol.verify_descriptor(da,origins[0],1000))
+        self.assertIsNone(protocol.verify_descriptor(da,origins[1],1000))
+        self.assertIsNone(protocol.verify_descriptor(da,origins[0],1300))
+        forged=json.loads(json.dumps(da))
+        forged["descriptor"]["shard_count"]=2
+        self.assertIsNone(protocol.verify_descriptor(forged,origins[0],1000))
+        calls=[]
+        def fetch(origin):
+            calls.append(origin)
+            if origin==origins[2]:
+                raise OSError("relay offline")
+            return json.dumps(da if origin==origins[0] else db).encode()
+        found=protocol.discover_relays(origins,fetch,1000)
+        self.assertEqual(calls,origins)
+        self.assertEqual(len(found),2)
+        worker="a"*64
+        selected=protocol.select_relays(worker,found)
+        self.assertEqual(set(selected),set(origins[:2]))
+        self.assertEqual(selected,protocol.select_relays(worker,list(reversed(found))))
+        self.assertEqual(protocol.select_relays(worker,found[1:]),[origins[1]])
+
+    def test_relay_replica_key_deduplication_and_shard(self):
+        key=protocol.Ed25519PrivateKey.generate()
+        worker="a"*64
+        owner=int(worker[:8],16)%2
+        descriptors=[]
+        for host,shard in (("a",owner),("b",owner),("c",1-owner)):
+            origin="https://relay-"+host+".example"
+            env=protocol.relay_descriptor(key,origin,shard,2,1000)
+            descriptors.append(protocol.verify_descriptor(env,origin,1000))
+        selected=protocol.select_relays(worker,descriptors)
+        self.assertEqual(len(selected),1)
+        self.assertIn(selected[0],["https://relay-a.example","https://relay-b.example"])
+        self.assertEqual(protocol.select_relays(worker,descriptors[2:]),[])
