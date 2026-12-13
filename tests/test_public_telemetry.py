@@ -107,3 +107,61 @@ class PublicTelemetryTests(unittest.TestCase):
         self.assertEqual(protocol.merge_signed_snapshots([[old]],1400)["observed_identities"],0)
         with self.assertRaises(ValueError):
             protocol.merge_signed_snapshots([[new],[other]],1060,capacity=1)
+
+    def test_disk_relay_persistence_pagination_and_capacity(self):
+        gate=protocol.AdmissionGate(b"a"*32,bits=8)
+        keys=[protocol.Ed25519PrivateKey.generate() for _ in range(3)]
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/"reports.sqlite3"
+            store=protocol.DiskRelayStore(path,gate,capacity=2)
+            def send(key,t):
+                raw=json.dumps(protocol.sign(key,450000,t)).encode()
+                challenge=gate.challenge(raw,t)
+                nonce=protocol.solve_challenge(challenge,65536)
+                self.assertIsNotNone(nonce)
+                return store.ingest(raw,challenge,nonce,t)
+            try:
+                self.assertTrue(send(keys[0],1000))
+                self.assertTrue(send(keys[1],1000))
+                self.assertFalse(send(keys[2],1000))
+                self.assertFalse(send(keys[0],1000))
+                page=store.page(1000,limit=1)
+                self.assertEqual(len(page["reports"]),1)
+                self.assertIsNotNone(page["next_cursor"])
+                next_page=store.page(1000,after=page["next_cursor"],limit=1)
+                self.assertEqual(len(next_page["reports"]),1)
+                self.assertIsNone(next_page["next_cursor"])
+                self.assertEqual(protocol.merge_signed_snapshots([page["reports"],next_page["reports"]],1000)["observed_identities"],2)
+            finally:
+                store.close()
+            store=protocol.DiskRelayStore(path,gate,capacity=2)
+            try:
+                self.assertEqual(len(store.page(1000)["reports"]),2)
+                self.assertFalse(send(keys[0],1000))
+                self.assertEqual(store.page(1400)["reports"],[])
+                self.assertTrue(send(keys[2],1900))
+                self.assertEqual(len(store.page(1900)["reports"]),1)
+                with self.assertRaises(ValueError):
+                    store.page(1900,limit=257)
+                with self.assertRaises(ValueError):
+                    store.page(1900,after="bad")
+            finally:
+                store.close()
+            with self.assertRaises(ValueError):
+                protocol.DiskRelayStore(path,gate,shard=1,shard_count=2)
+
+    def test_disk_relay_shard_ownership(self):
+        gate=protocol.AdmissionGate(b"b"*32,bits=8)
+        key=protocol.Ed25519PrivateKey.generate()
+        raw=json.dumps(protocol.sign(key,1000,1000)).encode()
+        challenge=gate.challenge(raw,1000)
+        nonce=protocol.solve_challenge(challenge,65536)
+        self.assertIsNotNone(nonce)
+        owner=int(key.public_key().public_bytes_raw().hex()[:8],16)%2
+        with tempfile.TemporaryDirectory() as directory:
+            for shard in range(2):
+                store=protocol.DiskRelayStore(Path(directory)/str(shard),gate,shard=shard,shard_count=2)
+                try:
+                    self.assertEqual(store.ingest(raw,challenge,nonce,1000),shard==owner)
+                finally:
+                    store.close()
