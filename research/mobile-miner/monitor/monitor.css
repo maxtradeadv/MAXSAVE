@@ -98,3 +98,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .wallet-controls .remember { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin: 0; }
 .wallet-controls input { width: 18px; min-height: 18px; accent-color: var(--accent); }
 .wallet-controls button { font-size: .8125rem; }
+
+.device-history { width:100%; border-collapse:collapse; margin-top:12px; font-size:.875rem; }
+.device-history th, .device-history td { padding:8px 4px; border-bottom:1px solid var(--border); overflow-wrap:anywhere; text-align:left; }
+.device-history th:not(:first-child), .device-history td:not(:first-child) { text-align:right; }
