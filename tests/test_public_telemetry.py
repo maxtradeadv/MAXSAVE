@@ -358,21 +358,21 @@ class PublicTelemetryTests(unittest.TestCase):
                 forged["report"]["block_id"]="c"*64
                 self.assertFalse(store.ingest_claim(forged))
                 start=3600*1000
-                for i in range(169):
+                for i in range(73):
                     t=start+i*3600
                     report=protocol.sign(key,456000,t)
                     self.assertTrue(store.ingest_rate(report,t))
                     self.assertFalse(store.ingest_rate(report,t))
                 rows=store.samples(worker,t)
-                self.assertEqual(len(rows),168)
+                self.assertEqual(len(rows),72)
                 self.assertEqual(rows[0]["report"]["timestamp"],start+3600)
-                self.assertEqual(store.db.execute("SELECT COUNT(*) FROM hourly").fetchone()[0],168)
+                self.assertEqual(store.db.execute("SELECT COUNT(*) FROM hourly").fetchone()[0],72)
                 self.assertEqual(store.claims_for("a"*64),[claim])
             finally:
                 store.close()
             store=history.HourlyHistory(path)
             try:
-                self.assertEqual(store.samples(worker,t+168*3600),[])
+                self.assertEqual(store.samples(worker,t+72*3600),[])
                 self.assertEqual(store.claims_for("a"*64),[claim])
             finally:
                 store.close()
