@@ -40,25 +40,31 @@ def identity(path):
 def canonical(report):
     return DOMAIN + json.dumps(report, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
 
-def sign(key, rate_milli_hs, timestamp=None, device="Desktop"):
+def sign(key, rate_milli_hs, timestamp=None, device="Desktop", wallet=None):
     if device not in DEVICES:
         raise ValueError("invalid device label")
     report = dict(schema=1, genesis=GENESIS, identity=key.public_key().public_bytes_raw().hex(),
                   timestamp=int(time.time()) if timestamp is None else timestamp,
                   rate_milli_hs=rate_milli_hs, device=device, source="miner-reported", ledger_authority=False)
+    if wallet is not None:
+        if not isinstance(wallet,str) or not HEX.fullmatch(wallet):
+            raise ValueError("invalid public mining address")
+        report.update(schema=2,wallet=wallet)
     return dict(report=report, signature=key.sign(canonical(report)).hex())
 
 def verify(envelope, now):
     if not isinstance(envelope, dict) or set(envelope) != {"report", "signature"}:
         return False
     r, sig = envelope["report"], envelope["signature"]
-    if not isinstance(r, dict) or set(r) != FIELDS or not isinstance(sig,str) or not re.fullmatch(r"[0-9a-f]{128}",sig):
+    if not isinstance(r, dict) or set(r) not in (FIELDS,FIELDS|{"wallet"}) or not isinstance(sig,str) or not re.fullmatch(r"[0-9a-f]{128}",sig):
         return False
-    if (type(r["schema"]) is not int or r["schema"] != 1 or r["genesis"] != GENESIS or
+    if (type(r["schema"]) is not int or r["schema"] not in (1,2) or
+        (r["schema"]==2)!=("wallet" in r) or
+        ("wallet" in r and (not isinstance(r["wallet"],str) or not HEX.fullmatch(r["wallet"]))) or r["genesis"] != GENESIS or
         not isinstance(r["identity"],str) or not HEX.fullmatch(r["identity"]) or
-        type(r["timestamp"]) is not int or abs(now-r["timestamp"]) > 300 or
+        type(now) is not int or type(r["timestamp"]) is not int or r["timestamp"]<0 or abs(now-r["timestamp"]) > 300 or
         type(r["rate_milli_hs"]) is not int or not 0 <= r["rate_milli_hs"] <= 10**15 or
-        r["device"] not in DEVICES or r["source"] != "miner-reported" or r["ledger_authority"] is not False):
+        not isinstance(r["device"],str) or r["device"] not in DEVICES or r["source"] != "miner-reported" or r["ledger_authority"] is not False):
         return False
     try:
         Ed25519PublicKey.from_public_bytes(bytes.fromhex(r["identity"])).verify(bytes.fromhex(sig),canonical(r))
@@ -371,7 +377,7 @@ class DesktopReporter:
     must implement bounded timeouts; public_telemetry_runtime supplies pinned HTTPS.
     """
     def __init__(self, key, seeds, transport, clock=time.time, monotonic=time.monotonic,
-                 max_attempts=262144, device="Desktop"):
+                 max_attempts=262144, device="Desktop", wallet=None):
         import queue
         import threading
         self.key=key
@@ -379,6 +385,7 @@ class DesktopReporter:
         if device not in DEVICES:
             raise ValueError("invalid device label")
         self.device=device
+        self.wallet=wallet
         self.seeds=relay_seeds(seeds)
         self.transport=transport
         self.clock,self.monotonic=clock,monotonic
@@ -410,7 +417,7 @@ class DesktopReporter:
         descriptors=discover_relays(self.seeds,self.transport.descriptor,now)
         # Try all compatible candidates but stop after two successful replicas.
         candidates=select_relays(self.worker,descriptors,replicas=8)
-        raw=json.dumps(sign(self.key,rate_milli_hs,now,self.device),sort_keys=True,separators=(",",":")).encode("ascii")
+        raw=json.dumps(sign(self.key,rate_milli_hs,now,self.device,self.wallet),sort_keys=True,separators=(",",":")).encode("ascii")
         accepted=[]
         remaining=self.max_attempts
         for origin in candidates:
