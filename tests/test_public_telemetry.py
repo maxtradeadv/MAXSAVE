@@ -402,3 +402,39 @@ class PublicTelemetryTests(unittest.TestCase):
             self.assertIsNone(desktop.resolve_claim(line,db,address))
         finally:
             db.close()
+
+    def test_public_https_rejects_nonpublic_dns_and_unconfigured_relays(self):
+        import socket
+        from unittest.mock import patch
+        path=Path(__file__).resolve().parents[1]/"research/mobile-miner/public-telemetry-https.py"
+        spec=importlib.util.spec_from_file_location("public_https",path)
+        https=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(https)
+        def answer(ip):
+            return (socket.AF_INET,socket.SOCK_STREAM,socket.IPPROTO_TCP,"",(ip,443))
+        def resolver(*args,**kwargs):
+            return [answer("93.184.216.34")]
+        self.assertEqual(https.public_addresses("relay.example",443,resolver)[0][3],("93.184.216.34",443))
+        for ip in ("127.0.0.1","10.0.0.1","169.254.169.254","192.168.1.1","100.64.0.1","224.0.0.1"):
+            with self.assertRaises(ValueError):
+                https.public_addresses("relay.example",443,lambda *a,**k:[answer("93.184.216.34"),answer(ip)])
+        client=https.PublicHTTPS(["https://relay.example"],resolver)
+        with self.assertRaises(ValueError):
+            client.descriptor("https://unknown.example")
+        with patch.object(https.socket,"socket") as create,patch.object(https.ssl,"create_default_context") as context:
+            conn=https.PinnedHTTPS("relay.example",443,https.public_addresses("relay.example",443,resolver))
+            conn.connect()
+            create.return_value.connect.assert_called_once_with(("93.184.216.34",443))
+            context.return_value.wrap_socket.assert_called_once_with(create.return_value,server_hostname="relay.example")
+        with patch.object(https,"PinnedHTTPS") as factory:
+            response=factory.return_value.getresponse.return_value.__enter__.return_value
+            response.status=302
+            with self.assertRaises(OSError):
+                client.descriptor("https://relay.example")
+            response.status=200
+            response.getheader.side_effect=lambda name,default=None:{"Content-Type":"application/json","Content-Length":"2049"}.get(name,default)
+            with self.assertRaises(ValueError):
+                client.descriptor("https://relay.example")
+            response.getheader.side_effect=lambda name,default=None:{"Content-Type":"application/json","Content-Length":"2"}.get(name,default)
+            response.read.return_value=b"{}"
+            self.assertEqual(client.descriptor("https://relay.example"),b"{}")
