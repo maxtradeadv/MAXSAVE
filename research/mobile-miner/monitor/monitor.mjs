@@ -500,12 +500,24 @@ function startPrivateTelemetry() {
       const rated=rows.filter(w=>w.rate_60s!==null);
       el("telemetry-count").textContent=number.format(rows.length);
       el("telemetry-rate").textContent=rated.length?formatRate(rated.reduce((sum,w)=>sum+w.rate_60s,0))+" ("+rated.length+"/"+rows.length+")":"—";
+      const totalRate=rated.reduce((sum,w)=>sum+w.rate_60s,0);
       list.replaceChildren();
       for(const w of rows){
         const item=document.createElement("li");
         item.textContent=w.worker+" · "+w.address.slice(0,8)+"… · 10s "+formatRate(w.rate_10s)+
           " · 60s "+formatRate(w.rate_60s)+" · 15m "+formatRate(w.rate_15m)+" · "+number.format(w.total_hashes)+
           " hashes · laporan "+dateTime.format(w.received_at*1000)+" WIB";
+        if(w.rate_60s!==null&&totalRate>0){
+          const share=document.createElement("progress");
+          share.className="worker-rate-share";
+          share.max=totalRate;
+          share.value=w.rate_60s;
+          share.setAttribute("aria-label",w.worker+" · proporsi hashrate 60 detik dari worker yang melapor");
+          const label=document.createElement("span");
+          label.className="worker-share-label details";
+          label.textContent=new Intl.NumberFormat("id-ID",{style:"percent",maximumFractionDigits:1}).format(w.rate_60s/totalRate)+" dari total hashrate 60s yang dilaporkan";
+          item.append(share,label);
+        }
         list.append(item);
       }
       results.hidden=false;
