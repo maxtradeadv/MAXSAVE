@@ -193,6 +193,8 @@ async function run() {
         assert.match(await page.locator("#network-status").textContent(), /Memperbarui data jaringan/);
         statusGate.resolve();
         await page.getByText("Relay sementara tidak tersedia (HTTP 502).", {exact: false}).waitFor();
+        await progress.waitFor({state:"hidden"});
+        await page.waitForFunction(() => !document.getElementById("refresh").disabled);
         assert.equal(await progress.count(), 0);
         assert.ok(await page.locator("#network-figure").isHidden());
         apiUnavailable = false;
@@ -206,6 +208,8 @@ async function run() {
         assert.equal(await page.locator('a[href="?mode=light"]').count(),0);
         assert.equal(await page.locator("#network-title").textContent(),"Jaringan global");
         assert.ok(await page.locator("#telemetry-read-token").isHidden());
+        await progress.waitFor({state:"hidden"});
+        await page.waitForFunction(() => !document.getElementById("refresh").disabled);
         assert.equal(await progress.count(), 0);
         assert.equal(await page.locator(".chart-legend").count(), 2);
         assert.equal(await page.locator(".chart-legend .blocks-key").first().textContent(), "Blok kumulatif");
