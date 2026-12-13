@@ -43,10 +43,10 @@ function validStats(v){
   v.source==="node-reported"&&v.ledger_authority===false;
 }
 function showStats(v,cached=false){
- $("global-blocks").textContent=number.format(v.height);
+ $("global-blocks").textContent=number.format(v.height+1);
  $("global-reward").textContent=formatAtoms(v.issued_atoms);
  $("global-hashrate").textContent=v.hashrate_hs===null?"—":number.format(Math.round(v.hashrate_hs))+" H/s";
- $("network-tip").textContent="Tip "+v.tip.slice(0,12)+"… · "+dateTime.format(v.timestamp*1000)+" WIB";
+ $("network-tip").textContent="Tinggi "+number.format(v.height)+" · tip "+v.tip.slice(0,12)+"… · "+dateTime.format(v.timestamp*1000)+" WIB";
  $("network-source").textContent=(cached?"Cache lokal · ":"")+"Snapshot node · "+number.format(v.sample_blocks)+" blok sampel · "+number.format(Math.round(v.sample_seconds/60))+" menit. Bukan verifikasi independen oleh browser.";
 }
 async function refreshStats(signal){
