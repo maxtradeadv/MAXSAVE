@@ -112,19 +112,19 @@ export class PublicTelemetry{
   return {descriptor:value,signature:hex(signature)};
  }
  async summary(now){
-  let cursor,observed=0,active=0,rate=0;
+  let cursor,observed=0,active=0,rate=0n;
   for(;;){
    const page=await this.storage.list({prefix:"idx:",startAfter:cursor,limit:1000});
    if(!page.size)break;
    for(const value of page.values()){
     if(!value||now-value.last_seen>TTL)continue;
     observed++;
-    if(now-value.last_seen<=ONLINE){active++;rate+=value.rate_milli_hs;}
+    if(now-value.last_seen<=ONLINE){active++;rate+=BigInt(value.rate_milli_hs);}
    }
    cursor=[...page.keys()].at(-1);
    if(page.size<1000)break;
   }
-  return {observed_identities:observed,active_identities:active,rate_milli_hs:rate};
+  return {observed_identities:observed,active_identities:active,rate_milli_hs:rate.toString()};
  }
  async fetch(request){
   await this.ready;
