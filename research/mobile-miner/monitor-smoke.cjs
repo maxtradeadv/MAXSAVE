@@ -30,11 +30,18 @@ async function run(){
    history.push({timestamp:stamp,envelope:i===167?iMac:await signReport(mac,450000+i*1000,stamp,webcrypto,"iMac")});
   }
   const requests=[];
-  let etagHits=0;
+  let etagHits=0,legacyNode=false,invalidLegacy=false;
   server=http.createServer(async(req,res)=>{
    const url=new URL(req.url,"http://127.0.0.1");
    requests.push(url.pathname+url.search);
+   if(url.pathname==="/backup/api/v2/status"){
+    res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({
+     genesis:invalidLegacy?"0".repeat(64):GENESIS,emission_version:4,database_ok:true,ledger_authority:false,
+     local_tip:"c".repeat(64),local_height:1168,local_issued_atoms:"503077180001"
+    }));return;
+   }
    if(url.pathname==="/backup/api/v2/monitor-stats"){
+    if(legacyNode){res.writeHead(404).end();return;}
     const tag='"'+"a".repeat(64)+'"';
     if(req.headers["if-none-match"]===tag){etagHits++;res.writeHead(304,{ETag:tag}).end();return;}
     res.writeHead(200,{"Content-Type":"application/json",ETag:tag}).end(JSON.stringify({
@@ -72,6 +79,7 @@ async function run(){
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
   const origin="http://127.0.0.1:"+server.address().port;
   for(const engine of [chromium,webkit]){
+   legacyNode=false;invalidLegacy=false;
    const browser=await engine.launch();
    try{
     const page=await browser.newPage({viewport:{width:390,height:844}});
@@ -99,6 +107,21 @@ async function run(){
     await page.getByRole("button",{name:"Perbarui"}).click();
     await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
     assert.ok(etagHits>before);
+    legacyNode=true;
+    const start=requests.length;
+    await page.getByRole("button",{name:"Perbarui"}).click();
+    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+    assert.match(await page.locator("#network-source").textContent(),/Node versi lama/);
+    assert.equal(await page.locator("#global-blocks").textContent(),"1.169");
+    assert.equal(await page.locator("#global-hashrate").textContent(),"—");
+    assert.match(await page.locator("#global-reward").textContent(),/5\.030,77180001 MSV/);
+    assert.ok(requests.slice(start).includes("/backup/api/v2/status"));
+    invalidLegacy=true;
+    await page.getByRole("button",{name:"Perbarui"}).click();
+    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+    assert.match(await page.locator("#network-status").textContent(),/belum diperbarui/);
+    assert.match(await page.locator("#network-source").textContent(),/Cache lokal/);
+    assert.equal(await page.locator("#global-blocks").textContent(),"1.169");
     assert.equal(await page.locator("#telemetry-read-token").count(),0);
     assert.deepEqual(errors,[]);
    }finally{await browser.close();}
