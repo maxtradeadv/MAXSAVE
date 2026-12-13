@@ -128,3 +128,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 @media (max-width:520px) {
  .history-bars { grid-template-columns:repeat(84,minmax(1px,1fr)); grid-auto-flow:row; height:128px; }
 }
+
+#wallet-filter { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+#wallet-filter label { width:100%; color:var(--muted); font-size:.875rem; }
+#wallet-filter input { flex:1 1 100%; min-width:0; }
