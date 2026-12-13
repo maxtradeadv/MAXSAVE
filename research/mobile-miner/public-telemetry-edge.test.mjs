@@ -88,7 +88,7 @@ test("public relay is tokenless, signed, hourly, bounded and retains seven days"
   assert.equal(secondResponse.status,200);
   const secondHistory=await (await relay.fetch(new Request(origin+"/telemetry/v1/history?identity="+first.report.identity))).json();
   assert.equal(secondHistory.samples.length,2);
-  assert.equal(secondHistory.samples[1].rate_milli_hs,500000);
+  assert.equal(secondHistory.samples[1].envelope.report.rate_milli_hs,500000);
   assert.equal((await relay.fetch(new Request(origin+"/telemetry/v1/reports?token=secret"))).status,400);
   assert.equal((await relay.fetch(new Request(origin+"/telemetry/v1/reports?address="+ "a".repeat(64)))).status,400);
   assert.equal((await relay.fetch(new Request(origin+"/telemetry/v1/unknown"))).status,404);
