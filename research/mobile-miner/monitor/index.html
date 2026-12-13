@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="../icon-180.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="monitor.css">
-  <script type="module" src="monitor.mjs"></script>
+  <script type="module" src="public-monitor.mjs"></script>
 </head>
 <body>
   <header class="topbar">
@@ -20,101 +20,32 @@
   </header>
   <main>
     <h1>Monitor mining</h1>
-    <p id="light-note" class="details" hidden>Statistik jaringan dari node. Untuk statistik wallet dan riwayat blok, <a href="./">buka monitor lengkap</a>.</p>
-    <p id="network-status" class="status" role="status">Memeriksa snapshot perangkat…</p>
-    <progress id="network-progress" aria-label="Progres verifikasi arsip" hidden></progress>
+    <p id="network-status" class="status" role="status">Memuat statistik jaringan…</p>
     <section class="panel" aria-labelledby="network-title">
       <div class="section-head">
-        <h2 id="network-title">Jaringan global</h2>
+        <h2 id="network-title">Jaringan MAXSAVE</h2>
         <button id="refresh" type="button">Perbarui</button>
       </div>
-      <div class="stat-grid" aria-label="Total jaringan sejak genesis">
-        <div class="stat"><span>Total blok global · sejak genesis</span><strong id="global-blocks">—</strong></div>
-        <div class="stat"><span>Total reward diterbitkan · sejak genesis</span><strong id="global-reward" class="reward-key">—</strong></div>
+      <div class="stat-grid">
+        <div class="stat"><span>Total blok · tip node</span><strong id="global-blocks">—</strong></div>
+        <div class="stat"><span>Total reward diterbitkan</span><strong id="global-reward" class="reward-key">—</strong></div>
       </div>
-      <div class="stat"><span>Estimasi hashrate jaringan · jendela 24 jam</span><strong id="global-hashrate">—</strong></div>
-      <p id="hashrate-sample" class="details">Menunggu sampel blok.</p>
-      <p id="snapshot-tip" class="details">Menunggu data blockchain terverifikasi.</p>
-      <fieldset class="periods"><legend>Periode blok &amp; reward (WIB)</legend>
-        <div class="period-options">
-          <button type="button" data-period="1h" aria-pressed="false">1H</button>
-          <button type="button" data-period="3h" aria-pressed="false">3H</button>
-          <button type="button" data-period="24h" aria-pressed="false">24H</button>
-          <button type="button" data-period="7d" aria-pressed="false">7D</button>
-          <button type="button" data-period="30d" aria-pressed="false">30D</button>
-          <button type="button" data-period="all" aria-pressed="true">ALL</button>
-        </div>
-      </fieldset>
-      <div class="stat-grid" id="global-period" hidden>
-        <div class="stat"><span>Blok dalam periode</span><strong id="period-blocks">—</strong></div>
-        <div class="stat"><span>Reward dalam periode</span><strong id="period-reward" class="reward-key">—</strong></div>
-      </div>
-      <figure class="timeline" id="network-figure" hidden>
-        <figcaption class="chart-legend">
-          <span class="blocks-key">Blok kumulatif</span>
-          <span class="reward-key">Reward kumulatif (MSV)</span>
-        </figcaption>
-        <div class="chart-plot">
-          <canvas id="network-chart" tabindex="0"
-            aria-label="Jaringan. Blok kumulatif di kiri, reward kumulatif di kanan, tanggal WIB di bawah. Gunakan panah untuk memilih tanggal."
-            aria-describedby="network-point"></canvas>
-          <output id="network-point" hidden></output>
-        </div>
-      </figure>
+      <div class="stat"><span>Estimasi hashrate dari sampel PoW</span><strong id="global-hashrate">—</strong></div>
+      <p id="network-tip" class="details">Menunggu snapshot node.</p>
+      <p id="network-source" class="details">Statistik node dilaporkan dari chainstate lokal.</p>
     </section>
-    <section class="panel" aria-labelledby="wallet-title">
-      <h2 id="wallet-title">Statistik wallet</h2>
-      <form id="wallet-form">
-        <label for="address">Alamat wallet publik</label>
-        <div class="lookup">
-          <input id="address" required maxlength="64" autocomplete="off" autocapitalize="none"
-            spellcheck="false" placeholder="64 karakter hex atau msv1…" aria-describedby="address-note wallet-status">
-          <button type="submit" class="primary">Pantau</button>
-        </div>
-      </form>
-      <div class="wallet-controls"><label class="remember"><input id="remember-wallet" type="checkbox" checked> Ingat alamat di perangkat ini</label><button id="forget-wallet" type="button">Ganti / hapus wallet</button></div>
-      <p id="address-note" class="details">Hanya alamat publik, bukan private key atau password. Alamat diproses di perangkat ini.</p>
-      <p id="wallet-status" class="status" role="status" hidden></p>
-      <div id="wallet-totals" class="stat-grid" hidden>
-        <div class="stat"><span>Blok wallet · sejak genesis</span><strong id="wallet-blocks">—</strong></div>
-        <div class="stat"><span>Reward wallet · sejak genesis</span><strong id="wallet-reward" class="reward-key">—</strong></div>
+    <section class="panel" aria-labelledby="workers-title">
+      <h2 id="workers-title">Perangkat mining</h2>
+      <div class="stat-grid">
+        <div class="stat"><span>Perangkat teramati · 7 hari</span><strong id="worker-count">—</strong></div>
+        <div class="stat"><span>Aktif · 2 jam terakhir</span><strong id="worker-active">—</strong></div>
       </div>
-      <div id="wallet-period" class="stat-grid" hidden>
-        <div class="stat"><span>Blok wallet dalam periode</span><strong id="wallet-period-blocks">—</strong></div>
-        <div class="stat"><span>Reward wallet dalam periode</span><strong id="wallet-period-reward" class="reward-key">—</strong></div>
-      </div>
-      <figure class="timeline" id="wallet-figure" hidden>
-        <figcaption class="chart-legend">
-          <span class="blocks-key">Blok kumulatif</span>
-          <span class="reward-key">Reward kumulatif (MSV)</span>
-        </figcaption>
-        <div class="chart-plot">
-          <canvas id="wallet-chart" tabindex="0"
-            aria-label="Wallet. Blok kumulatif di kiri, reward kumulatif di kanan, tanggal WIB di bawah. Gunakan panah untuk memilih tanggal."
-            aria-describedby="wallet-point"></canvas>
-          <output id="wallet-point" hidden></output>
-        </div>
-      </figure>
-    </section>
-    <section class="panel" aria-labelledby="private-workers-title">
-      <details id="private-worker-settings">
-      <summary id="private-workers-title">Monitoring privat (opsional)</summary>
-      <label for="telemetry-read-token">Token baca monitoring (bukan private key)</label>
-      <div class="lookup"><input id="telemetry-read-token" type="password" maxlength="64" autocomplete="off" spellcheck="false"><button id="telemetry-connect" type="button">Hubungkan</button></div>
-      <label for="telemetry-imac-token">Token baca iMac (opsional, terpisah)</label>
-      <input id="telemetry-imac-token" type="password" maxlength="64" autocomplete="off" spellcheck="false">
-      <button id="telemetry-disconnect" type="button" disabled>Putuskan</button>
-      <p id="telemetry-status" class="details" role="status">Opsional. Token hanya di memori tab.</p>
-      <div id="telemetry-results" hidden>
-        <div class="stat-grid"><div class="stat"><span>Worker melapor (15 menit)</span><strong id="telemetry-count">—</strong></div><div class="stat"><span>Gabungan hashrate 60 detik terakhir yang dilaporkan</span><strong id="telemetry-rate">—</strong></div></div>
-        <ul id="telemetry-workers"></ul>
-        <p class="details">Counter per sesi, bukan saldo atau bukti mining. Worker yang tidak melapor selama 15 menit tidak ditampilkan.</p>
-      </div>
-      </details>
-    </section>
-    <section class="panel" aria-labelledby="workers-title" id="worker-panel" hidden>
-      <h2 id="workers-title">Hashrate &amp; mining workers</h2>
-      <p class="details">Belum ada riwayat perangkat yang tersedia.</p>
+      <div class="stat"><span>Gabungan hashrate yang dilaporkan · 2 jam</span><strong id="worker-hashrate">—</strong></div>
+      <p class="details">Miner MAXSAVE kompatibel muncul otomatis. Tidak perlu registrasi, wallet, atau token baca. Hashrate dikirim sekitar satu kali per jam; riwayat disimpan maksimal tujuh hari.</p>
+      <ul id="worker-list" class="worker-list"></ul>
+      <button id="load-more" type="button" hidden>Muat perangkat berikutnya</button>
+      <p id="worker-status" class="details" role="status">Menunggu laporan perangkat.</p>
+      <p class="details">Identitas perangkat bersifat pseudonim. Hashrate adalah laporan miner, bukan bukti mining atau saldo. Blok dan reward berasal dari snapshot node.</p>
     </section>
   </main>
 </body>
