@@ -136,7 +136,7 @@ class LocalPublicTelemetry:
             signed=v["raw"].encode("ascii");g=v["challenge"];n=v["nonce"]
             if len(signed)>2048 or not isinstance(g,dict) or set(g)!={"epoch","bits","tag"} or type(g["epoch"]) is not int or g["epoch"] not in (now//60,now//60-1) or type(n) is not int or not 0<=n<2**53:return 400,{"error":"Admission rejected"}
             expected=self.challenge(signed,g["epoch"])
-            if g!=expected or int.from_bytes(hashlib.sha256(bytes.fromhex(expected["tag"])+n.to_bytes(8,"big")).digest(),"big")>=1<<246:return 400,{"error":"Admission rejected"}
+            if type(g["bits"]) is not int or g["bits"]!=10 or not isinstance(g["tag"],str) or not TOKEN.fullmatch(g["tag"]) or not compare_digest(g["tag"],expected["tag"]) or int.from_bytes(hashlib.sha256(bytes.fromhex(expected["tag"])+n.to_bytes(8,"big")).digest(),"big")>=1<<246:return 400,{"error":"Admission rejected"}
             envelope=json.loads(signed)
             if not self.verify(envelope,now):return 400,{"error":"Invalid signature"}
             r=envelope["report"];identity=r["identity"];wallet=r.get("wallet","");stamp=r["timestamp"];rh=stamp//3600
@@ -195,6 +195,7 @@ class BridgeServer(ThreadingHTTPServer):
         self.telemetry = {}
         self.telemetry_lock = Lock()
         self.public_lock = Lock()
+        self.public_slots = BoundedSemaphore(2)
         self.public_telemetry = None
         self.public_secret = token
         super().__init__(("127.0.0.1", port), Handler)
@@ -339,6 +340,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/v2/monitor-telemetry":
             return self.telemetry(url)
         if PUBLIC_PATH.fullmatch(url.path):
+            if not self.server.public_slots.acquire(blocking=False):
+                return self.reply(429,b'{"error":"Telemetry busy"}')
             try:
                 raw=b""
                 if self.command=="POST":
@@ -354,6 +357,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(status,public_json(value))
             except (ValueError,TypeError,KeyError,RecursionError):return self.reply(400,b'{"error":"Invalid telemetry request"}')
             except (OSError,sqlite3.Error,ImportError):return self.reply(503,b'{"error":"Local public telemetry unavailable"}')
+            finally:self.server.public_slots.release()
         route = ROUTE.fullmatch(url.path)
         if not route or url.scheme or url.netloc or url.fragment:
             return self.reply(404, b'{"error":"Route unavailable"}')
