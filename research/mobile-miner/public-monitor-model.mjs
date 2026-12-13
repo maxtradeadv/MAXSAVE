@@ -141,3 +141,41 @@ export async function hourlyRateSeries(envelopes,identity,now,crypto=globalThis.
     return {timestamp:hour*3600,rateHs:entry&&!entry.conflict?entry.rate/1000:null};
   });
 }
+
+export function groupDeviceHistory(rows){
+  const groups=new Map();
+  for(const row of rows){
+    const id=row.claimedIdentity??"unknown";
+    let g=groups.get(id);
+    if(!g){g={identity:id,blocks:0,rewardAtoms:0n,pending:0};groups.set(id,g);}
+    g.blocks++;
+    if(row.rewardAtoms===null)g.pending++;
+    else g.rewardAtoms+=row.rewardAtoms;
+  }
+  return [...groups.values()].sort((a,b)=>b.blocks-a.blocks||a.identity.localeCompare(b.identity));
+}
+export function renderDeviceHistory(panel,groups,{truncated=false,storageUnavailable=false,formatReward}){
+  const doc=panel.ownerDocument;
+  const heading=doc.createElement("h2");heading.id="workers-title";heading.textContent="Riwayat perangkat";
+  const note=doc.createElement("p");note.className="details";
+  note.textContent="Blok dan reward dari snapshot blockchain terverifikasi. Identitas perangkat berdasarkan laporan lokal, bukan bukti perangkat fisik.";
+  if(truncated)note.textContent+=" Sebagian laporan belum dimuat; blok lainnya masuk Unknown.";
+  if(storageUnavailable)note.textContent+=" Penyimpanan perangkat tidak tersedia.";
+  const table=doc.createElement("table");table.className="device-history";
+  const header=doc.createElement("thead"),tr=doc.createElement("tr");
+  for(const label of ["Perangkat","Blok","Reward"]){const th=doc.createElement("th");th.scope="col";th.textContent=label;tr.append(th);}
+  header.append(tr);table.append(header);
+  const body=doc.createElement("tbody");
+  const fmt=new Intl.NumberFormat("id-ID");
+  for(const group of groups){
+    const row=doc.createElement("tr");
+    for(const value of [group.identity==="unknown"?"Unknown":"Perangkat "+group.identity.slice(0,12),
+      fmt.format(group.blocks),formatReward(group.rewardAtoms)+(group.pending?" · "+fmt.format(group.pending)+" pending":"")]){
+      const cell=doc.createElement("td");cell.textContent=value;row.append(cell);
+    }
+    body.append(row);
+  }
+  table.append(body);
+  if(!groups.length){const empty=doc.createElement("p");empty.className="details";empty.textContent="Belum tersedia riwayat blok wallet.";panel.replaceChildren(heading,empty,note);}
+  else panel.replaceChildren(heading,table,note);
+}
