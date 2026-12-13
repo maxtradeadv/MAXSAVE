@@ -67,7 +67,7 @@ test("public relay is tokenless, signed, hourly, bounded and retains seven days"
   assert.equal(descriptor.descriptor.genesis,GENESIS);
   const relayPublic=await webcrypto.subtle.importKey("raw",unhex(relay.config.publicKey),"Ed25519",false,["verify"]);
   assert.equal(await webcrypto.subtle.verify("Ed25519",relayPublic,unhex(descriptor.signature),
-   encoder.encode("MAXSAVE/telemetry-relay/v1\\0"+sorted(descriptor.descriptor))),true);
+   encoder.encode("MAXSAVE/telemetry-relay/v1\0"+sorted(descriptor.descriptor))),true);
   const first=await signed(key,456000,now,"iMac");
   const accepted=await submit(relay,first);
   assert.equal(accepted.status,200);
