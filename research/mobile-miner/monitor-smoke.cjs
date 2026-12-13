@@ -329,6 +329,9 @@ async function run() {
         assert.equal(await light.locator("#telemetry-count").textContent(),"2");
         assert.equal(await light.locator("#telemetry-rate").textContent(),"950 H/s (2/2)");
         assert.equal(await light.locator("#telemetry-workers li").count(),2);
+        const shares=await light.locator("#telemetry-workers progress").evaluateAll(elements=>elements.map(e=>({value:e.value,max:e.max})));
+        assert.deepEqual(shares.sort((a,b)=>a.value-b.value),[{value:300,max:950},{value:650,max:950}]);
+        assert.equal(await light.locator("#telemetry-workers .worker-share-label").count(),2);
         assert.equal(await light.locator("#telemetry-read-token").inputValue(),"");
         assert.equal(await light.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}).includes("e".repeat(64))),false);
         assert.equal(workers,0);
