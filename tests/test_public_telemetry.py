@@ -298,3 +298,41 @@ class PublicTelemetryTests(unittest.TestCase):
                     server.server_close()
                 for thread in threads:
                     thread.join(5)
+
+    def test_transactional_count_migrates_and_bounds_cleanup(self):
+        import sqlite3
+        gate=protocol.AdmissionGate(b"a"*32,bits=8)
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/"legacy.sqlite3"
+            with sqlite3.connect(path) as db:
+                db.execute("CREATE TABLE reports(identity TEXT PRIMARY KEY, stamp INTEGER NOT NULL, envelope BLOB NOT NULL) WITHOUT ROWID")
+                db.executemany("INSERT INTO reports VALUES(?,?,?)",[(format(i,"064x"),1000,b"{}") for i in range(300)])
+            store=protocol.DiskRelayStore(path,gate,capacity=301)
+            try:
+                self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],300)
+                key=protocol.Ed25519PrivateKey.generate()
+                def send(t):
+                    raw=json.dumps(protocol.sign(key,450000,t)).encode()
+                    challenge=gate.challenge(raw,t)
+                    nonce=protocol.solve_challenge(challenge,65536)
+                    self.assertIsNotNone(nonce)
+                    self.assertLess(nonce,2**53)
+                    return store.ingest(raw,challenge,nonce,t)
+                self.assertTrue(send(1900))
+                self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],45)
+                self.assertTrue(send(1960))
+                self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],1)
+                self.assertFalse(send(1960))
+                self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],1)
+                store.db.execute("BEGIN")
+                store.db.execute("DELETE FROM reports")
+                store.db.execute("ROLLBACK")
+                self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],1)
+            finally:
+                store.close()
+            store=protocol.DiskRelayStore(path,gate,capacity=301)
+            try:
+                self.assertEqual(store.db.execute("SELECT count FROM report_count").fetchone()[0],1)
+                self.assertEqual(store.db.execute("SELECT COUNT(*) FROM reports").fetchone()[0],1)
+            finally:
+                store.close()
