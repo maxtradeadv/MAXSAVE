@@ -464,3 +464,14 @@ class PublicTelemetryTests(unittest.TestCase):
                     exporter.export_claims(database,"b"*64)
             finally:
                 store.close()
+
+    def test_peer_only_runtime_never_creates_cloud_telemetry(self):
+        from unittest.mock import patch
+        runtime_path=Path(__file__).resolve().parents[1]/"research/mobile-miner/public_telemetry_runtime.py"
+        spec=importlib.util.spec_from_file_location("telemetry_runtime_test",runtime_path)
+        runtime=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runtime)
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(runtime,"_load",side_effect=AssertionError("Cloud telemetry initialized")):
+                self.assertIsNone(runtime.create_reporter(directory,allow_cloudflare=False))
+            self.assertEqual(list(Path(directory).iterdir()),[])
