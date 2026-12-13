@@ -26,6 +26,54 @@ export async function verifyReport(envelope,now,crypto=globalThis.crypto){
     return await crypto.subtle.verify("Ed25519",key,bytes(envelope.signature),canonical(r));
   }catch{return false;}
 }
+
+export function detectDeviceLabel(nav=globalThis.navigator){
+  const value=String(nav?.userAgentData?.platform||nav?.platform||nav?.userAgent||"").toLowerCase();
+  if(/iphone/.test(value))return "iPhone";
+  if(/ipad/.test(value))return "iPad";
+  if(/android/.test(value))return "Android";
+  if(/mac/.test(value))return "macOS";
+  if(/win/.test(value))return "Windows";
+  if(/linux/.test(value))return "Linux";
+  return "Other";
+}
+const nonceBytes=value=>{
+  const out=new Uint8Array(8);let n=BigInt(value);
+  for(let i=7;i>=0;i--){out[i]=Number(n&255n);n>>=8n;}
+  return out;
+};
+const fromHex=value=>Uint8Array.from(value.match(/../g),part=>parseInt(part,16));
+export async function publishReport(identity,rate,device=detectDeviceLabel(),{
+  crypto=globalThis.crypto,fetchImpl=globalThis.fetch,clock=()=>Date.now(),maxAttempts=8192
+}={}){
+  if(typeof fetchImpl!=="function"||!Number.isSafeInteger(maxAttempts)||maxAttempts<1||maxAttempts>65536)throw new Error("Telemetry transport unavailable");
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+  try{
+    const envelope=await signReport(identity,rate,Math.floor(clock()/1000),crypto,device);
+    const raw=JSON.stringify(envelope);
+    const challengeResponse=await fetchImpl("/telemetry/v1/challenge",{method:"POST",body:raw,
+      headers:{"Content-Type":"application/json"},cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+    if(!challengeResponse.ok)throw new Error("Telemetry challenge unavailable");
+    const challenge=await challengeResponse.json();
+    if(!challenge||challenge.bits!==10||!Number.isSafeInteger(challenge.epoch)||typeof challenge.tag!=="string"||!/^[a-f0-9]{64}$/.test(challenge.tag))throw new Error("Invalid telemetry challenge");
+    const prefix=fromHex(challenge.tag),target=1n<<BigInt(256-challenge.bits);
+    let nonce=null;
+    for(let i=0;i<maxAttempts;i++){
+      if(controller.signal.aborted)throw new Error("Telemetry timeout");
+      const input=new Uint8Array(40);input.set(prefix);input.set(nonceBytes(i),32);
+      const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",input));
+      if(BigInt("0x"+hex(digest))<target){nonce=i;break;}
+    }
+    if(nonce===null)throw new Error("Telemetry admission budget exhausted");
+    const response=await fetchImpl("/telemetry/v1/submit",{method:"POST",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify({raw,challenge,nonce}),
+      cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+    if(!response.ok)throw new Error("Telemetry submission rejected");
+    const result=await response.json();
+    return result?.accepted===true;
+  }finally{clearTimeout(timer);}
+}
+
 export class MobileReporter{
   // Injected delivery adapter, deliberately no public network requests.
   constructor(identity,deliver,{crypto=globalThis.crypto,clock=()=>Date.now(),monotonic=()=>performance.now()}={}){
