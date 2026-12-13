@@ -1,7 +1,7 @@
 import {HeaderChain} from "../header-chain.mjs";
 import {nextLedger} from "../ledger.mjs";
 import {onlineWalletPolicy} from "../online-wallet-policy.mjs";
-import {requestGateway} from "../gateways.mjs";
+import {requestGateway,readGatewayJSON} from "../gateways.mjs";
 import {openCache} from "../block-cache.mjs";
 import {chainstateCache} from "../chainstate-cache.mjs";
 import {PROOF_REVISION} from "../proof-revision.mjs";
@@ -101,6 +101,21 @@ function proofSession(signal) {
   };
 }
 
+// Only an explicitly selected localhost trial may read an exported device bundle.
+const localDeviceTrial=location.hostname==="127.0.0.1"&&new URLSearchParams(location.search).get("trial")==="local";
+async function trialClaims(wallet){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
+  try{
+    const response=await fetch("/trial-device-claims.json",{cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+    if(!response.ok)throw Error("Trial claims unavailable");
+    const bundle=await readGatewayJSON(response,2000000);
+    if(bundle?.schema!==1||bundle.genesis!=="c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389"||
+      !Array.isArray(bundle.claims)||bundle.claims.length>2048)throw Error("Invalid trial bundle");
+    if(bundle.address!==wallet)return [];
+    return bundle.claims;
+  }finally{clearTimeout(timer);}
+}
+
 let deviceRenderGeneration=0;
 async function refreshDeviceHistory(archive,wallet){
   const generation=++deviceRenderGeneration;
@@ -120,6 +135,21 @@ async function refreshDeviceHistory(archive,wallet){
   let claims=[],truncated=false,storageUnavailable=false;
   try{({claims,truncated}=await localWalletClaims(wallet));}
   catch{storageUnavailable=true;}
+  if(localDeviceTrial){
+    try{
+      const imported=await trialClaims(wallet);
+      const merged=new Map();
+      for(const envelope of [...claims,...imported]){
+        const report=envelope?.report;
+        if(!report||typeof report.block_id!=="string"||typeof report.identity!=="string"||typeof envelope.signature!=="string")continue;
+        // Preserve distinct signatures until verification; never let a corrupt
+        // duplicate replace a valid signed claim.
+        merged.set(report.block_id+":"+report.identity+":"+envelope.signature,envelope);
+      }
+      truncated||=merged.size>2048;
+      claims=[...merged.values()].slice(0,2048);
+    }catch{storageUnavailable=true;}
+  }
   try{
     const rows=await summarizeDeviceClaims(archive.chain,wallet,claims);
     if(generation!==deviceRenderGeneration||snapshot!==archive||archive.chain.tip!==tip||address!==wallet)return;
