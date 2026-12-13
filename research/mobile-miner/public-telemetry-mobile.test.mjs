@@ -68,7 +68,7 @@ test("public monitor excludes conflicting identities and bounds inputs",async()=
  const latest=await signReport(a,500123,1060,webcrypto);
  const resolved=await summarizePublicReports([[first,conflict],[latest]],1060,webcrypto);
  assert.equal(publicMonitorText(resolved).hashrate,"500,123 H/s");
- const expired=await summarizePublicReports([[first]],1400,webcrypto);
+ const expired=await summarizePublicReports([[first]],1000+7*24*3600+1,webcrypto);
  assert.equal(expired.rejectedReports,1);
  await assert.rejects(summarizePublicReports(Array(9).fill(null),1000,webcrypto));
  await assert.rejects(summarizePublicReports([Array(2049).fill(first)],1000,webcrypto));
