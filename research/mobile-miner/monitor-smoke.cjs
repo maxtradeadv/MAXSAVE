@@ -190,7 +190,7 @@ async function run() {
         await page.getByRole("button", {name: "Pantau"}).click();
         await progress.waitFor();
         assert.equal(await progress.getAttribute("value"), null);
-        assert.match(await page.locator("#network-status").textContent(), /Menghubungi relay/);
+        assert.match(await page.locator("#network-status").textContent(), /Memperbarui data jaringan/);
         statusGate.resolve();
         await page.getByText("Relay sementara tidak tersedia (HTTP 502).", {exact: false}).waitFor();
         assert.equal(await progress.count(), 0);
