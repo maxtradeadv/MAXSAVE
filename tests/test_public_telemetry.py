@@ -206,3 +206,51 @@ class PublicTelemetryTests(unittest.TestCase):
         self.assertEqual(len(selected),1)
         self.assertIn(selected[0],["https://relay-a.example","https://relay-b.example"])
         self.assertEqual(protocol.select_relays(worker,descriptors[2:]),[])
+
+    def test_desktop_reporter_failover_and_nonblocking_queue(self):
+        from unittest.mock import patch
+        import threading
+        origins=["https://relay-a.example","https://relay-b.example","https://relay-c.example"]
+        gate=protocol.AdmissionGate(b"z"*32,bits=8)
+        descriptors={origin:json.dumps(protocol.relay_descriptor(protocol.Ed25519PrivateKey.generate(),origin,0,1,1000)).encode() for origin in origins}
+        class Transport:
+            def __init__(self):
+                self.calls=[]
+                self.reports=[]
+            def descriptor(self,origin):
+                return descriptors[origin]
+            def challenge(self,origin,raw):
+                self.calls.append(origin)
+                if len(self.calls)==1:
+                    raise OSError("offline")
+                return gate.challenge(raw,1000)
+            def submit(self,origin,raw,challenge,nonce):
+                if not gate.accepts(raw,challenge,nonce,1000):
+                    return False
+                envelope=json.loads(raw)
+                if not protocol.verify(envelope,1000):
+                    return False
+                self.reports.append(envelope)
+                return True
+        transport=Transport()
+        reporter=protocol.DesktopReporter(protocol.Ed25519PrivateKey.generate(),origins,transport,clock=lambda:1000,monotonic=lambda:0)
+        try:
+            accepted=reporter.deliver(456000)
+            self.assertEqual(len(accepted),2)
+            self.assertEqual(len(transport.calls),3)
+            self.assertEqual(protocol.merge_signed_snapshots([transport.reports],1000)["rate_milli_hs"],456000)
+            entered=threading.Event()
+            release=threading.Event()
+            def blocked(rate):
+                entered.set()
+                release.wait(2)
+            with patch.object(reporter,"deliver",side_effect=blocked):
+                self.assertTrue(reporter.offer(456000))
+                self.assertTrue(entered.wait(1))
+                self.assertFalse(reporter.offer(457000))
+                self.assertFalse(reporter.offer(-1))
+                release.set()
+                reporter.pending.join()
+        finally:
+            reporter.close()
+        self.assertFalse(reporter.offer(456000))
