@@ -7,7 +7,7 @@ const number=new Intl.NumberFormat("id-ID");
 const dateTime=new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Jakarta"});
 let statsEtag=null,statsData=null,statsAt=0,reportCursor=null,loading=false,updatedAt=0;
 const seen=new Set();
-const TELEMETRY_RELAYS=["/telemetry/v1","https://coin.maxsave.workers.dev/telemetry/v1"];
+const TELEMETRY_RELAYS=["/telemetry/v1",...(location.hostname==="127.0.0.1"||location.hostname==="localhost"?[]:["https://coin.maxsave.workers.dev/telemetry/v1"])];
 async function fetchTelemetry(path,signal){
  let failure=null;
  for(const base of TELEMETRY_RELAYS){
