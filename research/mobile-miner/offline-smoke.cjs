@@ -61,9 +61,9 @@ async function run(){
    .matchAll(/^(\/\S*)\n {2}Content-Security-Policy: (.+)$/gm)]
    .map(([,route,policy])=>[route,policy]));
   const policy=policies.get("/");
-  assert.ok(policy?.includes("connect-src 'self';"));
+  assert.ok(policy?.includes("connect-src 'self' https://coin.maxsave.workers.dev;"));
   assert.ok(policies.has("/proof-worker.js"));
-  policies.set("/",policy.replace("connect-src 'self';",`connect-src 'self' ${new URL(bases[1]).origin};`));
+  policies.set("/",policy.replace("connect-src 'self' https://coin.maxsave.workers.dev;",`connect-src 'self' ${new URL(bases[1]).origin};`));
   const config=path.join(root,"gateways.mjs");
   fs.writeFileSync(config,fs.readFileSync(config,"utf8")
    .replace(/^export const GATEWAY_BASES = .*;$/m,"export const GATEWAY_BASES = "+JSON.stringify(bases)+";"));
