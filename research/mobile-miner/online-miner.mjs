@@ -1,4 +1,5 @@
-import {recordLocalBlock} from "./public-device-local.mjs";
+import {recordLocalBlock,localDeviceIdentity} from "./public-device-local.mjs";
+import {publishReport} from "./public-telemetry-mobile.mjs";
 // Explicit foreground opt-in. All accepted blocks use actual consensus and proof.
 import {HeaderChain,decode,hex,unhex,sha,concat,bytes,integer} from "./header-chain.mjs";
 import {nextLedger,balance,selectPackages} from "./ledger.mjs";
@@ -23,8 +24,20 @@ const el=id=>document.getElementById(id);
 function display(text){el("online-status").textContent=text;}
 const fmt=n=>String(n/100000000n)+"."+String(n%100000000n).padStart(8,"0");
 const duration=ms=>[Math.floor(ms/3600000),Math.floor(ms/60000)%60,Math.floor(ms/1000)%60].map(x=>String(x).padStart(2,"0")).join(":");
+function maybePublishTelemetry(state){
+ const m=state.metrics,now=performance.now();
+ if(m.hashMs<60000||m.hashes<=0||now-(m.lastTelemetryAt??-Infinity)<3600000||m.telemetryPending)return;
+ const rate=Math.round(m.hashes*1000000/m.hashMs);
+ if(!Number.isSafeInteger(rate)||rate<0||rate>1e15)return;
+ m.lastTelemetryAt=now;m.telemetryPending=true;
+ void (async()=>{
+  const identity=await localDeviceIdentity();
+  await publishReport(identity,rate);
+ })().catch(()=>{}).finally(()=>{m.telemetryPending=false;});
+}
 function render(s){
  const m=s.metrics, elapsed=performance.now()-m.started;
+ maybePublishTelemetry(s);
  el("duration").textContent=duration(elapsed);el("hashes").textContent=String(m.hashes);
  el("online-rate").textContent=m.hashMs?(m.hashes*1000/m.hashMs).toFixed(2)+" H/s":"—";
  el("peak").textContent=m.peak?m.peak.toFixed(2)+" H/s":"—";
