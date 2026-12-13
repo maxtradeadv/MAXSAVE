@@ -264,3 +264,73 @@ class DiskRelayStore:
         rows=self.db.execute("SELECT identity,envelope FROM reports WHERE identity>? AND stamp>=? AND stamp<=? ORDER BY identity LIMIT ?",(after,now-300,now+300,limit+1)).fetchall()
         return dict(reports=[json.loads(raw) for _,raw in rows[:limit]],
                     next_cursor=rows[limit-1][0] if len(rows)>limit else None)
+
+DISCOVERY_DOMAIN=b"MAXSAVE/telemetry-relay/v1\x00"
+
+def relay_descriptor(key, origin, shard, shard_count, now, lifetime=300):
+    """Self-signed capability advertisement, not an endorsement of a relay."""
+    origin=relay_seeds([origin])[0]
+    if type(shard_count) is not int or not 1<=shard_count<=256 or type(shard) is not int or not 0<=shard<shard_count or type(lifetime) is not int or not 1<=lifetime<=600:
+        raise ValueError("invalid capabilities")
+    value=dict(schema=1,genesis=GENESIS,origin=origin,relay_key=key.public_key().public_bytes_raw().hex(),shard=shard,shard_count=shard_count,issued=now,expires=now+lifetime)
+    payload=DISCOVERY_DOMAIN+json.dumps(value,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode("ascii")
+    return dict(descriptor=value,signature=key.sign(payload).hex())
+
+def verify_descriptor(envelope, expected_origin, now):
+    """Require an already configured origin; do not follow unsolicited addresses."""
+    if not isinstance(envelope,dict) or set(envelope)!={"descriptor","signature"}:
+        return None
+    d,sig=envelope["descriptor"],envelope["signature"]
+    if not isinstance(d,dict) or set(d)!={"schema","genesis","origin","relay_key","shard","shard_count","issued","expires"}:
+        return None
+    if not isinstance(sig,str) or not re.fullmatch(r"[0-9a-f]{128}",sig) or not isinstance(d["relay_key"],str) or not HEX.fullmatch(d["relay_key"]):
+        return None
+    if type(d["schema"]) is not int or d["schema"]!=1 or d["genesis"]!=GENESIS or d["origin"]!=expected_origin:
+        return None
+    if any(type(d[k]) is not int for k in ("shard","shard_count","issued","expires")):
+        return None
+    if not 0<=d["shard"]<d["shard_count"]<=256 or not 1<=d["expires"]-d["issued"]<=600 or not d["issued"]<=now+30 or not now<d["expires"]:
+        return None
+    try:
+        if relay_seeds([expected_origin])[0]!=expected_origin:
+            return None
+        payload=DISCOVERY_DOMAIN+json.dumps(d,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode("ascii")
+        Ed25519PublicKey.from_public_bytes(bytes.fromhex(d["relay_key"])).verify(bytes.fromhex(sig),payload)
+        return d.copy()
+    except (ValueError,InvalidSignature):
+        return None
+
+def discover_relays(seeds, fetch_descriptor, now):
+    """Bounded capability discovery using injected transport for research tests.
+
+    Transport must authenticate HTTPS, bound response size/time, block redirects
+    and private destinations before public use. No advertised URL is contacted.
+    """
+    found=[]
+    for origin in relay_seeds(seeds):
+        try:
+            raw=fetch_descriptor(origin)
+            if not isinstance(raw,bytes) or len(raw)>2048:
+                continue
+            d=verify_descriptor(json.loads(raw),origin,now)
+            if d is not None:
+                found.append(d)
+        except (OSError,ValueError,RecursionError):
+            continue
+    return found
+
+def select_relays(worker, descriptors, replicas=2):
+    """Select compatible independent keys, stable order, no central assignment."""
+    if not isinstance(worker,str) or not HEX.fullmatch(worker) or type(replicas) is not int or not 1<=replicas<=8 or len(descriptors)>8:
+        raise ValueError("invalid selection")
+    compatible=[d for d in descriptors if int(worker[:8],16)%d["shard_count"]==d["shard"]]
+    compatible.sort(key=lambda d:hashlib.sha256((worker+d["relay_key"]).encode("ascii")).digest())
+    chosen=[]
+    keys=set()
+    for d in compatible:
+        if d["relay_key"] not in keys:
+            chosen.append(d["origin"])
+            keys.add(d["relay_key"])
+        if len(chosen)==replicas:
+            break
+    return chosen
