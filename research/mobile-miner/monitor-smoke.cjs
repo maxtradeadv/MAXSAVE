@@ -261,7 +261,20 @@ async function run() {
         await page.getByRole("button", {name: "ALL", exact: true}).click();
         assert.ok(await page.locator("#global-period").isHidden());
         assert.ok(await page.locator("#wallet-period").isHidden());
-        assert.match(await page.locator("#worker-panel").textContent(), /Belum tersedia/);
+        await page.locator("#worker-panel table").waitFor({state:"visible"});
+        const unknown=page.locator("#worker-panel tbody tr").filter({hasText:"Unknown"});
+        assert.equal(await unknown.locator("td").nth(1).textContent(),"2");
+        assert.match(await unknown.locator("td").nth(2).textContent(),/pending/);
+        if(!localClaims.unsupported){
+          await page.evaluate(async({id,address})=>{
+            const {recordLocalBlock}=await import("/public-device-local.mjs");
+            if(!await recordLocalBlock(id,address))throw Error("Unable to record fixture block");
+          },{id:fixture.rows[1].id,address:publicAddress});
+          await page.getByRole("button",{name:"Perbarui"}).click();
+          await page.locator("#worker-panel tbody tr").filter({hasText:/Perangkat [a-f0-9]{12}/}).waitFor();
+          assert.equal(await unknown.locator("td").nth(1).textContent(),"1");
+          assert.equal(await page.locator("#worker-panel tbody tr").filter({hasText:/Perangkat [a-f0-9]{12}/}).locator("td").nth(2).textContent(),formatMSV(fixture.reward));
+        }
         assert.equal(await page.evaluate(() => localStorage.getItem("maxsave-monitor-public-wallet")), publicAddress);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
         assert.ok(apiRequests.some(([, route]) => route === "/api/v2/blocks?after=0"));
