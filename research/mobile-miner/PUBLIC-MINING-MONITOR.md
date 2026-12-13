@@ -15,10 +15,10 @@
 - These identities are pseudonymous and are not derived from wallet keys or wallet addresses.
 - Updated desktop and browser miners submit a signed hashrate observation approximately once per hour.
 - Reports include a bounded device-family label, rate, timestamp, network genesis, and a signature.
-- No wallet address, private wallet key, hostname, IP address, or account identifier is included in the report.
+- No wallet address, private wallet key, hostname, IP address, or account identifier is included in the signed report. The relay provider can still observe the connecting IP at the network edge; this application does not persist it in telemetry records.
 - Reports are admitted with a small bounded challenge, signature verification, and one-report-per-hour identity limit.
 - Each public relay retains up to 168 hourly samples (seven days) and expires older worker records.
-- Desktop and browser clients replicate to both `mobile.maxsave.workers.dev` and `coin.maxsave.workers.dev`. The public monitor merges and deduplicates reports from both relays.
+- Desktop and browser clients attempt delivery to both `mobile.maxsave.workers.dev` and `coin.maxsave.workers.dev`, continuing if one relay fails. The public monitor merges and deduplicates reports from both available relays; delivery is best-effort, not a consensus guarantee.
 
 ## Limits and rollout
 
