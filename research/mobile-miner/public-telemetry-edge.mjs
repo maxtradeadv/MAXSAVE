@@ -160,7 +160,7 @@ export class PublicTelemetry{
       count++;
      }
      const history=(await tx.get(historyKey)||[]).filter(item=>item.timestamp>=now-TTL);
-     if(!history.some(item=>Math.floor(item.timestamp/3600)===hour))history.push({timestamp:report.timestamp,rate_milli_hs:report.rate_milli_hs,device:report.device,envelope});
+     if(!history.some(item=>Math.floor(item.timestamp/3600)===hour))history.push({timestamp:report.timestamp,rate_milli_hs:report.rate_milli_hs,device:report.device,signature:envelope.signature});
      history.sort((a,b)=>a.timestamp-b.timestamp);
      while(history.length>168)history.shift();
      await tx.put(key,{identity,device:report.device,last_seen:now,last_hour:hour,rate_milli_hs:report.rate_milli_hs});
@@ -194,7 +194,12 @@ export class PublicTelemetry{
    const identity=url.searchParams.get("identity")||"";
    if(url.searchParams.size!==1||!HEX.test(identity))return json({error:"Invalid identity"},400);
    const history=await this.storage.get("history:"+identity)||[];
-   return json({schema:1,genesis:GENESIS,identity,retention_seconds:TTL,samples:history.filter(item=>item.timestamp>=now-TTL)});
+   const samples=history.filter(item=>item.timestamp>=now-TTL).map(item=>({
+    timestamp:item.timestamp,
+    envelope:{report:{schema:1,genesis:GENESIS,identity,timestamp:item.timestamp,rate_milli_hs:item.rate_milli_hs,
+      device:item.device,source:"miner-reported",ledger_authority:false},signature:item.signature}
+   }));
+   return json({schema:1,genesis:GENESIS,identity,retention_seconds:TTL,samples});
   }
   return json({error:"Not found"},404);
  }
