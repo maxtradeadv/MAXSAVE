@@ -16,7 +16,7 @@ DOMAIN = b"MAXSAVE/public-telemetry/v1\x00"
 GENESIS = "c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389"
 HEX = re.compile(r"[0-9a-f]{64}")
 FIELDS = {"schema", "genesis", "identity", "timestamp", "rate_milli_hs", "device", "source", "ledger_authority"}
-DEVICES = {"iMac", "MacBook", "macOS", "Windows", "Linux", "Android", "iPhone", "iPad", "iOS", "Other"}
+DEVICES = {"iMac", "MacBook", "macOS", "Windows", "Linux", "Android", "iPhone", "iPad", "iOS", "Other", "Desktop"}
 RETENTION_SECONDS = 7 * 24 * 3600
 MIN_INTERVAL = 3300
 
