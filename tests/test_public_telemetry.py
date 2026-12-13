@@ -50,3 +50,32 @@ class PublicTelemetryTests(unittest.TestCase):
         message=protocol.sign(key,450000,1000)
         message["report"]["ledger_authority"]=True
         self.assertFalse(protocol.verify(message,1000))
+
+    def test_stateless_admission_and_envelope_binding(self):
+        gate=protocol.AdmissionGate(b"a"*32,bits=8)
+        key=protocol.Ed25519PrivateKey.generate()
+        raw=json.dumps(protocol.sign(key,450000,1000)).encode()
+        challenge=gate.challenge(raw,1000)
+        nonce=protocol.solve_challenge(challenge,65536)
+        self.assertIsNotNone(nonce)
+        self.assertTrue(gate.accepts(raw,challenge,nonce,1000))
+        self.assertFalse(gate.accepts(raw+b" ",challenge,nonce,1000))
+        self.assertFalse(gate.accepts(raw,challenge,nonce,1140))
+        self.assertFalse(gate.accepts(raw,dict(challenge,bits=1),nonce,1000))
+        self.assertFalse(protocol.AdmissionGate(b"b"*32,bits=8).accepts(raw,challenge,nonce,1000))
+        store=protocol.AdmissionStore(gate,capacity=1)
+        self.assertTrue(store.ingest_admitted(raw,challenge,nonce,1000))
+        self.assertFalse(store.ingest_admitted(raw,challenge,nonce,1000))
+        self.assertFalse(store.ingest_admitted(raw,challenge,-1,1000))
+        self.assertFalse(store.ingest_admitted(b"x"*2049,challenge,nonce,1000))
+
+    def test_admission_budget_bounds(self):
+        with self.assertRaises(ValueError):
+            protocol.AdmissionGate(b"x",bits=8)
+        with self.assertRaises(ValueError):
+            protocol.AdmissionGate(b"x"*32,bits=25)
+        gate=protocol.AdmissionGate(b"x"*32,bits=8)
+        with self.assertRaises(ValueError):
+            protocol.solve_challenge(gate.challenge(b"test",1000),0)
+        with self.assertRaises(ValueError):
+            protocol.solve_challenge(gate.challenge(b"test",1000),2**24+1)
