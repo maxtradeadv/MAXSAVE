@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {webcrypto} from "node:crypto";
-import {createIdentity,signReport,verifyReport,MobileReporter} from "./public-telemetry-mobile.mjs";
+import {createIdentity,signReport,verifyReport,MobileReporter,publishReport,detectDeviceLabel} from "./public-telemetry-mobile.mjs";
 
 test("separate nonextractable identity and signed reports",async()=>{
  const key=await createIdentity(webcrypto);
@@ -124,4 +124,32 @@ test("seven-day hourly rate series preserves gaps and rejects expired or conflic
  assert.equal(rows[0].timestamp,now-167*3600);
  const conflict=await signReport(key,999000,now,webcrypto);
  assert.equal((await hourlyRateSeries([recent,conflict],recent.report.identity,now,webcrypto)).at(-1).rateHs,null);
+});
+
+test("browser public telemetry sends pseudonymous signed reports without wallet data",async()=>{
+ const key=await createIdentity(webcrypto),calls=[];
+ let tag=null;
+ const prefix=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+ const nonceBytes=value=>{const out=new Uint8Array(8);let n=BigInt(value);for(let i=7;i>=0;i--){out[i]=Number(n&255n);n>>=8n;}return out;};
+ for(let i=0;i<100000;i++){
+  const candidate=i.toString(16).padStart(64,"0");
+  const input=new Uint8Array(40);input.set(Uint8Array.from(candidate.match(/../g),v=>parseInt(v,16)));input.set(nonceBytes(0),32);
+  const digest=new Uint8Array(await webcrypto.subtle.digest("SHA-256",input));
+  if(BigInt("0x"+prefix(digest))<(1n<<246n)){tag=candidate;break;}
+ }
+ assert.ok(tag);
+ const fetchImpl=async(url,init)=>{
+  calls.push({url,init});
+  if(url.endsWith("/challenge"))return Response.json({epoch:100,bits:10,tag});
+  if(url.endsWith("/submit")){
+   const body=JSON.parse(init.body),envelope=JSON.parse(body.raw);
+   assert.equal(await verifyReport(envelope,100000,webcrypto),true);
+   assert.equal(Object.hasOwn(envelope.report,"address"),false);
+   return Response.json({accepted:true});
+  }
+  throw Error("Unexpected route");
+ };
+ assert.equal(await publishReport(key,456000,"iMac",{crypto:webcrypto,fetchImpl,clock:()=>100000000,maxAttempts:1}),true);
+ assert.deepEqual(calls.map(x=>x.url),["/telemetry/v1/challenge","/telemetry/v1/submit"]);
+ assert.equal(detectDeviceLabel({platform:"iPhone"}),"iPhone");
 });
