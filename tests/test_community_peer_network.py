@@ -104,6 +104,22 @@ class CommunityPeerNetworkTests(unittest.TestCase):
                 discovery.refresh((),())
             self.assertEqual(discovery.known(),(HOSTED,))
 
+    def test_monitor_and_discovery_quotas_leave_archive_available(self):
+        with TemporaryDirectory() as folder, journal(Path(folder)/"peer.db") as db:
+            tip = append(db,int(time()))
+            with serve(db,CommunityDiscovery(GENESIS)) as url, \
+                    patch("peer_service.MONITOR_ADMISSION_LIMITS", (1,1)), \
+                    patch("peer_service.PEER_ADMISSION_LIMITS", (1,1)):
+                client = PeerClient([url],GENESIS)
+                self.assertEqual(client.request(url,"monitor-history?period=24h")["tip"],tip.block_id.hex())
+                self.assertEqual(client.request(url,"peers")["peers"],[])
+                for route in ("monitor-stats", "peers"):
+                    with self.assertRaises(HTTPError) as error:
+                        client.request(url,route)
+                    self.assertEqual(error.exception.code,429)
+                self.assertEqual(client.request(url,"status")["local_height"],1)
+                self.assertEqual(client.request(url,"blocks?after=0")["blocks"][0]["id"],tip.block_id.hex())
+
     def test_publish_announce_discover_sync_and_deliver_with_official_relays_down(self):
         now = int(time())
         mediator = CommunityDiscovery(GENESIS)

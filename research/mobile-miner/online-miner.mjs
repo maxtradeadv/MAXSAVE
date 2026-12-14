@@ -1,3 +1,5 @@
+import {recordLocalBlock,localDeviceIdentity} from "./public-device-local.mjs";
+import {publishReport,TelemetryCadence,TelemetryWindow} from "./public-telemetry-mobile.mjs";
 // Explicit foreground opt-in. All accepted blocks use actual consensus and proof.
 import {HeaderChain,decode,hex,unhex,sha,concat,bytes,integer} from "./header-chain.mjs";
 import {nextLedger,balance,selectPackages} from "./ledger.mjs";
@@ -22,8 +24,28 @@ const el=id=>document.getElementById(id);
 function display(text){el("online-status").textContent=text;}
 const fmt=n=>String(n/100000000n)+"."+String(n%100000000n).padStart(8,"0");
 const duration=ms=>[Math.floor(ms/3600000),Math.floor(ms/60000)%60,Math.floor(ms/1000)%60].map(x=>String(x).padStart(2,"0")).join(":");
+function maybePublishTelemetry(state){
+ if(state.cancelled||document.hidden)return;
+ const rate=state.telemetryWindow.rate();
+ if(rate===null||navigator.onLine===false||!state.telemetryCadence.begin())return;
+ const generation=state.telemetryWindow.generation;
+ const isCurrent=()=>{state.telemetryWindow.observe();return !state.cancelled&&!document.hidden&&state.telemetryWindow.generation===generation;};
+ void (async()=>{
+  let accepted=false;
+  try{
+   const identity=await localDeviceIdentity();
+   if(isCurrent())accepted=await publishReport(identity,rate,undefined,{wallet:state.address,isCurrent});
+  }catch{
+   // Telemetry never interrupts mining.
+  }finally{
+   state.telemetryCadence.finish(accepted);
+   if(accepted)state.telemetryWindow.reset();
+  }
+ })();
+}
 function render(s){
  const m=s.metrics, elapsed=performance.now()-m.started;
+ maybePublishTelemetry(s);
  el("duration").textContent=duration(elapsed);el("hashes").textContent=String(m.hashes);
  el("online-rate").textContent=m.hashMs?(m.hashes*1000/m.hashMs).toFixed(2)+" H/s":"—";
  el("peak").textContent=m.peak?m.peak.toFixed(2)+" H/s":"—";
@@ -364,7 +386,7 @@ async function run(state,address){
   display((online?"Mining online":"Mining lokal · reward sementara")+" · blok "+(parent.height+1));
   for(let n=0;n<32;){
    check();if(now()-t>=60n||performance.now()>=nextSync)break;
-   const raw=concat(prefix,bytes(nonce,8)),begin=performance.now();
+   const raw=concat(prefix,bytes(nonce,8)),begin=performance.now(),wallBegin=Date.now();
    let results;
    const useDual=dual&&singleCount>=4&&n<31;
    if(useDual){
@@ -376,7 +398,7 @@ async function run(state,address){
      if(!keepDual(singleCount,singleMs,dualCount,dualMs)){dual=false;closeExtra();m.workerMode="1 (performance fallback)";}
     }else{dual=false;closeExtra();m.workerMode="1 (worker fallback)";}
    }else{results=[{raw,digest:await hash(key,raw)}];if(singleCount<4){singleCount++;singleMs+=performance.now()-begin;}}
-   check();const ms=Math.max(1,performance.now()-begin);m.hashes+=results.length;m.hashMs+=ms;const rate=results.length*1000/ms;m.peak=Math.max(m.peak,rate);m.samples.push(rate);if(m.samples.length>60)m.samples.shift();render(state);
+   check();const ms=Math.max(1,performance.now()-begin);m.hashes+=results.length;m.hashMs+=ms;state.telemetryWindow.record(results.length,ms,wallBegin,begin);const rate=results.length*1000/ms;m.peak=Math.max(m.peak,rate);m.samples.push(rate);if(m.samples.length>60)m.samples.shift();render(state);
    const winner=results.find(x=>integer(x.digest)<=target);
    if(winner){
     const raw=winner.raw;
@@ -388,6 +410,8 @@ async function run(state,address){
     const row={id:entry.id,height:entry.height,data:b64(concat(raw,payload))};
     if(storage)await storage.queue(row);
     check();chain=trial;outbox.set(row.id,row);ownBlocks.add(row.id);report();
+    // Local metadata only, after successful proof and ledger validation.
+    void recordLocalBlock(row.id,address).catch(()=>{});
     if(online)await reconcile();
     render(state);break;
    }
@@ -413,7 +437,7 @@ if(el("online-start"))el("online-start").onclick=()=>{
  const address=el("online-address").value.trim();
  if(!/^[a-f0-9]{64}$/.test(address)){display("Alamat wallet harus 64 karakter hex lowercase");return;}
  if(!confirm("Mulai mining CPU di perangkat ini? Dapat menguras baterai dan memanaskan perangkat. Hentikan kapan saja."))return;
- const state={dual:!!el("dual-worker")?.checked,cancelled:false,abort:new AbortController(),worker:null,reject:null,metrics:{started:performance.now(),readyMs:null,hashes:0,hashMs:0,peak:0,samples:[],discovered:0,accepted:0,stale:0,rejected:0,reconnects:0,recoveries:0,lastError:""}};active=state;
+ const state={address,telemetryCadence:new TelemetryCadence(),telemetryWindow:new TelemetryWindow(),dual:!!el("dual-worker")?.checked,cancelled:false,abort:new AbortController(),worker:null,reject:null,metrics:{started:performance.now(),readyMs:null,hashes:0,hashMs:0,peak:0,samples:[],discovered:0,accepted:0,stale:0,rejected:0,reconnects:0,recoveries:0,lastError:""}};active=state;
  el("online-start").disabled=true;el("online-stop").disabled=false;el("online-address").disabled=true;if(el("dual-worker"))el("dual-worker").disabled=true;el("summary").hidden=true;
  el("online-height").textContent="—";el("online-balance").textContent="Belum disinkronkan";restoreBalance(address);el("session-reward").textContent="—";
  state.clock=setInterval(()=>{if(active===state)render(state);},1000);render(state);display("Menghubungkan ke jaringan MAXSAVE…");

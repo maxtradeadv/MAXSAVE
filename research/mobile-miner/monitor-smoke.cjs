@@ -1,235 +1,190 @@
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const http = require("node:http");
-const os = require("node:os");
-const path = require("node:path");
-const {pathToFileURL} = require("node:url");
-const {execFileSync} = require("node:child_process");
-const {chromium, webkit} = require("playwright");
+const assert=require("node:assert/strict");
+const fs=require("node:fs");
+const http=require("node:http");
+const os=require("node:os");
+const path=require("node:path");
+const {pathToFileURL}=require("node:url");
+const {execFileSync}=require("node:child_process");
+const {webcrypto}=require("node:crypto");
+const {chromium,webkit}=require("playwright");
 
-const mime = {
-  ".html": "text/html", ".mjs": "application/javascript", ".js": "application/javascript",
-  ".css": "text/css", ".webmanifest": "application/manifest+json", ".png": "image/png",
-  ".wasm": "application/wasm",
-};
-const publicAddress = "a".repeat(64);
-const otherAddress = "b".repeat(64);
+const GENESIS="c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389";
+const mime={".html":"text/html",".mjs":"application/javascript",".js":"application/javascript",".css":"text/css",".webmanifest":"application/manifest+json",".png":"image/png",".wasm":"application/wasm"};
 
-async function archiveFixture(root) {
-  const from = name => import(pathToFileURL(path.join(root, name)).href);
-  const {HeaderChain, GENESIS_TIME, sha, concat, bytes, unhex} = await from("header-chain.mjs");
-  const {nextLedger} = await from("ledger.mjs");
-  const {CAP, YEAR, schedule} = await from("emission.mjs");
-  const {onlineWalletPolicy} = await from("online-wallet-policy.mjs");
-  const {summarizeMining} = await from("monitor/mining-stats.mjs");
-  const chain = await HeaderChain.create(
-    async () => new Uint8Array(32),
-    (view, parent, payload, id) => nextLedger(view, parent, payload, id, onlineWalletPolicy),
-  );
-  const rows = [];
-  async function add(parent, address, timestamp) {
-    const payload = Buffer.from(JSON.stringify([address, 0, []]));
-    const {target} = await chain.context(parent);
-    const raw = concat(
-      Buffer.from("MSVPOW02"), unhex(parent), await sha(payload), bytes(target, 32),
-      bytes(timestamp, 8), bytes(1n, 8),
-    );
-    const entry = await chain.accept(raw, payload, timestamp);
-    rows.push({
-      seq: rows.length + 1, id: entry.id, parent,
-      data: Buffer.from(concat(raw, payload)).toString("base64"),
-    });
-    return entry.id;
+async function run(){
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),"maxsave-public-monitor-"));
+ let server;
+ try{
+  fs.cpSync(path.resolve(process.argv[2]),root,{recursive:true});
+  execFileSync("python3",[process.argv[3],root]);
+  const modulePath=pathToFileURL(path.join(root,"public-telemetry-mobile.mjs")).href;
+  const {createIdentity,signReport}=await import(modulePath);
+  const now=Math.floor(Date.now()/1000);
+  const mac=await createIdentity(webcrypto),phone=await createIdentity(webcrypto);
+  const wallet="a".repeat(64),other="b".repeat(64);
+  const iMac=await signReport(mac,456000,now,webcrypto,"iMac",wallet);
+  const iPhone=await signReport(phone,300000,now-3*3600,webcrypto,"iPhone",other);
+  const laptop=await createIdentity(webcrypto);
+  const macBook=await signReport(laptop,250000,now,webcrypto,"MacBook",wallet);
+  const reports=[iMac,iPhone];
+  const history=[];
+  for(let i=0;i<72;i++){
+   const stamp=now-(71-i)*3600;
+   history.push({timestamp:stamp,envelope:i===71?iMac:await signReport(mac,450000+i*1000,stamp,webcrypto,"iMac",wallet)});
   }
-  const time = GENESIS_TIME + 3n * 86400n + 17n * 3600n + 30n;
-  const first = await add(chain.id, otherAddress, time);
-  const second = await add(first, publicAddress, time + 60n);
-  await add(first, publicAddress, time + 61n); // A side branch at equal work.
-  const tip = await add(second, publicAddress, time + 7n * 86400n);
-  const totals = summarizeMining(chain, publicAddress);
-  const timeline = totals.timeline;
-  const reward = chain.entries.get(tip).state.coins.get(tip + ":reward")?.atoms ?? 0n;
-  assert.ok(reward > 0n);
-  const originDay = Number(GENESIS_TIME / 86400n);
-  assert.deepEqual(timeline.map(point => point.day), [originDay, originDay + 4, originDay + 11]);
-  assert.deepEqual(timeline.map(point => point.network.blocks), [0, 2, 3]);
-  assert.deepEqual(timeline.map(point => point.wallet.blocks), [0, 1, 2]);
-  assert.deepEqual(timeline.map(point => point.wallet.reward), [0n, 0n, reward]);
-  const latest = timeline.at(-1);
-  assert.deepEqual(totals.yearEnd, {
-    year: 1, blocks: Number(YEAR / 60n) - 3, reward: schedule(CAP)[0].budget - latest.network.reward,
+  const requests=[];
+  let etagHits=0,legacyNode=false,invalidLegacy=false;
+  server=http.createServer(async(req,res)=>{
+   const url=new URL(req.url,"http://127.0.0.1");
+   requests.push(url.pathname+url.search);
+   if(url.pathname==="/backup/api/v2/status"){
+    res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({
+     genesis:invalidLegacy?"0".repeat(64):GENESIS,emission_version:4,database_ok:true,ledger_authority:false,
+     local_tip:"c".repeat(64),local_height:1168,local_issued_atoms:"503077180001"
+    }));return;
+   }
+   if(url.pathname==="/backup/api/v2/monitor-stats"){
+    if(legacyNode){res.writeHead(404).end();return;}
+    const tag='"'+"a".repeat(64)+'"';
+    if(req.headers["if-none-match"]===tag){etagHits++;res.writeHead(304,{ETag:tag}).end();return;}
+    res.writeHead(200,{"Content-Type":"application/json",ETag:tag}).end(JSON.stringify({
+     schema:1,genesis:GENESIS,tip:"f".repeat(64),height:1646,timestamp:now,
+     issued_atoms:"301728856514",cumulative_work:"123456789",sample_blocks:256,
+     sample_seconds:86400,sample_work:"123456789",hashrate_hs:1428.89,
+     source:"node-reported",ledger_authority:false
+    }));return;
+   }
+   if(url.pathname==="/backup/api/v2/monitor-history"){
+    const wallet=url.searchParams.get("wallet"),period=url.searchParams.get("period");
+    const blocks=wallet?2:1647,reward=wallet?"100000000":"301728856514";
+    res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({
+     schema:1,genesis:GENESIS,tip:"f".repeat(64),wallet,period,blocks,reward_atoms:reward,
+     points:[{timestamp:now-3600,blocks:0,reward_atoms:"0"},{timestamp:now,blocks,reward_atoms:reward}],
+     source:"node-reported",ledger_authority:false
+    }));return;
+   }
+   if(url.pathname==="/telemetry/v1/snapshot"){
+    const after=url.searchParams.get("after");
+    const filter=url.searchParams.get("wallet");
+    const selected=filter?reports.filter(x=>x.report.wallet===filter):reports;
+    const page=after?[]:selected;
+    res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"}).end(JSON.stringify({
+     schema:1,genesis:GENESIS,source:"miner-reported",ledger_authority:false,retention_seconds:259200,
+     observed_identities:selected.length,active_identities:selected.filter(x=>now-x.report.timestamp<=7200).length,rate_milli_hs:String(selected.filter(x=>now-x.report.timestamp<=7200).reduce((a,x)=>a+x.report.rate_milli_hs,0)),observed_at:now,...(filter?{wallet:filter}:{}),
+     reports:page,next_cursor:null
+    }));return;
+   }
+   if(url.pathname==="/telemetry/v1/history"){
+    const identity=url.searchParams.get("identity");
+    const selected=history.filter(x=>x.envelope.report.identity===identity);
+    res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({
+     schema:1,genesis:GENESIS,identity,retention_seconds:259200,samples:selected
+    }));return;
+   }
+   const route=url.pathname==="/"||url.pathname==="/monitor/"?url.pathname+"index.html":url.pathname;
+   const filename=route.slice(1);
+   if(!/^(?:monitor\/)?[a-zA-Z0-9_.-]+$/.test(filename)||!fs.existsSync(path.join(root,filename))){
+    res.writeHead(404).end();return;
+   }
+   const headers={"Content-Type":mime[path.extname(filename)]||"application/octet-stream"};
+   if(route.startsWith("/monitor/"))headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
+   res.writeHead(200,headers).end(fs.readFileSync(path.join(root,filename)));
   });
-  assert.deepEqual(summarizeMining(chain).timeline.map(point => point.network), timeline.map(point => point.network));
-  return {genesis: chain.id, rows, reward, network: latest.network};
-}
-
-function formatMSV(value) {
-  const fraction = (value % 100000000n).toString().padStart(8, "0").replace(/0+$/, "");
-  return (value / 100000000n).toString() + (fraction ? "," + fraction : "") + " MSV";
-}
-
-async function run() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "maxsave-monitor-"));
-  let server;
-  try {
-    fs.cpSync(path.resolve(process.argv[2]), root, {recursive: true});
-    // The fixture uses actual header and ledger code. RandomX itself is tested in offline-smoke.cjs.
-    fs.writeFileSync(path.join(root, "proof-worker.js"),
-      "self.onmessage=({data})=>self.postMessage({id:data.id,digest:new Uint8Array(32)});");
-    execFileSync("python3", [process.argv[3], root]);
-    const fixture = await archiveFixture(root);
-    let apiUnavailable = true, originUnavailable = false, announceBackup = false, failAfterFirst = false;
-    let statusGate, secondPageGate;
-    const apiRequests = [];
-    server = http.createServer(async (request, response) => {
-      const url = new URL(request.url, "http://localhost");
-      const endpoint = /^(\/backup)?\/api\/v2\/(status|blocks)$/.exec(url.pathname);
-      if (endpoint) {
-        apiRequests.push([request.method, request.url]);
-        const backup = !!endpoint[1];
-        const statusRequest = endpoint[2] === "status";
-        const after = Number(url.searchParams.get("after"));
-        const headers = {"Content-Type": "application/json"};
-        if (!backup && announceBackup) headers["X-MAXSAVE-Backup-Route"] = "/backup/api/v2/";
-        if (statusRequest && statusGate) await statusGate.promise;
-        if (!statusRequest && after === 1 && secondPageGate) await secondPageGate.promise;
-        if (!backup && (apiUnavailable || failAfterFirst && !statusRequest && after > 0)) {
-          response.writeHead(502, headers).end(); return;
-        }
-        const result = statusRequest
-          ? {genesis: fixture.genesis, database_ok: true, emission_version: 4,
-            [backup ? "journal_sequence" : "cached_blocks"]: fixture.rows.length}
-          : {blocks: fixture.rows.filter(row => row.seq > after).slice(0, 1)};
-        response.writeHead(200, headers).end(JSON.stringify(result));
-        return;
-      }
-      if (originUnavailable) { response.writeHead(503).end(); return; }
-      const route = url.pathname;
-      const filename = (route === "/" || route === "/monitor/" ? route + "index.html" : route).slice(1);
-      if (!/^(?:monitor\/)?[a-zA-Z0-9_.-]+$/.test(filename) || !fs.existsSync(path.join(root, filename))) {
-        response.writeHead(404).end(); return;
-      }
-      const headers = {"Content-Type": mime[path.extname(filename)] || "application/octet-stream"};
-      if (route.startsWith("/monitor/")) {
-        headers["Content-Security-Policy"] = "default-src 'self'; worker-src 'self'; form-action 'none'";
-      }
-      response.writeHead(200, headers).end(fs.readFileSync(path.join(root, filename)));
-    });
-    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-    const url = "http://127.0.0.1:" + server.address().port;
-    const engines = process.env.MAXSAVE_CHROMIUM_PATH ? [chromium] : [chromium, webkit];
-    for (const engine of engines) {
-      apiUnavailable = true;
-      originUnavailable = false;
-      announceBackup = false;
-      failAfterFirst = false;
-      apiRequests.length = 0;
-      const browser = await engine.launch({executablePath: process.env.MAXSAVE_CHROMIUM_PATH});
-      try {
-        const page = await browser.newPage({viewport: {width: 390, height: 844}});
-        const errors = [];
-        page.on("pageerror", error => errors.push(error.message));
-        await page.goto(url + "/monitor/");
-        await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-        const progress = page.getByRole("progressbar", {name: "Progres verifikasi arsip"});
-        statusGate = Promise.withResolvers();
-        await page.locator("#address").fill(publicAddress);
-        await page.getByRole("button", {name: "Pantau"}).click();
-        await progress.waitFor();
-        assert.equal(await progress.getAttribute("value"), null);
-        assert.match(await page.locator("#network-status").textContent(), /Menghubungi relay/);
-        statusGate.resolve();
-        await page.getByText("Relay sementara tidak tersedia (HTTP 502).", {exact: false}).waitFor();
-        assert.equal(await progress.count(), 0);
-        assert.ok(await page.locator("#network-figure").isHidden());
-        apiUnavailable = false;
-        secondPageGate = Promise.withResolvers();
-        await page.getByRole("button", {name: "Perbarui"}).click();
-        await page.getByText("Memuat dan memverifikasi arsip · 1 dari 4 frame.").waitFor();
-        assert.equal(await progress.getAttribute("value"), "1");
-        assert.equal(await progress.getAttribute("max"), "4");
-        secondPageGate.resolve();
-        await page.getByText("Snapshot relay terverifikasi", {exact: false}).waitFor();
-        assert.equal(await progress.count(), 0);
-        assert.equal(await page.locator(".chart-legend").count(), 2);
-        assert.equal(await page.locator(".chart-legend .blocks-key").first().textContent(), "Blok kumulatif");
-        assert.equal(await page.locator(".chart-legend .reward-key").first().textContent(), "Reward kumulatif (MSV)");
-        assert.ok(await page.locator("#network-point").isHidden());
-        assert.ok(await page.locator("#wallet-point").isHidden());
-        await page.locator("#network-chart").click({position: {x: 150, y: 95}});
-        assert.match(await page.locator("#network-point").textContent(), /^\d{1,2} \p{L}+ \d{4}\n2 blok · .* MSV$/u);
-        await page.locator("#network-chart").press("End");
-        const networkPoint = await page.locator("#network-point").textContent();
-        assert.ok(networkPoint.includes("\n3 blok · " + formatMSV(fixture.network.reward)));
-        assert.match(networkPoint, /Sisa tahun emisi 1 · target 525\.946 blok · kuota .* MSV$/);
-        await page.locator("#network-chart").press("Escape");
-        assert.ok(await page.locator("#network-point").isHidden());
-        await page.locator("#wallet-chart").press("End");
-        assert.ok((await page.locator("#wallet-point").textContent()).endsWith("\n2 blok · " + formatMSV(fixture.reward)));
-        await page.locator("#wallet-chart").press("Escape");
-        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
-        assert.ok(apiRequests.some(([, route]) => route === "/api/v2/blocks?after=0"));
-        assert.ok(apiRequests.every(([method, route]) => method === "GET" && !route.includes(publicAddress)));
-        await page.waitForFunction(() => !document.getElementById("refresh").disabled);
-        apiUnavailable = true;
-        await page.getByRole("button", {name: "Perbarui"}).click();
-        await page.getByText("Relay sementara tidak tersedia (HTTP 502). Menampilkan snapshot terverifikasi.").waitFor();
-        assert.ok(await page.locator("#network-chart").isVisible());
-        await page.waitForFunction(() => !document.getElementById("refresh").disabled);
-        announceBackup = true;
-        const backupStart = apiRequests.length;
-        await page.getByRole("button", {name: "Perbarui"}).click();
-        await page.getByText("Snapshot relay cadangan terverifikasi.").waitFor();
-        await page.waitForFunction(() => !document.getElementById("refresh").disabled);
-        assert.deepEqual(apiRequests.slice(backupStart, backupStart + 3), [
-          ["GET", "/api/v2/status"], ["GET", "/backup/api/v2/status"], ["GET", "/backup/api/v2/blocks?after=0"],
-        ]);
-        await page.locator("#network-chart").press("End");
-        assert.equal(await page.locator("#network-point").textContent(), networkPoint);
-        await page.evaluate(async () => {
-          // Only the alternate checkpoint is available during offline reopen.
-          const {genesis} = await import("/header-chain.mjs");
-          const {openCache} = await import("/block-cache.mjs");
-          const storage = await openCache(await genesis() + "-monitor");
-          try { await storage.clear(); } finally { storage.close(); }
-        });
-        originUnavailable = true;
-        await page.goto(url + "/monitor");
-        await page.getByText("Snapshot terverifikasi dari perangkat ini.").waitFor();
-        assert.equal(page.url(), url + "/monitor/");
-        assert.ok(await page.locator("#network-chart").isVisible());
-        await page.locator("#network-chart").press("End");
-        assert.equal(await page.locator("#network-point").textContent(), networkPoint);
-        await page.locator("#address").fill("invalid");
-        await page.getByRole("button", {name: "Pantau"}).click();
-        await page.getByText("Masukkan alamat publik MAXSAVE yang valid.").waitFor();
-        assert.deepEqual(errors, []);
-        await page.close();
-
-        apiUnavailable = false;
-        originUnavailable = false;
-        failAfterFirst = true;
-        const partial = await browser.newPage();
-        await partial.goto(url + "/monitor/");
-        const partialStart = apiRequests.length;
-        await partial.getByRole("button", {name: "Perbarui"}).click();
-        await partial.getByText("Snapshot relay cadangan terverifikasi.").waitFor();
-        assert.deepEqual(apiRequests.slice(partialStart, partialStart + 5), [
-          ["GET", "/api/v2/status"], ["GET", "/api/v2/blocks?after=0"], ["GET", "/api/v2/blocks?after=1"],
-          ["GET", "/backup/api/v2/status"], ["GET", "/backup/api/v2/blocks?after=0"],
-        ]);
-        assert.ok(apiRequests.every(([method, route]) => method === "GET" && !route.includes(publicAddress)));
-        console.log(engine.name(), "PASS: relay failover during status and archive replay, cached backup, daily charts and privacy");
-      } finally {
-        statusGate?.resolve();
-        secondPageGate?.resolve();
-        await browser.close();
-      }
-    }
-  } finally {
-    server?.close();
-    fs.rmSync(root, {recursive: true, force: true});
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  const origin="http://127.0.0.1:"+server.address().port;
+  for(const engine of [chromium,webkit]){
+   legacyNode=false;invalidLegacy=false;reports.splice(2);
+   const browser=await engine.launch();
+   try{
+    const page=await browser.newPage({viewport:{width:390,height:844}});
+    const errors=[];page.on("pageerror",e=>errors.push(e.message));
+    const initialRequests=requests.length;
+    await page.goto(origin+"/monitor/");
+    await page.getByText("Snapshot node diperbarui",{exact:false}).waitFor();
+    assert.equal(await page.locator("#global-blocks").textContent(),"1.647");
+    assert.match(await page.locator("#global-reward").textContent(),/3\.017,28856514 MSV/);
+    assert.equal(await page.locator("#worker-count").textContent(),"—");
+    assert.equal(await page.locator("#worker-active").textContent(),"—");
+    assert.equal(await page.locator("#worker-hashrate").textContent(),"—");
+    assert.equal(await page.locator("#worker-list li").count(),0);
+    assert.equal(requests.slice(initialRequests).some(x=>x.startsWith("/telemetry/v1/")),false);
+    assert.equal(await page.locator("#address").count(),0);
+    assert.equal(await page.locator("#telemetry-read-token").count(),0);
+    assert.equal(await page.locator("#wallet-form").count(),0);
+    assert.equal(await page.locator("#network-progress").count(),0);
+    assert.equal(await page.getByText(/Mode ringan|Mode terverifikasi|Token baca monitoring/).count(),0);
+    await page.waitForFunction(()=>document.getElementById("network-chart-status").textContent.includes("2 titik"));
+    assert.equal(await page.locator("#network-chart").count(),1);
+    await page.locator("#mining-wallet").fill(wallet);
+    await page.getByRole("button",{name:"Monitor"}).click();
+    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+    assert.equal(await page.locator("#worker-list li").count(),1);
+    assert.match(await page.locator("#worker-list").textContent(),/iMac/);
+    assert.equal(await page.locator("#worker-count").textContent(),"1");
+    assert.equal(await page.locator("#wallet-blocks").textContent(),"2");
+    assert.equal(await page.locator("#wallet-reward").textContent(),"1 MSV");
+    await page.locator(".history-line").first().waitFor();
+    await page.locator("#mining-wallet").fill(other);
+    await page.getByRole("button",{name:"Monitor"}).click();
+    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+    assert.equal(await page.locator("#worker-list li").count(),1);
+    assert.match(await page.locator("#worker-list").textContent(),/iPhone/);
+    assert.doesNotMatch(await page.locator("#worker-list").textContent(),/iMac/);
+    await page.locator("#mining-wallet").fill("c".repeat(64));
+    await page.getByRole("button",{name:"Monitor"}).click();
+    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+    assert.equal(await page.locator("#worker-list li").count(),0);
+    assert.equal(await page.locator("#worker-count").textContent(),"0");
+    const blankRequests=requests.length;
+    await page.locator("#mining-wallet").fill("");
+    await page.getByRole("button",{name:"Monitor"}).click();
+    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+    assert.equal(await page.locator("#worker-list li").count(),0);
+    assert.equal(await page.locator("#worker-count").textContent(),"—");
+    assert.equal(await page.locator("#wallet-blocks").textContent(),"—");
+    assert.equal(requests.slice(blankRequests).some(x=>x.startsWith("/telemetry/v1/snapshot")),false);
+    await page.locator("#mining-wallet").fill(wallet);
+    await page.getByRole("button",{name:"Monitor"}).click();
+    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+    const before=etagHits;
+    const hashRequests=requests.filter(x=>x.startsWith("/telemetry/v1/snapshot")).length;
+    // Newly submitted device must appear on manual refresh in the same hour.
+    reports.push(macBook);
+    await page.getByRole("button",{name:"Perbarui"}).click();
+    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+    assert.ok(etagHits>before);
+    assert.equal(requests.filter(x=>x.startsWith("/telemetry/v1/snapshot")).length,hashRequests+1);
+    assert.equal(await page.locator("#worker-count").textContent(),"2");
+    assert.equal(await page.locator("#worker-active").textContent(),"2");
+    assert.equal(await page.locator("#worker-hashrate").textContent(),"706 H/s");
+    assert.match(await page.locator("#worker-list").textContent(),/MacBook/);
+    legacyNode=true;
+    const start=requests.length;
+    await page.getByRole("button",{name:"Perbarui"}).click();
+    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+    assert.match(await page.locator("#network-source").textContent(),/Node versi lama/);
+    assert.equal(await page.locator("#global-blocks").textContent(),"1.169");
+    assert.equal(await page.locator("#global-hashrate").textContent(),"—");
+    assert.match(await page.locator("#global-reward").textContent(),/5\.030,77180001 MSV/);
+    assert.ok(requests.slice(start).includes("/backup/api/v2/status"));
+    invalidLegacy=true;
+    await page.getByRole("button",{name:"Perbarui"}).click();
+    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+    assert.match(await page.locator("#network-status").textContent(),/belum diperbarui/);
+    assert.match(await page.locator("#network-source").textContent(),/Cache lokal/);
+    assert.equal(await page.locator("#global-blocks").textContent(),"1.169");
+    assert.equal(await page.locator("#telemetry-read-token").count(),0);
+    assert.deepEqual(errors,[]);
+   }finally{await browser.close();}
   }
+  assert.ok(requests.some(x=>x.startsWith("/backup/api/v2/monitor-stats")));
+  assert.ok(requests.some(x=>x.startsWith("/telemetry/v1/snapshot")));
+  assert.ok(requests.some(x=>x.startsWith("/telemetry/v1/history")));
+  assert.equal(requests.some(x=>x.includes("/api/v2/blocks")||x.includes("/telemetry/v1/challenge")||x.includes("/telemetry/v1/submit")),false);
+  console.log("Public Mining Monitor: no wallet/token UI, lightweight node snapshot, wallet-scoped device list and 72-hour history PASS");
+ }finally{
+  if(server)await new Promise(resolve=>server.close(resolve));
+  fs.rmSync(root,{recursive:true,force:true});
+ }
 }
-
-run().catch(error => { console.error(error); process.exitCode = 1; });
+run().catch(error=>{console.error(error);process.exitCode=1;});

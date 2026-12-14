@@ -42,6 +42,31 @@ class WalletPeerTransportTest(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError, "port 18444 · branch · HTTP 404"):
             bridge.check_health(bridge.UPSTREAM_PORT, "branch")
 
+    def test_monitor_history_bridge_route(self):
+        bridge=self.load_bridge()
+        token="a"*64
+        base="/api/v2/monitor-history"
+        with bridge.BridgeServer(token,port=0,upstream_port=18444) as gateway:
+            thread=Thread(target=gateway.serve_forever,daemon=True)
+            thread.start()
+            try:
+                request=bridge.relay_request
+                with patch.object(bridge,"relay_request",return_value=(200,b'{"schema":1}')) as upstream:
+                    for period in ("1h","3h","24h","7d","30d","all"):
+                        for suffix in ("","&wallet="+"b"*64):
+                            path=base+"?period="+period+suffix
+                            self.assertEqual(request("GET",path,None,gateway.server_port,token)[0],200)
+                            upstream.assert_called_with("GET",path,None,18444)
+                    count=upstream.call_count
+                    for query in ("","?period=bad","?period=all&wallet=x","?period=all&extra=1","?period=all&period=1h"):
+                        self.assertEqual(request("GET",base+query,None,gateway.server_port,token)[0],400)
+                    self.assertEqual(request("GET",base+"?period=all",None,gateway.server_port)[0],401)
+                    self.assertEqual(request("POST",base+"?period=all",b"{}",gateway.server_port,token)[0],405)
+                    self.assertEqual(upstream.call_count,count)
+            finally:
+                gateway.shutdown()
+                thread.join()
+
     def test_package_failover(self):
         g=bytes(32)
         p=PeerClient(["https://a.example/api/v2/","https://b.example/api/v2/"],g)

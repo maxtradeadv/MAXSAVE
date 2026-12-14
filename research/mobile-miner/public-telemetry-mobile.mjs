@@ -1,0 +1,163 @@
+// Signed public telemetry. Schema 2 includes only the public mining address, never wallet secrets.
+const GENESIS="c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389";
+const encoder=new TextEncoder();
+const hex=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
+const canonical=r=>encoder.encode("MAXSAVE/public-telemetry/v1\0"+JSON.stringify(r,Object.keys(r).sort()));
+export async function createIdentity(crypto=globalThis.crypto){
+  if(!crypto?.subtle) throw new Error("Secure Web Crypto unavailable");
+  // Private key non-extractable. public-device-local persists it in IndexedDB.
+  return crypto.subtle.generateKey("Ed25519",false,["sign","verify"]);
+}
+const DEVICES=new Set(["iMac","MacBook","macOS","Windows","Linux","Android","iPhone","iPad","iOS","Other","Desktop"]);
+export async function signReport(identity,rate,stamp=Math.floor(Date.now()/1000),crypto=globalThis.crypto,device="Other",wallet=null){
+  if(!Number.isSafeInteger(rate)||rate<0||rate>1e15||!Number.isSafeInteger(stamp)||stamp<0||!DEVICES.has(device))throw new Error("Invalid report");
+  const report={schema:1,genesis:GENESIS,identity:hex(await crypto.subtle.exportKey("raw",identity.publicKey)),timestamp:stamp,rate_milli_hs:rate,device,source:"miner-reported",ledger_authority:false};
+  if(wallet!==null){
+    if(typeof wallet!=="string"||!/^[a-f0-9]{64}$/.test(wallet))throw Error("Invalid public mining address");
+    report.schema=2;report.wallet=wallet;
+  }
+  const signature=hex(await crypto.subtle.sign("Ed25519",identity.privateKey,canonical(report)));
+  return {report,signature};
+}
+export async function verifyReport(envelope,now,crypto=globalThis.crypto){
+  try{
+    if(!envelope||Object.keys(envelope).sort().join(",")!=="report,signature")return false;
+    const r=envelope.report;
+    if(!r||![1,2].includes(r.schema)||Object.keys(r).sort().join(",")!==("device,genesis,identity,ledger_authority,rate_milli_hs,schema,source,timestamp"+(r.schema===2?",wallet":"")))return false;
+    if(r.schema===2&&(typeof r.wallet!=="string"||!/^[a-f0-9]{64}$/.test(r.wallet)))return false;
+    if(!Number.isSafeInteger(now)||r.timestamp<0||r.genesis!==GENESIS||typeof r.identity!=="string"||!/^[a-f0-9]{64}$/.test(r.identity)||typeof envelope.signature!=="string"||!/^[a-f0-9]{128}$/.test(envelope.signature)||!Number.isSafeInteger(r.timestamp)||Math.abs(now-r.timestamp)>300||!Number.isSafeInteger(r.rate_milli_hs)||r.rate_milli_hs<0||r.rate_milli_hs>1e15||!DEVICES.has(r.device)||r.source!=="miner-reported"||r.ledger_authority!==false)return false;
+    const bytes=s=>Uint8Array.from(s.match(/../g),v=>parseInt(v,16));
+    const key=await crypto.subtle.importKey("raw",bytes(r.identity),"Ed25519",false,["verify"]);
+    return await crypto.subtle.verify("Ed25519",key,bytes(envelope.signature),canonical(r));
+  }catch{return false;}
+}
+
+export function detectDeviceLabel(nav=globalThis.navigator){
+  const value=String(nav?.userAgentData?.platform||nav?.platform||nav?.userAgent||"").toLowerCase();
+  if(/iphone/.test(value))return "iPhone";
+  if(/ipad/.test(value))return "iPad";
+  if(/android/.test(value))return "Android";
+  if(/mac/.test(value))return "macOS";
+  if(/win/.test(value))return "Windows";
+  if(/linux/.test(value))return "Linux";
+  return "Other";
+}
+const nonceBytes=value=>{
+  const out=new Uint8Array(8);let n=BigInt(value);
+  for(let i=7;i>=0;i--){out[i]=Number(n&255n);n>>=8n;}
+  return out;
+};
+const fromHex=value=>Uint8Array.from(value.match(/../g),part=>parseInt(part,16));
+export async function publishReport(identity,rate,device=detectDeviceLabel(),{
+  crypto=globalThis.crypto,fetchImpl=globalThis.fetch,clock=()=>Date.now(),maxAttempts=8192,wallet=null,
+  relays=["/telemetry/v1","https://coin.maxsave.workers.dev/telemetry/v1"],isCurrent=()=>true
+}={}){
+  if(typeof fetchImpl!=="function"||!Number.isSafeInteger(maxAttempts)||maxAttempts<1||maxAttempts>65536||!Array.isArray(relays)||!relays.length||relays.length>4)throw new Error("Telemetry transport unavailable");
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+  try{
+    const envelope=await signReport(identity,rate,Math.floor(clock()/1000),crypto,device,wallet);
+    const raw=JSON.stringify(envelope);let accepted=0;
+    for(const base of relays){
+      if(controller.signal.aborted||!isCurrent())break;
+      try{
+        const challengeResponse=await fetchImpl(base+"/challenge",{method:"POST",body:raw,
+          headers:{"Content-Type":"application/json"},cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+        if(!challengeResponse.ok)continue;
+        const challenge=await challengeResponse.json();
+        if(!challenge||challenge.bits!==10||!Number.isSafeInteger(challenge.epoch)||typeof challenge.tag!=="string"||!/^[a-f0-9]{64}$/.test(challenge.tag))continue;
+        const prefix=fromHex(challenge.tag),target=1n<<BigInt(256-challenge.bits);
+        let nonce=null;
+        for(let i=0;i<maxAttempts;i++){
+          if(controller.signal.aborted)break;
+          const input=new Uint8Array(40);input.set(prefix);input.set(nonceBytes(i),32);
+          const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",input));
+          if(BigInt("0x"+hex(digest))<target){nonce=i;break;}
+        }
+        if(nonce===null||!isCurrent())continue;
+        const response=await fetchImpl(base+"/submit",{method:"POST",
+          headers:{"Content-Type":"application/json"},body:JSON.stringify({raw,challenge,nonce}),
+          cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+        if(!response.ok)continue;
+        const result=await response.json();
+        if(result?.accepted===true)accepted++;
+      }catch{
+        // Each relay is independent; a failure must not block the next destination.
+      }
+    }
+    return accepted>0;
+  }finally{clearTimeout(timer);}
+}
+
+// One in-flight delivery, hourly success cadence, and capped retry frequency.
+// The wall clock allows time spent asleep to count toward the interval.
+export class TelemetryCadence{
+ constructor({clock=()=>Date.now(),monotonic=()=>performance.now()}={}){
+  this.clock=clock;this.monotonic=monotonic;this.busy=false;this.failures=0;
+  this.dueWall=this.dueMono=-Infinity;
+ }
+ begin(){
+  if(this.busy||(this.clock()<this.dueWall&&this.monotonic()<this.dueMono))return false;
+  this.busy=true;return true;
+ }
+ finish(accepted){
+  if(!this.busy)return;
+  this.failures=accepted?0:Math.min(3,this.failures+1);
+  const delay=accepted?3600000:[60000,300000,900000][this.failures-1];
+  this.dueWall=this.clock()+delay;this.dueMono=this.monotonic()+delay;this.busy=false;
+ }
+}
+
+// Independent telemetry measurement: do not change mining/session statistics.
+// Discard a hash batch crossing an observed suspension, and require fresh work.
+export class TelemetryWindow{
+ constructor({clock=()=>Date.now(),monotonic=()=>performance.now()}={}){
+  this.clock=clock;this.monotonic=monotonic;
+  this.lastWall=clock();this.lastMono=monotonic();this.reset();
+ }
+ reset(){
+  this.generation=(this.generation??0)+1;
+  this.hashes=0;this.ms=0;this.lastHash=-Infinity;
+  this.resetWall=this.clock();this.resetMono=this.monotonic();
+ }
+ observe(){
+  const wall=this.clock(),mono=this.monotonic();
+  if(Math.max(wall-this.lastWall,mono-this.lastMono)>15000||
+     Math.abs((wall-this.lastWall)-(mono-this.lastMono))>5000||
+     (this.hashes>0&&wall-this.lastHash>60000))this.reset();
+  this.lastWall=wall;this.lastMono=mono;
+ }
+ record(count,ms,startWall,startMono){
+  this.observe();
+  if(!Number.isSafeInteger(count)||count<=0||!Number.isFinite(ms)||ms<=0||
+     startWall<this.resetWall||startMono<this.resetMono||
+     Math.abs((this.clock()-startWall)-(this.monotonic()-startMono))>5000)return;
+  this.hashes+=count;this.ms+=ms;this.lastHash=this.clock();
+ }
+ rate(){
+  this.observe();
+  if(this.ms<60000||this.hashes<=0||this.clock()-this.lastHash>15000)return null;
+  const value=Math.round(this.hashes*1000000/this.ms);
+  return Number.isSafeInteger(value)&&value>=0&&value<=1e15?value:null;
+ }
+}
+
+export class MobileReporter{
+  // Injected adapter shares the production success/retry cadence.
+  constructor(identity,deliver,{crypto=globalThis.crypto,clock=()=>Date.now(),monotonic=()=>performance.now()}={}){
+    this.identity=identity;this.deliver=deliver;this.crypto=crypto;this.clock=clock;this.cadence=new TelemetryCadence({clock,monotonic});this.closed=false;this.controller=null;
+  }
+  async offer(rate){
+    if(this.closed||!Number.isSafeInteger(rate)||rate<0||rate>1e15||!this.cadence.begin())return false;
+    const controller=new AbortController();this.controller=controller;
+    const timeout=setTimeout(()=>controller.abort(),10000);
+    let accepted=false;
+    try{
+      const envelope=await signReport(this.identity,rate,Math.floor(this.clock()/1000),this.crypto);
+      if(this.closed||controller.signal.aborted)return false;
+      accepted=await this.deliver(envelope,controller.signal)===true;
+      return accepted=!this.closed&&!controller.signal.aborted&&accepted;
+    }catch{return false;}
+    finally{clearTimeout(timeout);this.controller=null;this.cadence.finish(accepted);}
+  }
+  close(){this.closed=true;this.controller?.abort();}
+}

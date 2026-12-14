@@ -58,6 +58,17 @@ class ArchiveLookupTest(unittest.TestCase):
                         self.assertEqual(base64.b64decode(result["data"]),raw+payload)
                         self.assertEqual(result["genesis"],g.hex())
                         self.assertFalse(result["validated_ledger"])
+                        stats=p.request(url,"monitor-stats")
+                        self.assertEqual(stats["genesis"],g.hex())
+                        self.assertEqual(stats["tip"],e.block_id.hex())
+                        self.assertEqual(stats["height"],1)
+                        self.assertEqual(stats["cumulative_work"],str(e.cumulative_work))
+                        self.assertEqual(stats["issued_atoms"],str(e.state.issued))
+                        self.assertEqual(stats["source"],"node-reported")
+                        self.assertFalse(stats["ledger_authority"])
+                        self.assertIsNone(stats["hashrate_hs"])
+                        self.assertEqual(p.request(url,"monitor-stats"),stats)
+
                     finally:srv.shutdown();t.join()
 
     def test_fresh_node_syncs_multi_hop_and_verifies_signed_payment(self):

@@ -1,7 +1,11 @@
+import {telemetryRoute} from "./monitor-telemetry.mjs";
+import {publicTelemetryRoute} from "./public-telemetry-edge.mjs";
+export {MonitorTelemetry} from "./monitor-telemetry.mjs";
+export {PublicTelemetry} from "./public-telemetry-edge.mjs";
 const coinOrigin = "https://coin.maxsave.workers.dev";
 const backupPrefix = "/backup";
 const backupHeader = "X-MAXSAVE-Backup-Route";
-const apiRoute = /^\/api\/v2\/(status|blocks|mempool|branch|block|peers)$/;
+const apiRoute = /^\/api\/v2\/(status|blocks|mempool|branch|block|monitor-stats|monitor-history|peers)$/;
 const branchQuery = /^\?id=[0-9a-f]{64}(?:&id=[0-9a-f]{64}){0,11}$/;
 const blockQuery = /^\?id=[0-9a-f]{64}$/;
 
@@ -42,14 +46,15 @@ async function limitedBody(request, limit) {
 
 async function forward(request, env, url, path, backup) {
  const route = apiRoute.exec(path)?.[1];
- const nativeRoute = route === "branch" || route === "block" || route === "peers";
+ const nativeLookup = route === "branch" || route === "block" || route === "monitor-stats" || route === "monitor-history" || route === "peers";
  const write = request.method === "POST" && (route === "blocks" || backup && (route === "mempool" || route === "peers"));
- if (!route || (nativeRoute && !backup) || !(request.method === "GET" || write)) {
+ if (!route || (nativeLookup && !backup) || !(request.method === "GET" || write)) {
   return new Response("Not allowed",{status:405});
  }
  const validQuery = route === "branch" ? branchQuery.test(url.search)
   : route === "block" ? blockQuery.test(url.search)
-  : !url.search || (!write && route !== "status" && route !== "peers" && /^\?after=[0-9]{1,15}$/.test(url.search));
+  : route === "monitor-history" ? /^\?period=(?:1h|3h|24h|7d|30d|all)(?:&wallet=[0-9a-f]{64})?$/.test(url.search)
+  : !url.search || (!write && route !== "status" && route !== "monitor-stats" && route !== "peers" && /^\?after=[0-9]{1,15}$/.test(url.search));
  if (backup && !validQuery) {
   return new Response("Invalid cursor",{status:400});
  }
@@ -62,25 +67,84 @@ async function forward(request, env, url, path, backup) {
  }
  if (backup) headers.Authorization = "Bearer " + backup.token;
  const upstream = new URL(path + url.search,backup?.origin ?? coinOrigin);
+ const started = Date.now();
+ const signal = backup ? AbortSignal.timeout(8000) : undefined;
  try {
   const init = {method:request.method,headers,body,redirect:"manual"};
   const response = backup
-   ? await fetch(upstream,{...init,signal:AbortSignal.timeout(8000)})
+   ? await fetch(upstream,{...init,signal})
    : await env.COIN.fetch(new Request(upstream,init));
   if (response.status >= 300 && response.status < 400) {
    return Response.json({error:"Unexpected relay redirect"},{status:502});
   }
   return response;
  } catch (error) {
-  return backup
-   ? Response.json({error:"Backup relay unavailable"},{status:502})
-   : Response.json({error:"Coin service binding failed",detail:String(error).slice(0,240)},{status:502});
+  if (backup) {
+   // Fixed categories only: never log raw exceptions, upstream URLs, headers or tokens.
+   const reason = signal?.aborted || error?.name === "TimeoutError" ? "timeout"
+    : error?.name === "TypeError" ? "fetch-error" : "other-error";
+   console.warn("MAXSAVE backup fetch failed", {route,method:request.method,reason,
+    elapsed_ms:Math.max(0,Date.now()-started)});
+   return Response.json({error:"Backup relay unavailable",reason},{status:502});
+  }
+  return Response.json({error:"Coin service binding failed",detail:String(error).slice(0,240)},{status:502});
+ }
+}
+
+// Public clients never receive the relay bearer. Use one backend for the
+// complete descriptor/challenge/submit flow, not per-request failover.
+async function localTelemetry(request,env,url) {
+ const relay=backupRelay(env);
+ if (!relay) return publicTelemetryRoute(request,env);
+ const op=/^\/telemetry\/v1\/(descriptor|challenge|submit|snapshot|reports|history)$/.exec(url.pathname)?.[1];
+ if (!op) return Response.json({error:"Not found"},{status:404});
+ const write=op==="challenge"||op==="submit";
+ if (request.method!==(write?"POST":"GET")) return Response.json({error:"Method not allowed"},{status:405});
+ if (url.search.length>512||((write||op==="descriptor")&&url.search)) return Response.json({error:"Invalid query"},{status:400});
+ let stage="request-body";
+ let signal;
+ const started=Date.now();
+ try {
+  const body=write?await limitedBody(request,op==="challenge"?2048:4096):undefined;
+  if (body===null||write&&!body.length) return Response.json({error:"Invalid body size"},{status:413});
+  const headers={"Authorization":"Bearer "+relay.token,"Accept":"application/json"};
+  if (write) headers["Content-Type"]="application/json";
+  // Match the known-working backup mining transport, including its timeout.
+  stage="fetch";
+  signal=AbortSignal.timeout(8000);
+  const response=await fetch(new URL(url.pathname+url.search,relay.origin),{method:request.method,headers,body,redirect:"manual",signal,cache:"no-store"});
+  const replyHeaders={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
+  if (response.status>=300&&response.status<400) {
+   return Response.json({error:"Local public telemetry unavailable",reason:"upstream-redirect"},{status:503,headers:replyHeaders});
+  }
+  stage="response-body";
+  const result=await limitedBody(response,262144);
+  if (!result||!result.length) {
+   return Response.json({error:"Local public telemetry unavailable",reason:"invalid-response-size"},{status:503,headers:replyHeaders});
+  }
+  stage="response-json";
+  // Validate JSON but transmit the original bytes; never copy upstream headers.
+  JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(result));
+  stage="response";
+  return new Response(result,{status:response.status,headers:{...replyHeaders,"Content-Type":"application/json"}});
+ } catch(error) {
+  const reason=signal?.aborted||error?.name==="TimeoutError"?"timeout":stage==="fetch"?"fetch-error":stage;
+  console.warn("MAXSAVE public telemetry forwarding failed",{op,method:request.method,reason,elapsed_ms:Math.max(0,Date.now()-started)});
+  return Response.json({error:"Local public telemetry unavailable",reason},{status:503,headers:{"Cache-Control":"no-store"}});
  }
 }
 
 // Only a successfully configured edge can advertise the same-origin backup.
 export default {async fetch(request,env){
  const url = new URL(request.url);
+ if (url.pathname.startsWith("/telemetry/v1/")) return localTelemetry(request,env,url);
+ if (url.pathname === "/api/v2/monitor-telemetry") {
+  const relay=backupRelay(env);
+  return telemetryRoute(request,env,relay ? (method,body)=>fetch(new URL("/api/v2/monitor-telemetry",relay.origin),{
+   method,body,headers:{"Authorization":"Bearer "+relay.token,"Content-Type":"application/json"},
+   redirect:"error",signal:AbortSignal.timeout(5000)
+  }) : null);
+ }
  const backup = url.pathname.startsWith(backupPrefix + "/api/");
  if (!backup && !url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
  const relay = backupRelay(env);
@@ -91,5 +155,27 @@ export default {async fetch(request,env){
  headers.delete(backupHeader);
  headers.set("Cache-Control","no-store");
  if (!backup && relay) headers.set(backupHeader,backupPrefix + "/api/v2/");
+ if (backup && path === "/api/v2/monitor-stats" && response.status === 200) {
+  try {
+   const body = await limitedBody(response,8192);
+   if (!body || !body.length) throw Error("Invalid statistics response size");
+   const value = JSON.parse(new TextDecoder().decode(body));
+   if (value?.source !== "node-reported" || value.ledger_authority !== false) throw Error("Invalid statistics source");
+   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256",body));
+   const etag = '"' + Array.from(digest,x=>x.toString(16).padStart(2,"0")).join("") + '"';
+   // Never return a cached success when the upstream is unavailable.
+   // Only the small public statistics response is conditionally transferable.
+   headers.set("ETag",etag);
+   headers.set("Content-Type","application/json");
+   headers.delete("Content-Length");
+   headers.delete("Content-Encoding");
+   if ((request.headers.get("If-None-Match") || "").split(",").some(tag=>[etag,"W/"+etag,"*"].includes(tag.trim()))) {
+    return new Response(null,{status:304,headers});
+   }
+   return new Response(body,{status:200,headers});
+  } catch {
+   return Response.json({error:"Invalid monitor statistics response"},{status:502,headers:{"Cache-Control":"no-store"}});
+  }
+ }
  return new Response(response.body,{status:response.status,headers});
 }};

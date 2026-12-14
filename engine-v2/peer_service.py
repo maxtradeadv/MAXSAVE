@@ -16,6 +16,8 @@ from maxsave.public_mempool import package_bytes,package_id,validated_packages
 READ_ADMISSION_LIMITS = (512, 192)
 WRITE_ADMISSION_LIMITS = (32, 24)
 PEER_ADMISSION_LIMITS = (24, 8)
+MONITOR_ADMISSION_LIMITS = (64, 48)
+MONITOR_ROUTES = ("/api/v2/monitor-stats", "/api/v2/monitor-history")
 
 class PeerService(HTTPServer):
     def __init__(self,address,journal,genesis,*,lan_client=None,handler_class=None,discovery=None):
@@ -29,7 +31,7 @@ class PeerService(HTTPServer):
         self.packages={}
         self.sequence=0
         self.window=0
-        self.admissions = {"read": {}, "write": {}, "peers": {}}
+        self.admissions = {"read": {}, "write": {}, "peers": {}, "monitor": {}}
         self.admission_totals = dict.fromkeys(self.admissions, 0)
         super().__init__(address,handler_class or Handler)
 
@@ -78,18 +80,24 @@ class PeerService(HTTPServer):
             except (ValueError,TypeError,IndexError,OverflowError,RecursionError):continue
 
 
-    def admit(self, source, *, write, discovery=False):
+    def admit(self, source, *, write, discovery=False, monitor=False):
         window = int(time.monotonic() // 60)
         if window != self.window:
             self.window = window
             for sources in self.admissions.values():
                 sources.clear()
             self.admission_totals = dict.fromkeys(self.admissions, 0)
-        bucket = "peers" if discovery else ("write" if write else "read")
+        if discovery:
+            bucket, limits = "peers", PEER_ADMISSION_LIMITS
+        elif monitor:
+            bucket, limits = "monitor", MONITOR_ADMISSION_LIMITS
+        elif write:
+            bucket, limits = "write", WRITE_ADMISSION_LIMITS
+        else:
+            bucket, limits = "read", READ_ADMISSION_LIMITS
         sources = self.admissions[bucket]
         source_count = sources.get(source, 0)
-        global_limit, source_limit = (PEER_ADMISSION_LIMITS if discovery else
-                                      (WRITE_ADMISSION_LIMITS if write else READ_ADMISSION_LIMITS))
+        global_limit, source_limit = limits
         if self.admission_totals[bucket] >= global_limit or source_count >= source_limit:
             return False
         sources[source] = source_count + 1
@@ -151,7 +159,8 @@ class Handler(BaseHTTPRequestHandler):
             u=urlsplit(self.path)
             if len(self.path)>1024:raise ValueError("path")
             s=self.server
-            if not s.admit(self.client_address[0], write=False, discovery=u.path=="/api/v2/peers"):
+            if not s.admit(self.client_address[0], write=False, discovery=u.path=="/api/v2/peers",
+                           monitor=u.path in MONITOR_ROUTES):
                 return self.reply({"error":"rate limit"},429)
             if u.path=="/api/v2/status":
                 tip=s.journal.chain.entries[s.journal.chain.tip]
@@ -159,6 +168,46 @@ class Handler(BaseHTTPRequestHandler):
             if u.path=="/api/v2/peers":
                 if u.query or s.discovery is None:return self.reply({"error":"not found"},404)
                 return self.reply(s.discovery.advertise())
+            if u.path=="/api/v2/monitor-history":
+                from monitor_index import MonitorIndex,PERIODS
+                import re
+                q=parse_qs(u.query,keep_blank_values=True,strict_parsing=True)
+                if set(q)-{"wallet","period"} or any(len(v)!=1 for v in q.values()):
+                    raise ValueError("monitor query")
+                wallet=q.get("wallet",[None])[0]
+                period=q.get("period",["all"])[0]
+                if (wallet is not None and not re.fullmatch("[0-9a-f]{64}",wallet)) or period not in PERIODS:
+                    raise ValueError("monitor query")
+                index=getattr(s,"monitor_index",None)
+                if index is None:
+                    index=s.monitor_index=MonitorIndex(s.journal)
+                return self.reply(index.snapshot(wallet,period))
+            if u.path=="/api/v2/monitor-stats":
+                if u.query:raise ValueError("unexpected query")
+                chain=s.journal.chain
+                tip_id=chain.tip
+                # Header metadata only, with a bounded sample; no proof replay.
+                tip=chain._header_entry(tip_id)
+                cached=getattr(s,"monitor_stats",None)
+                if cached is None or cached["tip"]!=tip_id.hex():
+                    start=tip
+                    while start.height and tip.height-start.height<256 and tip.timestamp-start.timestamp<86400:
+                        start=chain._header_entry(start.parent)
+                    blocks=tip.height-start.height
+                    seconds=tip.timestamp-start.timestamp
+                    work=tip.cumulative_work-start.cumulative_work
+                    # Fetch full ledger only once per distinct tip.
+                    state=chain.entries[tip_id].state
+                    cached={"schema":1,"genesis":s.genesis.hex(),"tip":tip_id.hex(),
+                            "height":tip.height,"timestamp":tip.timestamp,
+                            "issued_atoms":str(state.issued if state else 0),
+                            "cumulative_work":str(tip.cumulative_work),
+                            "sample_blocks":blocks,"sample_seconds":seconds,
+                            "sample_work":str(work),
+                            "hashrate_hs":work/seconds if blocks>=2 and seconds>0 else None,
+                            "source":"node-reported","ledger_authority":False}
+                    s.monitor_stats=cached
+                return self.reply(cached)
             if u.path=="/api/v2/branch":
                 # Hash-addressed active suffix; independent of journal sequence.
                 # A matching locator is only a transport hint.

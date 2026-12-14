@@ -1,5 +1,6 @@
 """MAXSAVE Online: public HTTPS mining with native RandomX verification."""
 import argparse,base64,json,time,urllib.request,urllib.error,sys,os
+from contextlib import ExitStack
 from datetime import datetime
 from collections import deque
 from pathlib import Path
@@ -216,6 +217,11 @@ class CloudMinerRelay(PeerClient):
         return True
 
 def main():
+    # Optional telemetry belongs to this invocation, not the interpreter lifetime.
+    with ExitStack() as telemetry_resources:
+        return _main(telemetry_resources)
+
+def _main(telemetry_resources):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--native",required=True)
     p.add_argument("--address",required=True)
@@ -313,6 +319,23 @@ def main():
     last_report=time.monotonic()
     started=last_report
     total_hashes=0
+    telemetry_reporter=None
+    try:
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"research/mobile-miner"))
+        from public_telemetry_runtime import create_reporter
+        telemetry_reporter=create_reporter(a.data_dir,allow_cloudflare=not a.no_cloudflare,wallet=a.address)
+        if telemetry_reporter is not None:
+            telemetry_resources.callback(telemetry_reporter.close)
+            log("net","public mining monitor reporter ready · pseudonymous device identity")
+    except Exception:
+        log("net","public mining monitor unavailable · mining unaffected")
+    claim_recorder=None
+    try:
+        from public_telemetry_runtime import LocalClaimRecorder
+        claim_recorder=LocalClaimRecorder(a.data_dir)
+        telemetry_resources.callback(claim_recorder.close)
+    except Exception:
+        log("net","local device history unavailable · mining unaffected")
     def speed_report(attempts,elapsed):
         nonlocal peak,last_report,total_hashes
         now=time.monotonic()
@@ -326,6 +349,11 @@ def main():
             selected=[x for x in samples if x[0]>=now-window]
             duration=sum(x[2] for x in selected)
             return sum(x[1] for x in selected)/duration if duration else 0
+        if telemetry_reporter is not None and now-started>=60:
+            try:
+                telemetry_reporter.offer(max(0,int(round(avg(60)*1000))))
+            except Exception:
+                pass # Optional monitoring must never interrupt mining.
         values=" ".join(f"{avg(w):.1f}" if now-started>=w else "-" for w in (10,60,900))
         log("miner",f"speed 10s/60s/15m {paint(values,'1;36')} H/s max {paint(f'{peak:.1f}','36')} H/s · {total_hashes:,} hashes")
         last_report=now
@@ -353,7 +381,6 @@ def main():
         )
 
     with wallet_writer(a.data_dir):
-        from contextlib import ExitStack
         from verified_proof_cache import VerifiedProofCache
         from chainstate_store import runtime_checkpoint
         checkpoint = None
@@ -434,6 +461,11 @@ def main():
                                 raw=result.header.encode()
                                 e=db.accept(raw,payload,local_time=int(time.time()),enqueue=True)
                                 publish_network(db)
+                                if claim_recorder is not None:
+                                    try:
+                                        claim_recorder.record(e.block_id.hex(),a.address)
+                                    except Exception:
+                                        log("net","local device claim unavailable · mining unaffected")
                                 coin=e.state.coins.get(e.block_id.hex()+":reward")
                                 tier,_,paid=db.chain.settled_reward(parent,e.block_id)
                                 # Reward settles the previous miner; report only this wallet's payout.

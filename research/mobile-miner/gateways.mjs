@@ -84,7 +84,9 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
 
  async function api(path,body,{retry=true}={}){
   let delay=1000;
+  const attempted=new Set();
   for(;;){
+   attempted.add(index);
    check();
    const controller=new AbortController(), abort=()=>controller.abort();
    signal.addEventListener("abort",abort,{once:true});
@@ -103,10 +105,19 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
     const relayFull=path==="blocks"&&!!body&&error.status===507;
     const alternate=gateways.length>1&&(error.name==="SyntaxError"||!verified||relayFull);
     if(!retryable&&!alternate)throw error;
-    const uncertainSubmission=gateways.length>1&&!!body;
-    if(gateways.length>1)select((index+1)%gateways.length);
+    const uncertainSubmission=!!body;
+    // Read-only failover immediately tries the next untried journal in this round.
+    // Never resend an uncertain write; reconcile the outbox first.
+    const next=gateways.length>1?(index+1)%gateways.length:index;
+    if(next!==index&&!attempted.has(next)){
+     select(next);
+     onRetry(path,error,0);
+     if(uncertainSubmission)return null;
+     continue;
+    }
     onRetry(path,error,uncertainSubmission||!retry?0:delay);
     if(uncertainSubmission||!retry)return null;
+    attempted.clear();
    }finally{
     clearTimeout(timer);
     signal.removeEventListener("abort",abort);
