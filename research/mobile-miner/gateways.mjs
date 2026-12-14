@@ -70,15 +70,37 @@ export async function requestGateway(base, path, {body, signal, genesis, verifie
  return read(path, body);
 }
 
-export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,onSwitch,onRetry}) {
+// A health hint can only select a configured route or the fixed same-origin bridge.
+// Never load arbitrary peer URLs from browser storage.
+export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,onSwitch,onRetry,onFailover,health}) {
  const gateways=gatewayBases(values);
  let index=0, verified=false;
  const base=()=>gateways[index];
- function select(next){index=next;verified=false;onSwitch();}
- function tryBackup(){
+ let failedPrimaryAt=0;
+ const hintKey=()=>"maxsave-relay-v1:"+genesis();
+ async function resumeRelay(){
+  if(!health||base()!=="/api/v2/")return;
+  let hint;
+  try{hint=JSON.parse(health.getItem(hintKey()));}catch{return;}
+  const age=Date.now()-hint?.at;
+  if(!Number.isSafeInteger(hint?.at)||age<0||age>=900000)return;
+  if(hint.base==="/backup/api/v2/"&&gateways.length===1)gateways.push(hint.base);
+  const next=gateways.indexOf(hint.base);
+  if(next>0)await select(next);
+ }
+ function synced(){
+  if(!health)return;
+  try{
+   if(index===0)health.removeItem(hintKey());
+   else if(failedPrimaryAt)health.setItem(hintKey(),JSON.stringify({base:base(),at:failedPrimaryAt}));
+   failedPrimaryAt=0;
+  }catch{}
+ }
+ function select(next){index=next;verified=false;return onSwitch();}
+ async function tryBackup(){
   const backup=gateways.indexOf("/backup/api/v2/");
   if(base()!=="/api/v2/"||backup===-1)return false;
-  select(backup);
+  await select(backup);
   return true;
  }
 
@@ -91,7 +113,7 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
    const controller=new AbortController(), abort=()=>controller.abort();
    signal.addEventListener("abort",abort,{once:true});
    if(signal.aborted)abort();
-   const timer=setTimeout(abort,retry?15000:4000);
+   const timer=setTimeout(abort,retry?15000:base()==="/backup/api/v2/"?10000:4000);
    try{
     const route=path==="blocks"&&!body?path+"?after="+cursor():path;
     return await requestGateway(base(),route,{
@@ -110,8 +132,12 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
     // Never resend an uncertain write; reconcile the outbox first.
     const next=gateways.length>1?(index+1)%gateways.length:index;
     if(next!==index&&!attempted.has(next)){
-     select(next);
-     onRetry(path,error,0);
+     if(index===0)failedPrimaryAt=Date.now();
+     else if(health){try{health.removeItem(hintKey());}catch{}}
+     const from=base();
+     await select(next);
+     onFailover?.(from,base(),error);
+     if(uncertainSubmission)onRetry(path,error,0);
      if(uncertainSubmission)return null;
      continue;
     }
@@ -126,5 +152,5 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
    delay=Math.min(delay*2,30000);
   }
  }
- return {base,api,tryBackup};
+ return {base,api,tryBackup,resumeRelay,synced};
 }

@@ -93,14 +93,14 @@ jobs:
         timeout-minutes: 4
         run: |
           mkdir -p /tmp/mobile-browser-test
-          cp research/mobile-miner/browser-smoke.cjs /tmp/mobile-browser-test/
+          cp research/mobile-miner/{browser-smoke,checkpoint-browser}.cjs /tmp/mobile-browser-test/
           cd /tmp/mobile-browser-test
           npm install --no-save playwright@1.55.0
-      - name: Install Chromium and WebKit
+      - name: Install Chromium, WebKit and Firefox
         timeout-minutes: 8
         working-directory: /tmp/mobile-browser-test
-        run: npx playwright install --with-deps chromium webkit
-      - name: Browser smoke test with Chromium and WebKit
+        run: npx playwright install --with-deps chromium webkit firefox
+      - name: Checkpoint tests in three browsers and Chromium and WebKit mining smoke tests
         timeout-minutes: 7
         working-directory: /tmp/mobile-browser-test
         run: |
