@@ -150,3 +150,42 @@ test("502 waits for the backup's authenticated cursor before requesting blocks",
  await client.api("blocks",undefined,{retry:false});
  assert.deepEqual(calls,["/api/v2/status","/backup/api/v2/status","/backup/api/v2/blocks?after=2285"]);
 });
+
+test("healthy backup skips a failing primary on reopen, expires and cannot inject peers",async t=>{
+ let stamp=1000000;
+ t.mock.method(Date,"now",()=>stamp);
+ const store=new Map(),health={getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
+ let retries=0,switches=0,coinDown=true,backupDown=false;
+ const calls=[];
+ t.mock.method(globalThis,"fetch",async url=>{
+  calls.push(url);
+  if(url.startsWith("/api/")?coinDown:backupDown)return new Response(null,{status:502,headers:{"X-MAXSAVE-Backup-Route":"/backup/api/v2/"}});
+  return Response.json(url.endsWith("status")?{genesis:"expected",emission_version:4,database_ok:true}:{blocks:[]});
+ });
+ async function session(){
+  calls.length=0;
+  const client=createGatewayClient(["/api/v2/"],{genesis:()=>"expected",cursor:()=>0,health,
+   signal:new AbortController().signal,check(){},sleep:async()=>assert.fail(),onSwitch(){},onRetry(){retries++;},onFailover(){switches++;}});
+  await client.resumeRelay();
+  const page=await client.api("blocks",undefined,{retry:false});
+  if(page)client.synced();
+  return calls[0];
+ }
+ assert.equal(await session(),"/api/v2/status");
+ assert.equal(switches,1);
+ stamp+=600000;
+ assert.equal(await session(),"/backup/api/v2/status");
+ assert.equal(retries,0);
+ stamp+=300001;
+ assert.equal(await session(),"/api/v2/status");
+ coinDown=false;backupDown=true;
+ assert.equal(await session(),"/backup/api/v2/status");
+ assert.equal(calls.at(-1),"/api/v2/blocks?after=0");
+ assert.equal(store.size,0);
+ store.set("maxsave-relay-v1:expected",JSON.stringify({base:"https://untrusted.example/api/v2/",at:stamp}));
+ assert.equal(await session(),"/api/v2/status");
+ coinDown=true;
+ await session();
+ assert.equal(retries,1);
+ assert.equal(store.size,0);
+});
