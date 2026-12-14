@@ -112,7 +112,7 @@ async function localTelemetry(request,env,url) {
   // Match the known-working backup mining transport, including its timeout.
   stage="fetch";
   signal=AbortSignal.timeout(8000);
-  const response=await fetch(new URL(url.pathname+url.search,relay.origin),{method:request.method,headers,body,redirect:"manual",signal});
+  const response=await fetch(new URL(url.pathname+url.search,relay.origin),{method:request.method,headers,body,redirect:"manual",signal,cache:"no-store"});
   const replyHeaders={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
   if (response.status>=300&&response.status<400) {
    return Response.json({error:"Local public telemetry unavailable",reason:"upstream-redirect"},{status:503,headers:replyHeaders});
