@@ -91,7 +91,7 @@ function stop(reason="Dihentikan"){
  if(typeof reason!=="string")reason="Dihentikan";
  if(!active)return;
  const s=active,m=s.metrics;s.cancelled=true;s.abort.abort();s.reject?.(Error("Stopped"));s.worker?.close();s.extraClose?.();clearInterval(s.clock);s.cache?.close();render(s);
- el("summary-text").textContent=["MAXSAVE Mobile · Mining Session Summary","Status: "+reason,"Durasi: "+el("duration").textContent,"Inisialisasi/sinkronisasi awal: "+(m.readyMs==null?"belum selesai":duration(m.readyMs)),"API ready: "+timing(m.apiMs),"Cache ready (overlap): "+timing(m.cacheReadyMs),"Checkpoint lokal: "+(m.checkpointStatus||"belum diperiksa"),"Replay: "+timing(m.replayMs)+" · "+(m.replayed||0)+" frame","Incremental sync: "+timing(m.syncMs),"RandomX request startup: "+timing(m.startupHashMs)+" · "+(m.startupHashes||0)+" hash","Hashrate rata-rata aktif: "+el("online-rate").textContent,"Hashrate maksimum: "+el("peak").textContent,"Worker mode: "+(m.workerMode||"1")+(m.cachedWorker?" (cache offline)":""),"Total hash: "+m.hashes,"Blok ditemukan: "+m.discovered,"Diterima relay: "+m.accepted,"Stale / ditolak: "+m.stale+" / "+m.rejected,"Retry koneksi / RandomX: "+m.reconnects+" / "+m.recoveries,"Height terverifikasi: "+el("online-height").textContent,"Reward sesi pada chain aktif lokal: "+el("session-reward").textContent,"Saldo terakhir: "+el("online-balance").textContent,"Error terakhir: "+(m.lastError||"—")].join("\n");
+ el("summary-text").textContent=["MAXSAVE Mobile · Mining Session Summary","Status: "+reason,"Durasi: "+el("duration").textContent,"Inisialisasi/sinkronisasi awal: "+(m.readyMs==null?"belum selesai":duration(m.readyMs)),"API ready: "+timing(m.apiMs),"Cache ready (overlap): "+timing(m.cacheReadyMs),"Checkpoint lokal: "+(m.checkpointStatus||"belum diperiksa"),"Replay: "+timing(m.replayMs)+" · "+(m.replayed||0)+" frame","Incremental sync: "+timing(m.syncMs),"RandomX request startup: "+timing(m.startupHashMs)+" · "+(m.startupHashes||0)+" hash","Hashrate rata-rata aktif: "+el("online-rate").textContent,"Hashrate maksimum: "+el("peak").textContent,"Worker mode: "+(m.workerMode||"1")+(m.cachedWorker?" (cache offline)":""),"Total hash: "+m.hashes,"Blok ditemukan: "+m.discovered,"Diterima relay: "+m.accepted,"Stale / ditolak: "+m.stale+" / "+m.rejected,"Retry koneksi / RandomX: "+m.reconnects+" / "+m.recoveries,"Relay terakhir tersinkron: "+(m.relay||"—")+" · perpindahan "+m.switches+(m.switchReason?" ("+m.switchReason+")":""),"Height terverifikasi: "+el("online-height").textContent,"Reward sesi pada chain aktif lokal: "+el("session-reward").textContent,"Saldo terakhir: "+el("online-balance").textContent,"Error terakhir: "+(m.lastError||"—")].join("\n");
  el("summary").hidden=false;active=null;el("online-start").disabled=!secureMining||document.hidden;el("online-stop").disabled=true;el("online-address").disabled=false;if(el("dual-worker"))el("dual-worker").disabled=!secureMining||!dualSupported;display(reason);
 }
 if(el("copy-summary"))el("copy-summary").onclick=async()=>{try{await navigator.clipboard.writeText(el("summary-text").textContent);el("copy-status").textContent="Disalin";}catch{el("copy-status").textContent="Pilih dan salin teks summary secara manual.";}};
@@ -99,15 +99,27 @@ async function run(state,address){
  const check=()=>{if(state.cancelled||document.hidden)throw Error("Stopped");};
  let seq=0,worker=null,chain,cursor=0,cache=null,nextSync=0,retryDelay=SYNC_INTERVAL_MS;
  const m=state.metrics,ownBlocks=new Set();
- let cacheDisabled=false,pendingPayload=null,storage=null,online=false;
+ let checkpointFor=null,pendingPayload=null,storage=null,online=false;
  const outbox=new Map(),deferred=new Map(),echoed=new Set(),acknowledged=new Set();
  const pendingCount=()=>outbox.size+deferred.size;
  const gateway=createGatewayClient(GATEWAY_BASES,{
+  health:{getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value),removeItem:key=>localStorage.removeItem(key)},
+  onFailover(from,to,error){m.switches++;m.switchReason=error.message;},
   genesis:()=>chain.id, cursor:()=>cursor, signal:state.abort.signal, check, sleep,
-  onSwitch(){
+  async onSwitch(){
    // Sequence numbers and cached frames belong to one gateway's journal.
-   cursor=0;warm=null;cacheDisabled=true;pendingPayload=null;
-   cache=null;
+   cursor=0;savedCursor=0;warm=null;pendingPayload=null;
+   // Raw frames and outbox acknowledgements remain primary-only.
+   cache=gateway.base()===GATEWAY_BASES[0]?storage:null;
+   checkpoint=checkpointFor?.(gateway.base());
+   if(!checkpoint)return;
+   try{
+    const restored=await checkpoint.resume(chain);
+    if(restored===null){m.checkpointStatus="Checkpoint relay belum ada atau tidak cocok";return;}
+    cursor=savedCursor=restored;
+    m.checkpointStatus="Dipulihkan · blok "+chain.entries.get(chain.tip).height+" · cursor "+cursor;
+    report();
+   }catch(error){m.checkpointStatus="Pemulihan gagal · "+(error.name||"Error");}
   },
   onRetry(path,error,delay){
    m.lastError=error.message;m.reconnects++;
@@ -207,7 +219,7 @@ async function run(state,address){
   }
  }
  async function persistVerifiedProgress(force=false){
-  if(!checkpoint||!cache||pendingCount()||cursor<=savedCursor)return;
+  if(!checkpoint||pendingCount()||cursor<=savedCursor)return;
   if(!force&&savedCursor>0&&cursor-savedCursor<16)return;
   try{
    if(await checkpoint.save(chain,cursor)){
@@ -218,7 +230,11 @@ async function run(state,address){
  }
  function finishSync(available){
   online=available;
-  if(online)retryDelay=SYNC_INTERVAL_MS;
+  if(online){
+   gateway.synced();
+   m.relay=gateway.base()==="/api/v2/"?"Coin":gateway.base()==="/backup/api/v2/"?"Cadangan":"Komunitas";
+   retryDelay=SYNC_INTERVAL_MS;
+  }
   nextSync=performance.now()+retryDelay;
   if(!online)retryDelay=Math.min(retryDelay*2,MAX_SYNC_RETRY_MS);
   // Cache replay can advance the verified tip even when the relay fails.
@@ -258,14 +274,15 @@ async function run(state,address){
  storage=await cacheOpening;
  if(state.cancelled||document.hidden){storage?.close();check();}
  state.cache=storage;
- if(!cacheDisabled)cache=storage;
+ cache=storage;
  m.checkpointStatus=!storage?"IndexedDB tidak tersedia":"Memeriksa checkpoint";
  if(storage){
   try{
    const {PROOF_REVISION}=await import("./proof-revision.mjs");
    const key=await storage.proofSecret();
    lookupProof=cachedProofVerifier(storage,key,chain.id,PROOF_REVISION);
-   checkpoint=chainstateCache(storage,key,chain.id,PROOF_REVISION,gateway.base());
+   checkpointFor=base=>chainstateCache(storage,key,chain.id,PROOF_REVISION,base);
+   checkpoint=checkpointFor(gateway.base());
    if(cursor===0){
     const restored=await checkpoint.restore(chain);
     if(restored!==null){
@@ -294,6 +311,8 @@ async function run(state,address){
    chain=await HeaderChain.create(verifyProof,verifyLedger);cursor=0;savedCursor=0;
   }
  }
+ await gateway.resumeRelay();
+ check();
  async function restorePending(){
   for(const [id,{row,raw,payload,parent}] of deferred){
    check();
@@ -320,7 +339,7 @@ async function run(state,address){
   if(!await sync())return false;
   await restorePending();
   // A previous backup session can leave a candidate whose parent is absent from Coin.
-  if(deferred.size&&gateway.tryBackup()){finishSync(false);return false;}
+  if(deferred.size&&await gateway.tryBackup()){finishSync(false);return false;}
   for(const row of outbox.values()){
    if(echoed.has(row.id))continue;
    let ack;
@@ -437,7 +456,7 @@ if(el("online-start"))el("online-start").onclick=()=>{
  const address=el("online-address").value.trim();
  if(!/^[a-f0-9]{64}$/.test(address)){display("Alamat wallet harus 64 karakter hex lowercase");return;}
  if(!confirm("Mulai mining CPU di perangkat ini? Dapat menguras baterai dan memanaskan perangkat. Hentikan kapan saja."))return;
- const state={address,telemetryCadence:new TelemetryCadence(),telemetryWindow:new TelemetryWindow(),dual:!!el("dual-worker")?.checked,cancelled:false,abort:new AbortController(),worker:null,reject:null,metrics:{started:performance.now(),readyMs:null,hashes:0,hashMs:0,peak:0,samples:[],discovered:0,accepted:0,stale:0,rejected:0,reconnects:0,recoveries:0,lastError:""}};active=state;
+ const state={address,telemetryCadence:new TelemetryCadence(),telemetryWindow:new TelemetryWindow(),dual:!!el("dual-worker")?.checked,cancelled:false,abort:new AbortController(),worker:null,reject:null,metrics:{started:performance.now(),readyMs:null,hashes:0,hashMs:0,peak:0,samples:[],discovered:0,accepted:0,stale:0,rejected:0,switches:0,reconnects:0,recoveries:0,lastError:""}};active=state;
  el("online-start").disabled=true;el("online-stop").disabled=false;el("online-address").disabled=true;if(el("dual-worker"))el("dual-worker").disabled=true;el("summary").hidden=true;
  el("online-height").textContent="—";el("online-balance").textContent="Belum disinkronkan";restoreBalance(address);el("session-reward").textContent="—";
  state.clock=setInterval(()=>{if(active===state)render(state);},1000);render(state);display("Menghubungkan ke jaringan MAXSAVE…");

@@ -85,3 +85,50 @@ print(json.dumps(dict(genesis=genesis.hex(), reward_id=reward_id, owner=owner, m
   await assert.rejects(nextLedger(chain, {...nextParent, height: activation + 1, state: final}, queued, "05".repeat(32), policy),
     /spent/);
 });
+
+test("legacy ledger verifies with and without browser Ed25519 support", async t => {
+  const {generateKeyPairSync,sign} = await import("node:crypto");
+  const {privateKey,publicKey} = generateKeyPairSync("ed25519");
+  const owner = publicKey.export({format:"der",type:"spki"}).subarray(-32).toString("hex");
+  const input = "ab".repeat(32)+":reward";
+  const outputs = [[owner,100]];
+  const unsigned = JSON.stringify([input,outputs]);
+  const message = Buffer.concat([Buffer.from("MSVLOCAL-SIGNED-SPEND-v1\0"),Buffer.from(policy.genesis,"hex"),Buffer.from(unsigned)]);
+  const signature = sign(null,message,privateKey);
+  const payload = sig => Buffer.from(JSON.stringify([owner,0,[[input,outputs,sig.toString("hex")]]]));
+  const chain = {id:policy.genesis,elapsed:()=>0n};
+  const parent = {height:10,timestamp:1795647480n,state:{issued:0n,pendingMiner:owner,
+    coins:new Map([[input,{owner,atoms:100n,unlock:4}]])}};
+  const next = sig => nextLedger(chain,parent,payload(sig),"02".repeat(32),policy);
+  const expected = await next(signature);
+  const importKey = crypto.subtle.importKey.bind(crypto.subtle);
+  t.mock.method(crypto.subtle,"importKey",async (...args) => {
+    if(args[2]?.name==="Ed25519")throw new DOMException("Unrecognized name","NotSupportedError");
+    return importKey(...args);
+  });
+  assert.deepEqual(await next(signature),expected);
+  const altered = Buffer.from(signature);
+  altered[0]^=1;
+  await assert.rejects(next(altered),/invalid signature/);
+});
+
+test("monitor verifies signed device rates without native Ed25519", async t => {
+  const {readFile,writeFile,mkdtemp,rm}=await import("node:fs/promises");
+  const {tmpdir}=await import("node:os");
+  const {join}=await import("node:path");
+  const {pathToFileURL}=await import("node:url");
+  const {build}=await import("esbuild");
+  const dir=await mkdtemp(join(tmpdir(),"monitor-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=join(dir,"public-telemetry-mobile.mjs");
+  await writeFile(file,await readFile(new URL("../../mobile-miner/public-telemetry-mobile.mjs",import.meta.url)));
+  await build({entryPoints:[fileURLToPath(new URL("./production-policy.mjs",import.meta.url))],bundle:true,format:"esm",outfile:join(dir,"online-wallet-policy.mjs")});
+  const {createIdentity,signReport,verifyReport}=await import(pathToFileURL(file));
+  const envelope=await signReport(await createIdentity(),70201,1000,crypto,"Windows","ab".repeat(32));
+  for(const error of [new TypeError("Unrecognized name"),new DOMException("Unsupported","NotSupportedError")]){
+    const mock=t.mock.method(crypto.subtle,"importKey",async()=>{throw error});
+    assert.equal(await verifyReport(envelope,1000),true);
+    assert.equal(await verifyReport({...envelope,report:{...envelope.report,rate_milli_hs:70202}},1000),false);
+    mock.mock.restore();
+  }
+});
