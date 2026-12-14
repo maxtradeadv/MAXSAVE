@@ -124,7 +124,8 @@ async function readReports(cursor,signal){
  const params=new URLSearchParams({limit:String(PAGE_SIZE)});
  if(cursor)params.set("after",cursor);
  const wallet=walletFilter;
- if(wallet)params.set("wallet",wallet);
+ if(!wallet)throw Error("Wallet required");
+ params.set("wallet",wallet);
  const now=Math.floor(Date.now()/1000);
  const results=await Promise.allSettled(TELEMETRY_RELAYS.map(async base=>{
   const response=await fetch(base+"/snapshot?"+params.toString(),{cache:"no-store",credentials:"omit",redirect:"error",signal});
@@ -230,10 +231,16 @@ async function loadHistory(identity,container,wallet){
  container.replaceChildren(chart,caption);
  drawLines(chart,[{values:points,color:"#73d7a1"}],["72 jam lalu","Sekarang"]);
 }
-async function loadFirstPage(signal){
+function clearWorkers(message){
  historyQueue.length=0;seen.clear();reportCursor=null;$("worker-list").replaceChildren();
  $("load-more").hidden=true;
  for(const id of ["worker-count","worker-active","worker-hashrate"])$(id).textContent="—";
+ $("worker-status").hidden=false;
+ $("worker-status").textContent=message;
+}
+async function loadFirstPage(signal){
+ clearWorkers(walletFilter?"Memuat perangkat…":"Masukkan nomor wallet.");
+ if(!walletFilter)return;
  const {data,valid}=await readReports(null,signal);
  $("worker-count").textContent=number.format(data.observed_identities);
  $("worker-active").textContent=number.format(data.active_identities);
@@ -245,7 +252,7 @@ async function loadFirstPage(signal){
  $("worker-status").hidden=valid.length>0;
 }
 async function loadMore(){
- if(!reportCursor||loading)return;
+ if(!walletFilter||!reportCursor||loading)return;
  loading=true;$("load-more").disabled=true;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
  $("wallet-search").disabled=true;
@@ -354,7 +361,12 @@ $("wallet-filter").addEventListener("submit",event=>{
  if(loading)return;
  const address=$("mining-wallet").value.trim();
  if(address&&!/^[a-f0-9]{64}$/.test(address))return;
- walletFilter=address||null;
+ const selected=address||null;
+ if(selected!==walletFilter){
+  walletFilter=selected;
+  clearWorkers(walletFilter?"Memuat perangkat…":"Masukkan nomor wallet.");
+  clearHistory("wallet",walletFilter?"Memuat data wallet…":"Masukkan alamat wallet publik.");
+ }
  try{
   for(let i=localStorage.length-1;i>=0;i--){const key=localStorage.key(i);if(key?.startsWith("maxsave-monitor-history-v2:")&&!key.startsWith("maxsave-monitor-history-v2:global:")&&(!walletFilter||!key.startsWith("maxsave-monitor-history-v2:"+walletFilter+":")))localStorage.removeItem(key);}
   if(walletFilter)localStorage.setItem(walletKey,walletFilter);else localStorage.removeItem(walletKey);
