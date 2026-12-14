@@ -136,6 +136,14 @@ class PublicDiskTelemetryTests(unittest.TestCase):
             raw=envelope(base)
             payload=submission(raw,base)
             self.assertEqual(call("submit",base,payload,"POST")[0],200)
+            # Previously empty snapshot reflects committed report without a rescan.
+            with patch.object(store,"connection",side_effect=AssertionError("Unexpected SQLite rescan")):
+                status,fresh=call("snapshot",base+1,query="?wallet="+wallet)
+                self.assertEqual(status,200)
+                self.assertEqual(fresh["observed_identities"],1)
+                self.assertEqual(fresh["rate_milli_hs"],"500000")
+                self.assertEqual(fresh["reports"][0]["report"]["identity"],identity)
+                self.assertEqual(call("snapshot",base+1,query="?wallet="+"c"*64)[1]["reports"],[])
             self.assertEqual(call("submit",base,payload,"POST")[0],429)
             self.assertEqual(call("challenge",base,raw.replace(b"500000",b"600000"),"POST")[0],400)
             self.assertEqual(call("submit",base+180,payload,"POST")[0],400)

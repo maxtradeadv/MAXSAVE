@@ -321,7 +321,7 @@ async function refresh(force=false){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
  try{
   const hour=Math.floor(Date.now()/REFRESH_MS);
-  const needsHash=loadedHour!==hour||loadedWallet!==walletFilter;
+  const needsHash=force||loadedHour!==hour||loadedWallet!==walletFilter;
   const results=await Promise.allSettled([refreshStats(controller.signal),needsHash?loadFirstPage(controller.signal):Promise.resolve(),refreshCharts(controller.signal)]);
   if(needsHash&&results[1].status==="fulfilled"){loadedHour=hour;loadedWallet=walletFilter;}
   if(results[0].status==="rejected"){
