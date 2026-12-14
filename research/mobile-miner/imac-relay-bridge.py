@@ -150,6 +150,19 @@ class LocalPublicTelemetry:
                     db.execute("INSERT INTO samples VALUES(?,?,?,?,?,?)",row)
                     db.execute("INSERT OR REPLACE INTO latest VALUES(?,?,?,?,?,?)",row)
                 self.last_prune=hour
+                # Update the hourly cache from the committed report, without a rescan.
+                if self.snapshot is not None and self.snapshot[0]==hour:
+                    _,_,rows=self.snapshot
+                    lo,hi=0,len(rows)
+                    while lo<hi:
+                        mid=(lo+hi)//2
+                        if rows[mid]["report"]["identity"]<identity:lo=mid+1
+                        else:hi=mid
+                    if lo<len(rows) and rows[lo]["report"]["identity"]==identity:
+                        rows[lo]=envelope
+                    else:
+                        rows.insert(lo,envelope)
+                    self.snapshot=(hour,now,rows)
             return 200,{"accepted":True}
         if method!="GET":return 405,{"error":"Method not allowed"}
         q=parse_qs(url.query,keep_blank_values=True,strict_parsing=True,max_num_fields=3)
