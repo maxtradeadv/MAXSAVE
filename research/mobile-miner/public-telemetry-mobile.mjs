@@ -27,7 +27,14 @@ export async function verifyReport(envelope,now,crypto=globalThis.crypto){
     if(r.schema===2&&(typeof r.wallet!=="string"||!/^[a-f0-9]{64}$/.test(r.wallet)))return false;
     if(!Number.isSafeInteger(now)||r.timestamp<0||r.genesis!==GENESIS||typeof r.identity!=="string"||!/^[a-f0-9]{64}$/.test(r.identity)||typeof envelope.signature!=="string"||!/^[a-f0-9]{128}$/.test(envelope.signature)||!Number.isSafeInteger(r.timestamp)||Math.abs(now-r.timestamp)>300||!Number.isSafeInteger(r.rate_milli_hs)||r.rate_milli_hs<0||r.rate_milli_hs>1e15||!DEVICES.has(r.device)||r.source!=="miner-reported"||r.ledger_authority!==false)return false;
     const bytes=s=>Uint8Array.from(s.match(/../g),v=>parseInt(v,16));
-    const key=await crypto.subtle.importKey("raw",bytes(r.identity),"Ed25519",false,["verify"]);
+    let key;
+    try{
+      key=await crypto.subtle.importKey("raw",bytes(r.identity),"Ed25519",false,["verify"]);
+    }catch(error){
+      if(error?.name!=="NotSupportedError"&&!(error instanceof TypeError))throw error;
+      const {onlineWalletPolicy}=await import("./online-wallet-policy.mjs");
+      return await onlineWalletPolicy.verifyLegacy(bytes(r.identity),bytes(envelope.signature),canonical(r));
+    }
     return await crypto.subtle.verify("Ed25519",key,bytes(envelope.signature),canonical(r));
   }catch{return false;}
 }
