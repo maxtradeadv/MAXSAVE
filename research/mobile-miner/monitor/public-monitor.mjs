@@ -241,9 +241,8 @@ async function loadFirstPage(signal){
  for(const envelope of valid)$("worker-list").append(workerRow(envelope));
  reportCursor=data.next_cursor;
  $("load-more").hidden=!reportCursor;
- $("worker-status").textContent=valid.length
-  ? "Menampilkan "+number.format(valid.length)+" perangkat pertama · riwayat disimpan maksimal tiga hari."
-  : walletFilter?"Belum ada laporan perangkat untuk wallet ini.":"Belum ada perangkat yang mengirim telemetry publik. Miner MAXSAVE yang sudah diperbarui akan tampil otomatis.";
+ $("worker-status").textContent=valid.length?"":walletFilter?"Belum ada data untuk wallet ini.":"Belum ada data perangkat.";
+ $("worker-status").hidden=valid.length>0;
 }
 async function loadMore(){
  if(!reportCursor||loading)return;
@@ -254,8 +253,9 @@ async function loadMore(){
   const {data,valid}=await readReports(reportCursor,controller.signal);
   for(const envelope of valid)$("worker-list").append(workerRow(envelope));
   reportCursor=data.next_cursor;$("load-more").hidden=!reportCursor;
-  $("worker-status").textContent="Menampilkan "+number.format($("worker-list").children.length)+" dari "+number.format(data.observed_identities)+" perangkat teramati.";
- }catch{$("worker-status").textContent="Halaman berikutnya belum tersedia. Coba Perbarui.";}
+  $("worker-status").textContent="";
+  $("worker-status").hidden=true;
+ }catch{$("worker-status").hidden=false;$("worker-status").textContent="Gagal memuat perangkat berikutnya.";}
  finally{clearTimeout(timer);loading=false;$("load-more").disabled=false;$("wallet-search").disabled=false;}
 }
 const PERIODS=new Set(["1h","3h","24h","7d","30d","all"]);
@@ -328,7 +328,7 @@ async function refresh(force=false){
    if(statsData)showStats(statsData,true);
    $("network-status").textContent="Statistik blockchain belum diperbarui; "+(statsData?"menampilkan cache terakhir.":"data node belum tersedia.");
   }else $("network-status").textContent="Snapshot node diperbarui · "+dateTime.format(statsAt)+" WIB.";
-  if(results[1].status==="rejected")$("worker-status").textContent="Telemetry publik belum tersedia. Mining tidak terpengaruh.";
+  if(results[1].status==="rejected"){$("worker-status").hidden=false;$("worker-status").textContent="Data perangkat belum tersedia.";}
   updatedAt=Date.now();
  }finally{
   clearTimeout(timer);loading=false;$("refresh").disabled=false;$("wallet-search").disabled=false;
