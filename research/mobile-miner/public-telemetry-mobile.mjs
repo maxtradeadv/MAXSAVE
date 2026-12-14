@@ -50,7 +50,7 @@ const nonceBytes=value=>{
 const fromHex=value=>Uint8Array.from(value.match(/../g),part=>parseInt(part,16));
 export async function publishReport(identity,rate,device=detectDeviceLabel(),{
   crypto=globalThis.crypto,fetchImpl=globalThis.fetch,clock=()=>Date.now(),maxAttempts=8192,wallet=null,
-  relays=["/telemetry/v1","https://coin.maxsave.workers.dev/telemetry/v1"]
+  relays=["/telemetry/v1","https://coin.maxsave.workers.dev/telemetry/v1"],isCurrent=()=>true
 }={}){
   if(typeof fetchImpl!=="function"||!Number.isSafeInteger(maxAttempts)||maxAttempts<1||maxAttempts>65536||!Array.isArray(relays)||!relays.length||relays.length>4)throw new Error("Telemetry transport unavailable");
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
@@ -58,7 +58,7 @@ export async function publishReport(identity,rate,device=detectDeviceLabel(),{
     const envelope=await signReport(identity,rate,Math.floor(clock()/1000),crypto,device,wallet);
     const raw=JSON.stringify(envelope);let accepted=0;
     for(const base of relays){
-      if(controller.signal.aborted)break;
+      if(controller.signal.aborted||!isCurrent())break;
       try{
         const challengeResponse=await fetchImpl(base+"/challenge",{method:"POST",body:raw,
           headers:{"Content-Type":"application/json"},cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
@@ -73,7 +73,7 @@ export async function publishReport(identity,rate,device=detectDeviceLabel(),{
           const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",input));
           if(BigInt("0x"+hex(digest))<target){nonce=i;break;}
         }
-        if(nonce===null)continue;
+        if(nonce===null||!isCurrent())continue;
         const response=await fetchImpl(base+"/submit",{method:"POST",
           headers:{"Content-Type":"application/json"},body:JSON.stringify({raw,challenge,nonce}),
           cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
@@ -115,6 +115,7 @@ export class TelemetryWindow{
   this.lastWall=clock();this.lastMono=monotonic();this.reset();
  }
  reset(){
+  this.generation=(this.generation??0)+1;
   this.hashes=0;this.ms=0;this.lastHash=-Infinity;
   this.resetWall=this.clock();this.resetMono=this.monotonic();
  }
