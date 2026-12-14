@@ -46,7 +46,7 @@ async function run(){
    if(url.pathname==="/backup/api/v2/monitor-stats"){
     if(legacyNode){res.writeHead(404).end();return;}
     const tag='"'+"a".repeat(64)+'"';
-    if(req.headers["if-none-match"]===tag){etagHits++;res.writeHead(304,{ETag:tag}).end();return;}
+    if(req.headers["if-none-match"]){etagHits++;res.writeHead(304).end();return;}
     res.writeHead(200,{"Content-Type":"application/json",ETag:tag}).end(JSON.stringify({
      schema:1,genesis:GENESIS,tip:"f".repeat(64),height:1646,timestamp:now,
      issued_atoms:"301728856514",cumulative_work:"123456789",sample_blocks:256,
@@ -147,17 +147,27 @@ async function run(){
     await page.getByRole("button",{name:"Monitor"}).click();
     await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
     const before=etagHits;
+    const statsRequests=requests.filter(x=>x==="/backup/api/v2/monitor-stats").length;
     const hashRequests=requests.filter(x=>x.startsWith("/telemetry/v1/snapshot")).length;
     // Newly submitted device must appear on manual refresh in the same hour.
     reports.push(macBook);
     await page.getByRole("button",{name:"Perbarui"}).click();
     await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
-    assert.ok(etagHits>before);
+    assert.equal(etagHits,before);
+    assert.equal(requests.filter(x=>x==="/backup/api/v2/monitor-stats").length,statsRequests+1);
+    assert.match(await page.locator("#network-status").textContent(),/Snapshot node diperbarui/);
+    assert.doesNotMatch(await page.locator("#network-source").textContent(),/Cache lokal/);
     assert.equal(requests.filter(x=>x.startsWith("/telemetry/v1/snapshot")).length,hashRequests+1);
     assert.equal(await page.locator("#worker-count").textContent(),"2");
     assert.equal(await page.locator("#worker-active").textContent(),"2");
     assert.equal(await page.locator("#worker-hashrate").textContent(),"706 H/s");
     assert.match(await page.locator("#worker-list").textContent(),/MacBook/);
+    // Reload with saved statistics and a legacy stored ETag: no conditional request.
+    await page.evaluate(()=>{const key="maxsave-public-monitor-stats-v1";const saved=JSON.parse(localStorage.getItem(key));saved.etag='"'+"a".repeat(64)+'"';localStorage.setItem(key,JSON.stringify(saved));});
+    await page.reload();
+    await page.getByText("Snapshot node diperbarui",{exact:false}).waitFor();
+    assert.equal(etagHits,before);
+    assert.doesNotMatch(await page.locator("#network-source").textContent(),/Cache lokal/);
     legacyNode=true;
     const start=requests.length;
     await page.getByRole("button",{name:"Perbarui"}).click();
