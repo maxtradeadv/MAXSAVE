@@ -98,23 +98,21 @@ async function run(){
    try{
     const page=await browser.newPage({viewport:{width:390,height:844}});
     const errors=[];page.on("pageerror",e=>errors.push(e.message));
+    const initialRequests=requests.length;
     await page.goto(origin+"/monitor/");
     await page.getByText("Snapshot node diperbarui",{exact:false}).waitFor();
-    await page.locator("#worker-list li").first().waitFor();
     assert.equal(await page.locator("#global-blocks").textContent(),"1.647");
     assert.match(await page.locator("#global-reward").textContent(),/3\.017,28856514 MSV/);
-    assert.equal(await page.locator("#worker-count").textContent(),"2");
-    assert.equal(await page.locator("#worker-active").textContent(),"1");
-    assert.equal(await page.locator("#worker-hashrate").textContent(),"456 H/s");
-    assert.equal(await page.locator("#worker-list li").count(),2);
-    assert.match(await page.locator("#worker-list").textContent(),/iMac/);
-    assert.match(await page.locator("#worker-list").textContent(),/iPhone/);
+    assert.equal(await page.locator("#worker-count").textContent(),"—");
+    assert.equal(await page.locator("#worker-active").textContent(),"—");
+    assert.equal(await page.locator("#worker-hashrate").textContent(),"—");
+    assert.equal(await page.locator("#worker-list li").count(),0);
+    assert.equal(requests.slice(initialRequests).some(x=>x.startsWith("/telemetry/v1/")),false);
     assert.equal(await page.locator("#address").count(),0);
     assert.equal(await page.locator("#telemetry-read-token").count(),0);
     assert.equal(await page.locator("#wallet-form").count(),0);
     assert.equal(await page.locator("#network-progress").count(),0);
     assert.equal(await page.getByText(/Mode ringan|Mode terverifikasi|Token baca monitoring/).count(),0);
-    await page.locator(".history-line").first().waitFor();
     await page.waitForFunction(()=>document.getElementById("network-chart-status").textContent.includes("2 titik"));
     assert.equal(await page.locator("#network-chart").count(),1);
     await page.locator("#mining-wallet").fill(wallet);
@@ -125,11 +123,29 @@ async function run(){
     assert.equal(await page.locator("#worker-count").textContent(),"1");
     assert.equal(await page.locator("#wallet-blocks").textContent(),"2");
     assert.equal(await page.locator("#wallet-reward").textContent(),"1 MSV");
+    await page.locator(".history-line").first().waitFor();
+    await page.locator("#mining-wallet").fill(other);
+    await page.getByRole("button",{name:"Monitor"}).click();
+    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+    assert.equal(await page.locator("#worker-list li").count(),1);
+    assert.match(await page.locator("#worker-list").textContent(),/iPhone/);
+    assert.doesNotMatch(await page.locator("#worker-list").textContent(),/iMac/);
+    await page.locator("#mining-wallet").fill("c".repeat(64));
+    await page.getByRole("button",{name:"Monitor"}).click();
+    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+    assert.equal(await page.locator("#worker-list li").count(),0);
+    assert.equal(await page.locator("#worker-count").textContent(),"0");
+    const blankRequests=requests.length;
     await page.locator("#mining-wallet").fill("");
     await page.getByRole("button",{name:"Monitor"}).click();
     await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
-    assert.equal(await page.locator("#worker-list li").count(),2);
+    assert.equal(await page.locator("#worker-list li").count(),0);
+    assert.equal(await page.locator("#worker-count").textContent(),"—");
     assert.equal(await page.locator("#wallet-blocks").textContent(),"—");
+    assert.equal(requests.slice(blankRequests).some(x=>x.startsWith("/telemetry/v1/snapshot")),false);
+    await page.locator("#mining-wallet").fill(wallet);
+    await page.getByRole("button",{name:"Monitor"}).click();
+    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
     const before=etagHits;
     const hashRequests=requests.filter(x=>x.startsWith("/telemetry/v1/snapshot")).length;
     // Newly submitted device must appear on manual refresh in the same hour.
@@ -138,7 +154,7 @@ async function run(){
     await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
     assert.ok(etagHits>before);
     assert.equal(requests.filter(x=>x.startsWith("/telemetry/v1/snapshot")).length,hashRequests+1);
-    assert.equal(await page.locator("#worker-count").textContent(),"3");
+    assert.equal(await page.locator("#worker-count").textContent(),"2");
     assert.equal(await page.locator("#worker-active").textContent(),"2");
     assert.equal(await page.locator("#worker-hashrate").textContent(),"706 H/s");
     assert.match(await page.locator("#worker-list").textContent(),/MacBook/);
@@ -165,7 +181,7 @@ async function run(){
   assert.ok(requests.some(x=>x.startsWith("/telemetry/v1/snapshot")));
   assert.ok(requests.some(x=>x.startsWith("/telemetry/v1/history")));
   assert.equal(requests.some(x=>x.includes("/api/v2/blocks")||x.includes("/telemetry/v1/challenge")||x.includes("/telemetry/v1/submit")),false);
-  console.log("Public Mining Monitor: no wallet/token UI, lightweight node snapshot, anonymous device list and 72-hour history PASS");
+  console.log("Public Mining Monitor: no wallet/token UI, lightweight node snapshot, wallet-scoped device list and 72-hour history PASS");
  }finally{
   if(server)await new Promise(resolve=>server.close(resolve));
   fs.rmSync(root,{recursive:true,force:true});
