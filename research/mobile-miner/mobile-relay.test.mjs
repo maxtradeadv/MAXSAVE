@@ -291,6 +291,7 @@ test("local public telemetry bypasses Durable Object and keeps internal credenti
    assert.equal(url.origin,env.IMAC_RELAY_URL);
    assert.equal(init.headers.Authorization,"Bearer "+token);
    assert.equal(init.redirect,"manual");
+   assert.equal(init.cache,"no-store");
   }
   assert.equal((await relay.fetch(request("/telemetry/v1/submit"),e)).status,405);
   assert.equal((await relay.fetch(request("/telemetry/v1/unknown"),e)).status,404);
@@ -323,4 +324,26 @@ test("public telemetry forwarding classifies errors without exposing credentials
   assert.equal(await ok.text(),'{"reports":[],"active_identities":0}');
   assert.ok(!JSON.stringify(logs).includes(token));
  }finally{globalThis.fetch=original;console.warn=warn;}
+});
+
+test("same URL public telemetry reads bypass stale origin cache",async()=>{
+ const original=globalThis.fetch,cache=new Map();
+ let stamp=100;
+ globalThis.fetch=async(url,init)=>{
+  const key=url.href;
+  if(init.cache!=="no-store"&&cache.has(key))return Response.json(cache.get(key));
+  const value={observed_at:stamp};
+  cache.set(key,value);
+  return Response.json(value);
+ };
+ try{
+  for(const path of ["/descriptor","/snapshot?limit=20","/history?identity="+"c".repeat(64)]){
+   const call=()=>relay.fetch(request("/telemetry/v1"+path),env);
+   const first=await call();assert.equal(first.status,200);
+   assert.equal((await first.json()).observed_at,stamp);
+   stamp+=3600;
+   const second=await call();assert.equal(second.status,200);
+   assert.equal((await second.json()).observed_at,stamp);
+  }
+ }finally{globalThis.fetch=original;}
 });
