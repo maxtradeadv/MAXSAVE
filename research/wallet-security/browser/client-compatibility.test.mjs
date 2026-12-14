@@ -85,3 +85,29 @@ print(json.dumps(dict(genesis=genesis.hex(), reward_id=reward_id, owner=owner, m
   await assert.rejects(nextLedger(chain, {...nextParent, height: activation + 1, state: final}, queued, "05".repeat(32), policy),
     /spent/);
 });
+
+test("legacy ledger verifies with and without browser Ed25519 support", async t => {
+  const {generateKeyPairSync,sign} = await import("node:crypto");
+  const {privateKey,publicKey} = generateKeyPairSync("ed25519");
+  const owner = publicKey.export({format:"der",type:"spki"}).subarray(-32).toString("hex");
+  const input = "ab".repeat(32)+":reward";
+  const outputs = [[owner,100]];
+  const unsigned = JSON.stringify([input,outputs]);
+  const message = Buffer.concat([Buffer.from("MSVLOCAL-SIGNED-SPEND-v1\0"),Buffer.from(policy.genesis,"hex"),Buffer.from(unsigned)]);
+  const signature = sign(null,message,privateKey);
+  const payload = sig => Buffer.from(JSON.stringify([owner,0,[[input,outputs,sig.toString("hex")]]]));
+  const chain = {id:policy.genesis,elapsed:()=>0n};
+  const parent = {height:10,timestamp:1795647480n,state:{issued:0n,pendingMiner:owner,
+    coins:new Map([[input,{owner,atoms:100n,unlock:4}]])}};
+  const next = sig => nextLedger(chain,parent,payload(sig),"02".repeat(32),policy);
+  const expected = await next(signature);
+  const importKey = crypto.subtle.importKey.bind(crypto.subtle);
+  t.mock.method(crypto.subtle,"importKey",async (...args) => {
+    if(args[2]?.name==="Ed25519")throw new DOMException("Unrecognized name","NotSupportedError");
+    return importKey(...args);
+  });
+  assert.deepEqual(await next(signature),expected);
+  const altered = Buffer.from(signature);
+  altered[0]^=1;
+  await assert.rejects(next(altered),/invalid signature/);
+});
