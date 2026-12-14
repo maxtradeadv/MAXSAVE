@@ -68,8 +68,13 @@ async function apply(coins,tx,height,genesis,policy){
    continue;
   }
   if(!canonicalHex(signatures[i],64))throw Error("invalid signature");
-  const key=await crypto.subtle.importKey("raw",unhex(sources[i].owner),{name:"Ed25519"},false,["verify"]);
-  if(!await crypto.subtle.verify({name:"Ed25519"},key,unhex(signatures[i]),msg))throw Error("invalid signature");
+  const owner=unhex(sources[i].owner),signature=unhex(signatures[i]);
+  if(policy?.verifyLegacy){
+   if(!await policy.verifyLegacy(owner,signature,msg))throw Error("invalid signature");
+  }else{
+   const key=await crypto.subtle.importKey("raw",owner,{name:"Ed25519"},false,["verify"]);
+   if(!await crypto.subtle.verify({name:"Ed25519"},key,signature,msg))throw Error("invalid signature");
+  }
  }
  for(const id of ids)coins.delete(id);
  for(const [id,c] of created)coins.set(id,c);

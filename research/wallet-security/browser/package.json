@@ -8,6 +8,7 @@
     "build:mobile-policy": "esbuild production-policy.mjs --bundle --format=esm --target=safari15.6"
   },
   "dependencies": {
+    "@noble/curves": "2.4.0",
     "@noble/post-quantum": "0.7.1",
     "@scure/base": "2.4.0"
   },
