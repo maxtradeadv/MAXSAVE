@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {webcrypto} from "node:crypto";
-import {createIdentity,signReport,verifyReport,MobileReporter,publishReport,detectDeviceLabel} from "./public-telemetry-mobile.mjs";
+import {createIdentity,signReport,verifyReport,MobileReporter,TelemetryCadence,TelemetryWindow,publishReport,detectDeviceLabel} from "./public-telemetry-mobile.mjs";
 
 test("separate nonextractable identity and signed reports",async()=>{
  const key=await createIdentity(webcrypto);
@@ -170,4 +170,52 @@ test("browser telemetry fails over between public relays without blocking mining
  assert.equal(calls.length,3);
  assert.ok(calls[0].startsWith("https://mobile."));
  assert.ok(calls[1].startsWith("https://coin."));
+});
+
+test("mobile success cadence retries failed deliveries with capped backoff",async()=>{
+ const key=await createIdentity(webcrypto);
+ let now=0,calls=0;
+ const reporter=new MobileReporter(key,async(envelope)=>{
+  calls++;
+  assert.equal(envelope.report.timestamp,Math.floor((1000000+now)/1000));
+  return calls>=4;
+ },{crypto:webcrypto,clock:()=>1000000+now,monotonic:()=>now});
+ assert.equal(await reporter.offer(1000),false);
+ now=59999;assert.equal(await reporter.offer(2000),false);
+ assert.equal(calls,1);
+ now=60000;assert.equal(await reporter.offer(3000),false);
+ now+=299999;assert.equal(await reporter.offer(4000),false);
+ assert.equal(calls,2);
+ now++;assert.equal(await reporter.offer(5000),false);
+ now+=899999;assert.equal(await reporter.offer(6000),false);
+ assert.equal(calls,3);
+ now++;assert.equal(await reporter.offer(7000),true);
+ now+=3599999;assert.equal(await reporter.offer(8000),false);
+ assert.equal(calls,4);
+ now++;assert.equal(await reporter.offer(9000),true);
+ reporter.close();
+});
+test("production mobile telemetry discards pre-sleep and crossing-sleep measurements",()=>{
+ let wall=1000000,mono=0;
+ const clocks={clock:()=>wall,monotonic:()=>mono};
+ const window=new TelemetryWindow(clocks),cadence=new TelemetryCadence(clocks);
+ function batch(){
+  const w=wall,m=mono;wall+=10000;mono+=10000;
+  window.record(20,10000,w,m);
+ }
+ for(let i=0;i<6;i++)batch();
+ assert.equal(window.rate(),2000);
+ assert.equal(cadence.begin(),true);cadence.finish(true);
+ const w=wall,m=mono;
+ wall+=3600000;mono+=1000;
+ window.observe();
+ window.record(20,1000,w,m);
+ assert.equal(window.rate(),null);
+ for(let i=0;i<5;i++)batch();
+ assert.equal(window.rate(),null);
+ batch();assert.equal(window.rate(),2000);
+ assert.equal(cadence.begin(),true);
+ assert.equal(cadence.begin(),false);
+ cadence.finish(false);
+ assert.equal(cadence.begin(),false);
 });

@@ -50,7 +50,7 @@ const nonceBytes=value=>{
 const fromHex=value=>Uint8Array.from(value.match(/../g),part=>parseInt(part,16));
 export async function publishReport(identity,rate,device=detectDeviceLabel(),{
   crypto=globalThis.crypto,fetchImpl=globalThis.fetch,clock=()=>Date.now(),maxAttempts=8192,wallet=null,
-  relays=["/telemetry/v1","https://coin.maxsave.workers.dev/telemetry/v1"]
+  relays=["/telemetry/v1","https://coin.maxsave.workers.dev/telemetry/v1"],isCurrent=()=>true
 }={}){
   if(typeof fetchImpl!=="function"||!Number.isSafeInteger(maxAttempts)||maxAttempts<1||maxAttempts>65536||!Array.isArray(relays)||!relays.length||relays.length>4)throw new Error("Telemetry transport unavailable");
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
@@ -58,7 +58,7 @@ export async function publishReport(identity,rate,device=detectDeviceLabel(),{
     const envelope=await signReport(identity,rate,Math.floor(clock()/1000),crypto,device,wallet);
     const raw=JSON.stringify(envelope);let accepted=0;
     for(const base of relays){
-      if(controller.signal.aborted)break;
+      if(controller.signal.aborted||!isCurrent())break;
       try{
         const challengeResponse=await fetchImpl(base+"/challenge",{method:"POST",body:raw,
           headers:{"Content-Type":"application/json"},cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
@@ -73,7 +73,7 @@ export async function publishReport(identity,rate,device=detectDeviceLabel(),{
           const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",input));
           if(BigInt("0x"+hex(digest))<target){nonce=i;break;}
         }
-        if(nonce===null)continue;
+        if(nonce===null||!isCurrent())continue;
         const response=await fetchImpl(base+"/submit",{method:"POST",
           headers:{"Content-Type":"application/json"},body:JSON.stringify({raw,challenge,nonce}),
           cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
@@ -88,23 +88,76 @@ export async function publishReport(identity,rate,device=detectDeviceLabel(),{
   }finally{clearTimeout(timer);}
 }
 
+// One in-flight delivery, hourly success cadence, and capped retry frequency.
+// The wall clock allows time spent asleep to count toward the interval.
+export class TelemetryCadence{
+ constructor({clock=()=>Date.now(),monotonic=()=>performance.now()}={}){
+  this.clock=clock;this.monotonic=monotonic;this.busy=false;this.failures=0;
+  this.dueWall=this.dueMono=-Infinity;
+ }
+ begin(){
+  if(this.busy||(this.clock()<this.dueWall&&this.monotonic()<this.dueMono))return false;
+  this.busy=true;return true;
+ }
+ finish(accepted){
+  if(!this.busy)return;
+  this.failures=accepted?0:Math.min(3,this.failures+1);
+  const delay=accepted?3600000:[60000,300000,900000][this.failures-1];
+  this.dueWall=this.clock()+delay;this.dueMono=this.monotonic()+delay;this.busy=false;
+ }
+}
+
+// Independent telemetry measurement: do not change mining/session statistics.
+// Discard a hash batch crossing an observed suspension, and require fresh work.
+export class TelemetryWindow{
+ constructor({clock=()=>Date.now(),monotonic=()=>performance.now()}={}){
+  this.clock=clock;this.monotonic=monotonic;
+  this.lastWall=clock();this.lastMono=monotonic();this.reset();
+ }
+ reset(){
+  this.generation=(this.generation??0)+1;
+  this.hashes=0;this.ms=0;this.lastHash=-Infinity;
+  this.resetWall=this.clock();this.resetMono=this.monotonic();
+ }
+ observe(){
+  const wall=this.clock(),mono=this.monotonic();
+  if(Math.max(wall-this.lastWall,mono-this.lastMono)>15000||
+     Math.abs((wall-this.lastWall)-(mono-this.lastMono))>5000||
+     (this.hashes>0&&wall-this.lastHash>60000))this.reset();
+  this.lastWall=wall;this.lastMono=mono;
+ }
+ record(count,ms,startWall,startMono){
+  this.observe();
+  if(!Number.isSafeInteger(count)||count<=0||!Number.isFinite(ms)||ms<=0||
+     startWall<this.resetWall||startMono<this.resetMono||
+     Math.abs((this.clock()-startWall)-(this.monotonic()-startMono))>5000)return;
+  this.hashes+=count;this.ms+=ms;this.lastHash=this.clock();
+ }
+ rate(){
+  this.observe();
+  if(this.ms<60000||this.hashes<=0||this.clock()-this.lastHash>15000)return null;
+  const value=Math.round(this.hashes*1000000/this.ms);
+  return Number.isSafeInteger(value)&&value>=0&&value<=1e15?value:null;
+ }
+}
+
 export class MobileReporter{
-  // Injected test adapter. Production mining uses publishReport with bounded relay failover.
+  // Injected adapter shares the production success/retry cadence.
   constructor(identity,deliver,{crypto=globalThis.crypto,clock=()=>Date.now(),monotonic=()=>performance.now()}={}){
-    this.identity=identity;this.deliver=deliver;this.crypto=crypto;this.clock=clock;this.monotonic=monotonic;this.last=-Infinity;this.busy=false;this.closed=false;this.controller=null;
+    this.identity=identity;this.deliver=deliver;this.crypto=crypto;this.clock=clock;this.cadence=new TelemetryCadence({clock,monotonic});this.closed=false;this.controller=null;
   }
   async offer(rate){
-    if(this.closed||this.busy||!Number.isSafeInteger(rate)||rate<0||rate>1e15||this.monotonic()-this.last<3600000)return false;
-    this.last=this.monotonic();this.busy=true;
+    if(this.closed||!Number.isSafeInteger(rate)||rate<0||rate>1e15||!this.cadence.begin())return false;
     const controller=new AbortController();this.controller=controller;
     const timeout=setTimeout(()=>controller.abort(),10000);
+    let accepted=false;
     try{
       const envelope=await signReport(this.identity,rate,Math.floor(this.clock()/1000),this.crypto);
       if(this.closed||controller.signal.aborted)return false;
-      const accepted=await this.deliver(envelope,controller.signal);
-      return !this.closed&&!controller.signal.aborted&&accepted===true;
+      accepted=await this.deliver(envelope,controller.signal)===true;
+      return accepted=!this.closed&&!controller.signal.aborted&&accepted;
     }catch{return false;}
-    finally{clearTimeout(timeout);this.controller=null;this.busy=false;}
+    finally{clearTimeout(timeout);this.controller=null;this.cadence.finish(accepted);}
   }
   close(){this.closed=true;this.controller?.abort();}
 }

@@ -256,6 +256,44 @@ class PublicTelemetryTests(unittest.TestCase):
             reporter.close()
         self.assertFalse(reporter.offer(456000))
 
+    def test_desktop_retry_after_failure_and_fresh_sample_after_sleep(self):
+        from unittest.mock import patch
+        mono=[0]
+        wall=[1000]
+        def advance(seconds,wall_extra=0):
+            mono[0]+=seconds
+            wall[0]+=seconds+wall_extra
+        origins=["https://relay-a.example"]
+        reporter=protocol.DesktopReporter(protocol.Ed25519PrivateKey.generate(),origins,object(),
+            clock=lambda:wall[0],monotonic=lambda:mono[0])
+        try:
+            with patch.object(reporter,"deliver",side_effect=[[],[],origins,origins]) as deliver:
+                def attempt(rate):
+                    self.assertTrue(reporter.offer(rate))
+                    reporter.pending.join()
+                attempt(1000)
+                advance(59)
+                self.assertFalse(reporter.offer(2000))
+                advance(1)
+                attempt(3000)
+                advance(299)
+                self.assertFalse(reporter.offer(4000))
+                advance(1)
+                attempt(5000)
+                self.assertEqual(deliver.call_count,3)
+                # During sleep wall time advances but monotonic may not.
+                advance(1,3600)
+                self.assertFalse(reporter.offer(6000))
+                advance(59)
+                self.assertFalse(reporter.offer(7000))
+                advance(1)
+                attempt(8000)
+                self.assertEqual(deliver.call_args.args,(8000,))
+                self.assertFalse(reporter.offer(9000))
+                self.assertEqual(deliver.call_count,4)
+        finally:
+            reporter.close()
+
     def test_loopback_http_end_to_end(self):
         import threading
         from urllib.error import HTTPError

@@ -394,7 +394,12 @@ class DesktopReporter:
         self.max_attempts=max_attempts
         self.pending=queue.Queue(maxsize=1)
         self.closed=threading.Event()
-        self.last=float("-inf")
+        self.schedule_lock=threading.Lock()
+        self.busy=False
+        self.failures=0
+        self.due_mono=self.due_wall=float("-inf")
+        self.last_observation=(self.monotonic(),self.clock())
+        self.fresh_after=float("-inf")
         self.thread=threading.Thread(target=self._run,daemon=True)
         self.thread.start()
 
@@ -402,15 +407,22 @@ class DesktopReporter:
         import queue
         if self.closed.is_set() or type(rate_milli_hs) is not int or not 0<=rate_milli_hs<=10**15:
             return False
-        now=self.monotonic()
-        if now-self.last<3600:
-            return False
-        try:
-            self.pending.put_nowait(rate_milli_hs)
-        except queue.Full:
-            return False
-        self.last=now
-        return True
+        now,wall=self.monotonic(),self.clock()
+        with self.schedule_lock:
+            previous,previous_wall=self.last_observation
+            self.last_observation=(now,wall)
+            # macOS monotonic time may pause during sleep. A long callback
+            # absence or wall/monotonic discontinuity invalidates the old rate.
+            if max(now-previous,wall-previous_wall)>600 or abs((wall-previous_wall)-(now-previous))>5:
+                self.fresh_after=now+60
+            if self.busy or now<self.fresh_after or (now<self.due_mono and wall<self.due_wall):
+                return False
+            try:
+                self.pending.put_nowait((rate_milli_hs,now,wall))
+            except queue.Full:
+                return False
+            self.busy=True
+            return True
 
     def deliver(self, rate_milli_hs):
         now=int(self.clock())
@@ -429,7 +441,7 @@ class DesktopReporter:
                 budget=min(remaining,max(1,self.max_attempts//max(1,len(candidates))))
                 remaining-=budget
                 nonce=solve_challenge(challenge,budget)
-                if nonce is not None and not self.closed.is_set() and self.transport.submit(origin,raw,challenge,nonce) is True:
+                if nonce is not None and not self.closed.is_set() and 0<=self.clock()-now<=60 and self.transport.submit(origin,raw,challenge,nonce) is True:
                     accepted.append(origin)
             except (OSError,ValueError,TypeError,RecursionError):
                 continue
@@ -439,16 +451,29 @@ class DesktopReporter:
         import queue
         while not self.closed.is_set():
             try:
-                rate=self.pending.get(timeout=0.2)
+                rate,offered_mono,offered_wall=self.pending.get(timeout=0.2)
             except queue.Empty:
                 continue
+            accepted=False
             try:
-                if not self.closed.is_set():
-                    self.deliver(rate)
+                # Do not transmit a queued sample across a suspended process.
+                if (not self.closed.is_set() and 0<=self.monotonic()-offered_mono<=60
+                    and 0<=self.clock()-offered_wall<=60):
+                    accepted=bool(self.deliver(rate))
             except Exception:
                 # Monitoring cannot terminate or block the mining log producer.
                 pass
             finally:
+                with self.schedule_lock:
+                    if accepted:
+                        self.failures=0
+                        delay=3600
+                    else:
+                        self.failures=min(3,self.failures+1)
+                        delay=(60,300,900)[self.failures-1]
+                    self.due_mono=self.monotonic()+delay
+                    self.due_wall=self.clock()+delay
+                    self.busy=False
                 self.pending.task_done()
 
     def close(self):
