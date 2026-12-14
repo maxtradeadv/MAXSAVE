@@ -46,7 +46,7 @@
     <section class="panel" aria-labelledby="wallet-title">
       <h2 id="wallet-title">Wallet monitor</h2>
       <form id="wallet-filter">
-        <label for="mining-wallet">Nomor wallet (opsional)</label>
+        <label for="mining-wallet">Nomor wallet</label>
         <input id="mining-wallet" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Alamat wallet publik" pattern="[a-f0-9]{64}">
         <button id="wallet-search" class="primary" type="submit">Monitor</button>
       </form>
@@ -55,17 +55,15 @@
     </section>
     <section class="panel" aria-labelledby="workers-title">
       <h2 id="workers-title">Hashrate per perangkat · 72 jam</h2>
-      <p class="details">Perangkat dikaitkan dengan alamat tujuan mining yang dilaporkan, bukan bukti kepemilikan wallet.</p>
       <div class="stat-grid">
-        <div class="stat"><span>Perangkat teramati (minimum) · 3 hari</span><strong id="worker-count">—</strong></div>
-        <div class="stat"><span>Aktif (minimum) · 2 jam terakhir</span><strong id="worker-active">—</strong></div>
+        <div class="stat"><span>Perangkat teramati · 72 jam</span><strong id="worker-count">—</strong></div>
+        <div class="stat"><span>Aktif · laporan ≤2 jam</span><strong id="worker-active">—</strong></div>
       </div>
-      <div class="stat"><span>Hashrate terlapor pada relay terbesar · 2 jam</span><strong id="worker-hashrate">—</strong></div>
-      <p class="details">Miner MAXSAVE kompatibel muncul otomatis. Tidak perlu registrasi atau token baca. Nomor wallet hanya untuk filter. Hashrate dikirim sekitar satu kali per jam. Tekan Perbarui untuk membaca laporan terbaru; riwayat disimpan maksimal tiga hari.</p>
+      <div class="stat"><span>Hashrate terlapor · 2 jam</span><strong id="worker-hashrate">—</strong></div>
       <ul id="worker-list" class="worker-list"></ul>
       <button id="load-more" type="button" hidden>Muat perangkat berikutnya</button>
-      <p id="worker-status" class="details" role="status">Menunggu laporan perangkat.</p>
-      <p class="details">Identitas perangkat bersifat pseudonim. Penyedia relay dapat melihat IP koneksi, tetapi IP tidak disimpan dalam record telemetri. Hashrate adalah laporan miner, bukan bukti mining atau saldo. Blok dan reward berasal dari snapshot node.</p>
+      <p id="worker-status" class="details" role="status">Masukkan nomor wallet.</p>
+      <details class="details"><summary>Tentang data hashrate</summary>Hashrate dilaporkan miner, bukan hasil verifikasi jaringan atau bukti kepemilikan wallet. Jumlah perangkat adalah batas minimum yang teramati untuk wallet pilihan; total hashrate menggunakan relay dengan laporan terbesar. Identitas perangkat bersifat pseudonim. Penyedia relay dapat melihat IP koneksi; IP tidak disimpan dalam record telemetry.</details>
     </section>
   </main>
 </body>
