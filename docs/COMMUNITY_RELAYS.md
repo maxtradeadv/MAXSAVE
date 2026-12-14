@@ -42,6 +42,29 @@ the updated bridge installer using the interpreter already set in its
 LaunchAgent. The existing relay token remains in use. Publish the Mobile
 Worker after the iMac serves `GET /api/v2/peers`.
 
+### Verify Secure Instant Resume before switching releases
+
+For the upgrade from the production monitor revision `e620881`, first test
+on a consistent SQLite backup of the existing archive with its local
+checkpoint key and the same signed native executable. Keep the key private.
+Run this command from the new checkout, passing the old checkout, the test
+archive and the existing engine as absolute paths.
+
+```bash
+python3 research/mobile-miner/migrate-monitor-checkpoint.py --community-upgrade \
+  --old-root "$MAXSAVE_OLD_CHECKOUT" --data-dir "$MAXSAVE_TEST_ARCHIVE" --native "$MAXSAVE_NATIVE"
+```
+
+The dry run authenticates the checkpoint against the old source and checks
+both audited source trees. Repeat with `--apply` on the test copy and verify
+that the new daemon restores the checkpoint and serves the expected tip,
+archive, monitor and peer endpoints. If the dry run fails on a source mismatch
+or missing checkpoint, keep the current production service running and resolve
+the mismatch before switching. Apply to the real archive only with its daemon
+stopped. To return to the audited previous release, stop the new daemon and
+authenticate the reverse migration with `--community-upgrade --rollback`
+before applying it and starting the previous daemon.
+
 Before rollout, verify the public /peers route and test between two separate
 tailnets. Start a community node B, wait for its local chain to synchronize,
 and verify that iMac lists B. Let desktop C learn B while iMac is reachable.
