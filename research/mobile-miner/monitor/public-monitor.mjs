@@ -5,7 +5,7 @@ const HOURS=72,RETENTION=HOURS*3600,ONLINE=2*3600,REFRESH_MS=3600000,PAGE_SIZE=2
 const $=id=>document.getElementById(id);
 const number=new Intl.NumberFormat("id-ID");
 const dateTime=new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Jakarta"});
-let statsEtag=null,statsData=null,statsAt=0,reportCursor=null,loading=false,updatedAt=0;
+let statsData=null,statsAt=0,reportCursor=null,loading=false,updatedAt=0;
 const seen=new Set();
 let walletFilter=null,loadedWallet=null,loadedHour=-1,networkRateHour=-1;
 const TELEMETRY_RELAYS=["/telemetry/v1",...(location.hostname==="127.0.0.1"||location.hostname==="localhost"?[]:["https://coin.maxsave.workers.dev/telemetry/v1"])];
@@ -92,23 +92,22 @@ function showStats(v,cached=false){
  $("network-source").textContent=(cached?"Cache lokal · ":"")+"Snapshot node · "+number.format(v.sample_blocks)+" blok sampel · "+number.format(Math.round(v.sample_seconds/60))+" menit. Bukan verifikasi independen oleh browser.";
 }
 async function refreshStats(signal){
- const headers=statsEtag?{"If-None-Match":statsEtag}:{};
- const response=await fetch("/backup/api/v2/monitor-stats",{headers,cache:"no-store",credentials:"omit",redirect:"error",signal});
+ // Small JSON snapshot: request a full response rather than relying on browser
+ // handling of conditional 304 responses with a separately stored local cache.
+ const response=await fetch("/backup/api/v2/monitor-stats",{cache:"no-store",credentials:"omit",redirect:"error",signal});
  if(response.status===404){
   const legacy=await fetch("/backup/api/v2/status",{cache:"no-store",credentials:"omit",redirect:"error",signal});
   if(!legacy.ok)throw Error("Legacy node status HTTP "+legacy.status);
   const raw=await legacy.text();if(raw.length>8192)throw Error("Legacy node status too large");
-  statsData=legacyStats(JSON.parse(raw));statsEtag=null;
- }else if(response.status===304){
-  if(!statsData||!statsEtag||response.headers.get("ETag")!==statsEtag)throw Error("Conditional snapshot mismatch");
+  statsData=legacyStats(JSON.parse(raw));
  }else{
   if(!response.ok)throw Error("Node statistics HTTP "+response.status);
   const raw=await response.text();if(raw.length>8192)throw Error("Node statistics too large");
   const value=JSON.parse(raw);if(!validStats(value))throw Error("Invalid node statistics");
-  statsData=value;statsEtag=response.headers.get("ETag");
+  statsData=value;
  }
  statsAt=Date.now();showStats(statsData,false);
- try{localStorage.setItem("maxsave-public-monitor-stats-v1",JSON.stringify({data:statsData,etag:statsEtag,at:statsAt}));}catch{}
+ try{localStorage.setItem("maxsave-public-monitor-stats-v1",JSON.stringify({data:statsData,at:statsAt}));}catch{}
 }
 function restoreStats(){
  try{
@@ -116,7 +115,7 @@ function restoreStats(){
   if(!raw||raw.length>8192)return;
   const saved=JSON.parse(raw);
   if((validStats(saved.data)||validLegacy(saved.data))&&Number.isSafeInteger(saved.at)&&saved.at<=Date.now()&&Date.now()-saved.at<=RETENTION*1000){
-   statsData=saved.data;statsEtag=typeof saved.etag==="string"?saved.etag:null;statsAt=saved.at;showStats(statsData,true);
+   statsData=saved.data;statsAt=saved.at;showStats(statsData,true);
   }
  }catch{}
 }
