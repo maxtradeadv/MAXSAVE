@@ -99,15 +99,25 @@ async function run(state,address){
  const check=()=>{if(state.cancelled||document.hidden)throw Error("Stopped");};
  let seq=0,worker=null,chain,cursor=0,cache=null,nextSync=0,retryDelay=SYNC_INTERVAL_MS;
  const m=state.metrics,ownBlocks=new Set();
- let cacheDisabled=false,pendingPayload=null,storage=null,online=false;
+ let checkpointFor=null,pendingPayload=null,storage=null,online=false;
  const outbox=new Map(),deferred=new Map(),echoed=new Set(),acknowledged=new Set();
  const pendingCount=()=>outbox.size+deferred.size;
  const gateway=createGatewayClient(GATEWAY_BASES,{
   genesis:()=>chain.id, cursor:()=>cursor, signal:state.abort.signal, check, sleep,
-  onSwitch(){
+  async onSwitch(){
    // Sequence numbers and cached frames belong to one gateway's journal.
-   cursor=0;warm=null;cacheDisabled=true;pendingPayload=null;
-   cache=null;
+   cursor=0;savedCursor=0;warm=null;pendingPayload=null;
+   // Raw frames and outbox acknowledgements remain primary-only.
+   cache=gateway.base()===GATEWAY_BASES[0]?storage:null;
+   checkpoint=checkpointFor?.(gateway.base());
+   if(!checkpoint)return;
+   try{
+    const restored=await checkpoint.resume(chain);
+    if(restored===null){m.checkpointStatus="Checkpoint relay belum ada atau tidak cocok";return;}
+    cursor=savedCursor=restored;
+    m.checkpointStatus="Dipulihkan · blok "+chain.entries.get(chain.tip).height+" · cursor "+cursor;
+    report();
+   }catch(error){m.checkpointStatus="Pemulihan gagal · "+(error.name||"Error");}
   },
   onRetry(path,error,delay){
    m.lastError=error.message;m.reconnects++;
@@ -207,7 +217,7 @@ async function run(state,address){
   }
  }
  async function persistVerifiedProgress(force=false){
-  if(!checkpoint||!cache||pendingCount()||cursor<=savedCursor)return;
+  if(!checkpoint||pendingCount()||cursor<=savedCursor)return;
   if(!force&&savedCursor>0&&cursor-savedCursor<16)return;
   try{
    if(await checkpoint.save(chain,cursor)){
@@ -258,14 +268,15 @@ async function run(state,address){
  storage=await cacheOpening;
  if(state.cancelled||document.hidden){storage?.close();check();}
  state.cache=storage;
- if(!cacheDisabled)cache=storage;
+ cache=storage;
  m.checkpointStatus=!storage?"IndexedDB tidak tersedia":"Memeriksa checkpoint";
  if(storage){
   try{
    const {PROOF_REVISION}=await import("./proof-revision.mjs");
    const key=await storage.proofSecret();
    lookupProof=cachedProofVerifier(storage,key,chain.id,PROOF_REVISION);
-   checkpoint=chainstateCache(storage,key,chain.id,PROOF_REVISION,gateway.base());
+   checkpointFor=base=>chainstateCache(storage,key,chain.id,PROOF_REVISION,base);
+   checkpoint=checkpointFor(gateway.base());
    if(cursor===0){
     const restored=await checkpoint.restore(chain);
     if(restored!==null){
@@ -320,7 +331,7 @@ async function run(state,address){
   if(!await sync())return false;
   await restorePending();
   // A previous backup session can leave a candidate whose parent is absent from Coin.
-  if(deferred.size&&gateway.tryBackup()){finishSync(false);return false;}
+  if(deferred.size&&await gateway.tryBackup()){finishSync(false);return false;}
   for(const row of outbox.values()){
    if(echoed.has(row.id))continue;
    let ack;

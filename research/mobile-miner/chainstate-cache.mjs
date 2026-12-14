@@ -6,6 +6,7 @@ const MAX_BYTES=4*1024*1024;
 const EMPTY_COINS=new Map();
 
 export function chainstateCache(storage,secret,genesis,revision,gateway){
+ const slot=gateway==="/api/v2/"?"chainstate":"chainstate:"+gateway;
  const domain=encoder.encode(JSON.stringify(["maxsave-mobile-chainstate-v1",genesis,revision,gateway])+"\0");
 
  async function save(chain,cursor){
@@ -26,12 +27,12 @@ export function chainstateCache(storage,secret,genesis,revision,gateway){
   const data=encoder.encode(JSON.stringify({cursor,tip:chain.tip,entries}));
   if(data.byteLength>MAX_BYTES)return false;
   const tag=await crypto.subtle.sign("HMAC",secret,concat(domain,data));
-  await storage.saveCheckpoint({data,tag});
+  await storage.saveCheckpoint({data,tag},slot);
   return true;
  }
 
  async function restore(chain){
-  const row=await storage.checkpoint();
+  const row=await storage.checkpoint(slot);
   if(!(row?.data instanceof Uint8Array)||row.data.byteLength>MAX_BYTES||
      !(row.tag instanceof ArrayBuffer)||row.tag.byteLength!==32||
      !await crypto.subtle.verify("HMAC",secret,row.tag,concat(domain,row.data)))return null;
@@ -56,5 +57,16 @@ export function chainstateCache(storage,secret,genesis,revision,gateway){
   chain.tip=tip;
   return cursor;
  }
- return {save,restore};
+ // A relay switch must retain verified local branches, including unsent work.
+ async function resume(chain){
+  const snapshot={entries:chain.entries};
+  const cursor=await restore(snapshot);
+  if(cursor===null)return null;
+  let size=chain.entries.size;
+  for(const id of snapshot.entries.keys())if(!chain.entries.has(id)&&++size>10000)return null;
+  for(const [id,entry] of snapshot.entries)if(!chain.entries.has(id))chain.entries.set(id,entry);
+  if(chain.entries.get(snapshot.tip).work>chain.entries.get(chain.tip).work)chain.tip=snapshot.tip;
+  return cursor;
+ }
+ return {save,restore,resume};
 }

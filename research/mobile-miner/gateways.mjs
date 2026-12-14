@@ -74,11 +74,11 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
  const gateways=gatewayBases(values);
  let index=0, verified=false;
  const base=()=>gateways[index];
- function select(next){index=next;verified=false;onSwitch();}
- function tryBackup(){
+ function select(next){index=next;verified=false;return onSwitch();}
+ async function tryBackup(){
   const backup=gateways.indexOf("/backup/api/v2/");
   if(base()!=="/api/v2/"||backup===-1)return false;
-  select(backup);
+  await select(backup);
   return true;
  }
 
@@ -110,7 +110,7 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
     // Never resend an uncertain write; reconcile the outbox first.
     const next=gateways.length>1?(index+1)%gateways.length:index;
     if(next!==index&&!attempted.has(next)){
-     select(next);
+     await select(next);
      onRetry(path,error,0);
      if(uncertainSubmission)return null;
      continue;

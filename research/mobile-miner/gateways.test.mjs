@@ -135,3 +135,18 @@ test("both unavailable gateways are bounded during nonretrying reads",async()=>{
   assert.deepEqual(calls,["/api/v2/status","/backup/api/v2/status"]);
  }finally{globalThis.fetch=original;}
 });
+
+test("502 waits for the backup's authenticated cursor before requesting blocks",async t=>{
+ let cursor=17;
+ const calls=[];
+ t.mock.method(globalThis,"fetch",async url=>{
+  calls.push(url);
+  if(url.startsWith("/api/"))return Response.json({}, {status:502,headers:{"X-MAXSAVE-Backup-Route":"/backup/api/v2/"}});
+  return Response.json(url.endsWith("status")?{genesis:"expected",emission_version:4,database_ok:true}:{blocks:[]});
+ });
+ const client=createGatewayClient(["/api/v2/"],{genesis:()=>"expected",cursor:()=>cursor,
+  signal:new AbortController().signal,check(){},sleep:async()=>assert.fail(),onRetry(){},
+  async onSwitch(){cursor=0;await new Promise(resolve=>setTimeout(resolve,5));cursor=2285;}});
+ await client.api("blocks",undefined,{retry:false});
+ assert.deepEqual(calls,["/api/v2/status","/backup/api/v2/status","/backup/api/v2/blocks?after=2285"]);
+});
