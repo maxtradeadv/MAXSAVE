@@ -24,6 +24,8 @@ async function run(){
   const wallet="a".repeat(64),other="b".repeat(64);
   const iMac=await signReport(mac,456000,now,webcrypto,"iMac",wallet);
   const iPhone=await signReport(phone,300000,now-3*3600,webcrypto,"iPhone",other);
+  const laptop=await createIdentity(webcrypto);
+  const macBook=await signReport(laptop,250000,now,webcrypto,"MacBook",wallet);
   const reports=[iMac,iPhone];
   const history=[];
   for(let i=0;i<72;i++){
@@ -91,7 +93,7 @@ async function run(){
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
   const origin="http://127.0.0.1:"+server.address().port;
   for(const engine of [chromium,webkit]){
-   legacyNode=false;invalidLegacy=false;
+   legacyNode=false;invalidLegacy=false;reports.splice(2);
    const browser=await engine.launch();
    try{
     const page=await browser.newPage({viewport:{width:390,height:844}});
@@ -130,10 +132,16 @@ async function run(){
     assert.equal(await page.locator("#wallet-blocks").textContent(),"—");
     const before=etagHits;
     const hashRequests=requests.filter(x=>x.startsWith("/telemetry/v1/snapshot")).length;
+    // Newly submitted device must appear on manual refresh in the same hour.
+    reports.push(macBook);
     await page.getByRole("button",{name:"Perbarui"}).click();
     await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
     assert.ok(etagHits>before);
-    assert.equal(requests.filter(x=>x.startsWith("/telemetry/v1/snapshot")).length,hashRequests);
+    assert.equal(requests.filter(x=>x.startsWith("/telemetry/v1/snapshot")).length,hashRequests+1);
+    assert.equal(await page.locator("#worker-count").textContent(),"3");
+    assert.equal(await page.locator("#worker-active").textContent(),"2");
+    assert.equal(await page.locator("#worker-hashrate").textContent(),"706 H/s");
+    assert.match(await page.locator("#worker-list").textContent(),/MacBook/);
     legacyNode=true;
     const start=requests.length;
     await page.getByRole("button",{name:"Perbarui"}).click();
