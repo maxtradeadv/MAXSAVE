@@ -152,7 +152,7 @@ async function readReports(cursor,signal){
  for(const source of sources)for(const envelope of source.valid){
   const r=envelope.report,old=byIdentity.get(r.identity);
   if(!old||r.timestamp>old.report.timestamp)byIdentity.set(r.identity,envelope);
-  else if(r.timestamp===old.report.timestamp&&JSON.stringify(r)!==JSON.stringify(old.report))conflicts.add(r.identity);
+  else if(r.timestamp===old.report.timestamp&&JSON.stringify(r,Object.keys(r).sort())!==JSON.stringify(old.report,Object.keys(old.report).sort()))conflicts.add(r.identity);
  }
  for(const identity of conflicts)byIdentity.delete(identity);
  const sorted=[...byIdentity.values()].sort((a,b)=>a.report.identity.localeCompare(b.report.identity));
@@ -248,7 +248,7 @@ async function loadFirstPage(signal){
  for(const envelope of valid)$("worker-list").append(workerRow(envelope));
  reportCursor=data.next_cursor;
  $("load-more").hidden=!reportCursor;
- $("worker-status").textContent=valid.length?"":walletFilter?"Belum ada data untuk wallet ini.":"Belum ada data perangkat.";
+ $("worker-status").textContent=valid.length?"":data.observed_identities>0?"Laporan perangkat belum dapat diverifikasi. Coba perbarui.":walletFilter?"Belum ada data untuk wallet ini.":"Belum ada data perangkat.";
  $("worker-status").hidden=valid.length>0;
 }
 async function loadMore(){

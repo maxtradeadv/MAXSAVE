@@ -111,3 +111,24 @@ test("legacy ledger verifies with and without browser Ed25519 support", async t 
   altered[0]^=1;
   await assert.rejects(next(altered),/invalid signature/);
 });
+
+test("monitor verifies signed device rates without native Ed25519", async t => {
+  const {readFile,writeFile,mkdtemp,rm}=await import("node:fs/promises");
+  const {tmpdir}=await import("node:os");
+  const {join}=await import("node:path");
+  const {pathToFileURL}=await import("node:url");
+  const {build}=await import("esbuild");
+  const dir=await mkdtemp(join(tmpdir(),"monitor-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=join(dir,"public-telemetry-mobile.mjs");
+  await writeFile(file,await readFile(new URL("../../mobile-miner/public-telemetry-mobile.mjs",import.meta.url)));
+  await build({entryPoints:[fileURLToPath(new URL("./production-policy.mjs",import.meta.url))],bundle:true,format:"esm",outfile:join(dir,"online-wallet-policy.mjs")});
+  const {createIdentity,signReport,verifyReport}=await import(pathToFileURL(file));
+  const envelope=await signReport(await createIdentity(),70201,1000,crypto,"Windows","ab".repeat(32));
+  for(const error of [new TypeError("Unrecognized name"),new DOMException("Unsupported","NotSupportedError")]){
+    const mock=t.mock.method(crypto.subtle,"importKey",async()=>{throw error});
+    assert.equal(await verifyReport(envelope,1000),true);
+    assert.equal(await verifyReport({...envelope,report:{...envelope.report,rate_milli_hs:70202}},1000),false);
+    mock.mock.restore();
+  }
+});
