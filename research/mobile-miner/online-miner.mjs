@@ -28,11 +28,13 @@ function maybePublishTelemetry(state){
  if(state.cancelled||document.hidden)return;
  const rate=state.telemetryWindow.rate();
  if(rate===null||navigator.onLine===false||!state.telemetryCadence.begin())return;
+ const generation=state.telemetryWindow.generation;
+ const isCurrent=()=>{state.telemetryWindow.observe();return !state.cancelled&&!document.hidden&&state.telemetryWindow.generation===generation;};
  void (async()=>{
   let accepted=false;
   try{
    const identity=await localDeviceIdentity();
-   if(!state.cancelled&&!document.hidden)accepted=await publishReport(identity,rate,undefined,{wallet:state.address});
+   if(isCurrent())accepted=await publishReport(identity,rate,undefined,{wallet:state.address,isCurrent});
   }catch{
    // Telemetry never interrupts mining.
   }finally{
