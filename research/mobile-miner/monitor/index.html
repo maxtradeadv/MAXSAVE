@@ -46,7 +46,7 @@
     <section class="panel" aria-labelledby="wallet-title">
       <h2 id="wallet-title">Wallet monitor</h2>
       <form id="wallet-filter">
-        <label for="mining-wallet">Nomor wallet (opsional)</label>
+        <label for="mining-wallet">Nomor wallet</label>
         <input id="mining-wallet" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Alamat wallet publik" pattern="[a-f0-9]{64}">
         <button id="wallet-search" class="primary" type="submit">Monitor</button>
       </form>
@@ -62,8 +62,8 @@
       <div class="stat"><span>Hashrate terlapor · 2 jam</span><strong id="worker-hashrate">—</strong></div>
       <ul id="worker-list" class="worker-list"></ul>
       <button id="load-more" type="button" hidden>Muat perangkat berikutnya</button>
-      <p id="worker-status" class="details" role="status">Memuat perangkat…</p>
-      <details class="details"><summary>Tentang data hashrate</summary>Hashrate dilaporkan miner, bukan hasil verifikasi jaringan atau bukti kepemilikan wallet. Jumlah perangkat adalah batas minimum yang teramati; total hashrate menggunakan relay dengan laporan terbesar. Identitas perangkat bersifat pseudonim. Penyedia relay dapat melihat IP koneksi; IP tidak disimpan dalam record telemetry.</details>
+      <p id="worker-status" class="details" role="status">Masukkan nomor wallet.</p>
+      <details class="details"><summary>Tentang data hashrate</summary>Hashrate dilaporkan miner, bukan hasil verifikasi jaringan atau bukti kepemilikan wallet. Jumlah perangkat adalah batas minimum yang teramati untuk wallet pilihan; total hashrate menggunakan relay dengan laporan terbesar. Identitas perangkat bersifat pseudonim. Penyedia relay dapat melihat IP koneksi; IP tidak disimpan dalam record telemetry.</details>
     </section>
   </main>
 </body>
