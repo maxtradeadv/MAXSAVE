@@ -152,7 +152,7 @@ class LocalPublicTelemetry:
                 self.last_prune=hour
                 # Update the hourly cache from the committed report, without a rescan.
                 if self.snapshot is not None and self.snapshot[0]==hour:
-                    _,_,rows=self.snapshot
+                    _,rows=self.snapshot
                     lo,hi=0,len(rows)
                     while lo<hi:
                         mid=(lo+hi)//2
@@ -162,7 +162,6 @@ class LocalPublicTelemetry:
                         rows[lo]=envelope
                     else:
                         rows.insert(lo,envelope)
-                    self.snapshot=(hour,now,rows)
             return 200,{"accepted":True}
         if method!="GET":return 405,{"error":"Method not allowed"}
         q=parse_qs(url.query,keep_blank_values=True,strict_parsing=True,max_num_fields=3)
@@ -178,12 +177,12 @@ class LocalPublicTelemetry:
                         self.prune(db,hour)
                         rows=[json.loads(r[0]) for r in db.execute("SELECT envelope FROM latest WHERE hour BETWEEN ? AND ? ORDER BY identity",(hour-71,hour))]
                     self.last_prune=hour
-                    self.snapshot=(hour,now,rows)
-                _,observed,rows=self.snapshot
+                    self.snapshot=(hour,rows)
+                _,rows=self.snapshot
                 selected=[e for e in rows if wallet is None or e["report"].get("wallet")==wallet]
-                active=[e for e in selected if observed-e["report"]["timestamp"]<=7200]
+                active=[e for e in selected if now-e["report"]["timestamp"]<=7200]
                 page=[e for e in selected if e["report"]["identity"]>after][:limit+1]
-                value={"schema":1,"genesis":GENESIS,"source":"miner-reported","ledger_authority":False,"retention_seconds":PUBLIC_TTL,"observed_identities":len(selected),"active_identities":len(active),"rate_milli_hs":str(sum(e["report"]["rate_milli_hs"] for e in active)),"observed_at":observed,"reports":page[:limit],"next_cursor":page[limit-1]["report"]["identity"] if len(page)>limit else None}
+                value={"schema":1,"genesis":GENESIS,"source":"miner-reported","ledger_authority":False,"retention_seconds":PUBLIC_TTL,"observed_identities":len(selected),"active_identities":len(active),"rate_milli_hs":str(sum(e["report"]["rate_milli_hs"] for e in active)),"observed_at":now,"reports":page[:limit],"next_cursor":page[limit-1]["report"]["identity"] if len(page)>limit else None}
                 if wallet is not None:value["wallet"]=wallet
                 return 200,value
         if op=="history" and set(q)=={"identity"} and TOKEN.fullmatch(q["identity"][0]):

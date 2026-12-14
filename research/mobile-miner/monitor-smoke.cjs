@@ -146,6 +146,9 @@ async function run(){
     await page.locator("#mining-wallet").fill(wallet);
     await page.getByRole("button",{name:"Monitor"}).click();
     await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+    await page.locator(".history-line").first().waitFor();
+    const iMacHistory="/telemetry/v1/history?identity="+iMac.report.identity;
+    const iMacHistoryReads=requests.filter(x=>x===iMacHistory).length;
     const before=etagHits;
     const statsRequests=requests.filter(x=>x==="/backup/api/v2/monitor-stats").length;
     const hashRequests=requests.filter(x=>x.startsWith("/telemetry/v1/snapshot")).length;
@@ -162,6 +165,8 @@ async function run(){
     assert.equal(await page.locator("#worker-active").textContent(),"2");
     assert.equal(await page.locator("#worker-hashrate").textContent(),"706 H/s");
     assert.match(await page.locator("#worker-list").textContent(),/MacBook/);
+    await page.locator(".history-line").first().waitFor();
+    assert.equal(requests.filter(x=>x===iMacHistory).length,iMacHistoryReads);
     // Reload with saved statistics and a legacy stored ETag: no conditional request.
     await page.evaluate(()=>{const key="maxsave-public-monitor-stats-v1";const saved=JSON.parse(localStorage.getItem(key));saved.etag='"'+"a".repeat(64)+'"';localStorage.setItem(key,JSON.stringify(saved));});
     await page.reload();

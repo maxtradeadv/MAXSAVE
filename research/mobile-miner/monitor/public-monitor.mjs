@@ -179,24 +179,25 @@ function workerRow(envelope){
  const rate=document.createElement("p");rate.className="worker-rate";rate.textContent=formatRateMilli(String(r.rate_milli_hs));
  const history=document.createElement("div");history.className="worker-history";history.textContent="Memuat riwayat…";
  li.append(top,identity,rate,history);
- enqueueHistory(r.identity,history,r.wallet??null);
+ enqueueHistory(r,history);
  return li;
 }
 // Limit automatic history requests to two devices at a time.
 const historyQueue=[];
+const deviceHistoryCache=new Map();
 let historyActive=0;
-function enqueueHistory(identity,container,wallet){
- historyQueue.push({identity,container,wallet});pumpHistory();
+function enqueueHistory(report,container){
+ historyQueue.push({report,container});pumpHistory();
 }
 function pumpHistory(){
  while(historyActive<2&&historyQueue.length){
   const job=historyQueue.shift();historyActive++;
-  Promise.resolve().then(()=>job.container.isConnected?loadHistory(job.identity,job.container,job.wallet):null)
+  Promise.resolve().then(()=>job.container.isConnected?loadHistory(job.report,job.container):null)
    .catch(()=>{job.container.textContent="Riwayat perangkat belum tersedia.";})
    .finally(()=>{historyActive--;pumpHistory();});
  }
 }
-async function loadHistory(identity,container,wallet){
+async function fetchDeviceSamples(identity,wallet){
  const signal=AbortSignal.timeout(15000);
  const now=Math.floor(Date.now()/1000);
  const results=await Promise.allSettled(TELEMETRY_RELAYS.map(async base=>{
@@ -222,11 +223,36 @@ async function loadHistory(identity,container,wallet){
  for(const hour of conflicts)byHour.delete(hour);
  const samples=[...byHour.values()].sort((a,b)=>a.report.timestamp-b.report.timestamp).slice(-HOURS)
   .map(envelope=>({timestamp:envelope.report.timestamp,rate:envelope.report.rate_milli_hs}));
+ return {samples,complete:results.every(x=>x.status==="fulfilled")};
+}
+async function loadHistory(report,container){
+ const {identity,wallet,timestamp}=report;
+ const key=wallet+":"+identity;
+ let cached=deviceHistoryCache.get(key);
+ if(!cached||cached.timestamp!==timestamp||cached.until<=Date.now()){
+  const entry={timestamp,until:Infinity};
+  entry.result=fetchDeviceSamples(identity,wallet).then(({samples,complete})=>{
+   // Reuse signed samples during repeated refreshes, including a brief partial result.
+   entry.until=Date.now()+(complete&&samples.some(x=>x.timestamp===timestamp)?60000:10000);
+   return samples;
+  }).catch(error=>{
+   if(deviceHistoryCache.get(key)===entry)deviceHistoryCache.delete(key);
+   throw error;
+  });
+  deviceHistoryCache.delete(key);
+  deviceHistoryCache.set(key,entry);
+  if(deviceHistoryCache.size>64)deviceHistoryCache.delete(deviceHistoryCache.keys().next().value);
+  cached=entry;
+ }
+ const samples=await cached.result;
+ if(!container.isConnected)return;
+ const end=Math.floor(Date.now()/REFRESH_MS);
+ const from=end-HOURS+1;
+ const recent=samples.filter(x=>Math.floor(x.timestamp/3600)>=from);
  const chart=document.createElement("canvas");chart.className="history-line";chart.setAttribute("aria-label","Hashrate per jam selama tiga hari");
- const byHourMap=new Map(samples.map(x=>[Math.floor(x.timestamp/3600),Number(x.rate)/1000]));
- const end=Math.floor(now/3600);
- const points=Array.from({length:HOURS},(_,i)=>byHourMap.get(end-HOURS+1+i)??null);
- const caption=document.createElement("p");caption.className="details";caption.textContent=samples.length+" sampel dari 72 jam · H/s · celah = tidak ada laporan.";
+ const byHourMap=new Map(recent.map(x=>[Math.floor(x.timestamp/3600),Number(x.rate)/1000]));
+ const points=Array.from({length:HOURS},(_,i)=>byHourMap.get(from+i)??null);
+ const caption=document.createElement("p");caption.className="details";caption.textContent=recent.length+" sampel dari 72 jam · H/s · celah = tidak ada laporan.";
  container.replaceChildren(chart,caption);
  drawLines(chart,[{values:points,color:"#73d7a1"}],["72 jam lalu","Sekarang"]);
 }
@@ -363,6 +389,7 @@ $("wallet-filter").addEventListener("submit",event=>{
  const selected=address||null;
  if(selected!==walletFilter){
   walletFilter=selected;
+  deviceHistoryCache.clear();
   clearWorkers(walletFilter?"Memuat perangkat…":"Masukkan nomor wallet.");
   clearHistory("wallet",walletFilter?"Memuat data wallet…":"Masukkan alamat wallet publik.");
  }

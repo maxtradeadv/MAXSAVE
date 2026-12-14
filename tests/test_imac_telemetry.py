@@ -147,6 +147,11 @@ class PublicDiskTelemetryTests(unittest.TestCase):
             self.assertEqual(call("submit",base,payload,"POST")[0],429)
             self.assertEqual(call("challenge",base,raw.replace(b"500000",b"600000"),"POST")[0],400)
             self.assertEqual(call("submit",base+180,payload,"POST")[0],400)
+            self.assertEqual(call("snapshot",base+7200)[1]["active_identities"],1)
+            with patch.object(store,"connection",side_effect=AssertionError("Unexpected SQLite rescan")):
+                expired=call("snapshot",base+7201)[1]
+                self.assertEqual(expired["observed_identities"],1)
+                self.assertEqual((expired["active_identities"],expired["rate_milli_hs"]),(0,"0"))
             for i in range(1,75):
                 now=base+i*3600
                 self.assertEqual(call("submit",now,submission(envelope(now),now),"POST")[0],200)
