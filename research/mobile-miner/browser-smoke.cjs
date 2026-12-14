@@ -1,8 +1,9 @@
-const {chromium,webkit}=require("playwright");
+const {chromium,webkit,firefox}=require("playwright");
 const http=require("node:http"),fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
 const root=path.resolve(process.argv[2]);
 const mime={".html":"text/html",".js":"application/javascript",".mjs":"application/javascript",".json":"application/json",".css":"text/css",".wasm":"application/wasm"};
 const server=http.createServer((req,res)=>{
+ if(req.url==="/checkpoint.html"){res.writeHead(200,{"Content-Type":"text/html"}).end("<!doctype html><title>Checkpoint</title>");return;}
  const name=req.url==="/"?"index.html":req.url.slice(1);
  if(!/^[a-zA-Z0-9_.-]+$/.test(name)){res.writeHead(404).end();return;}
  const p=path.join(root,name);
@@ -13,12 +14,15 @@ const server=http.createServer((req,res)=>{
 (async()=>{
  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
  try{
-  for(const type of [chromium,webkit]){
+  for(const type of [chromium,webkit,firefox]){
    console.log(type.name(),"starting browser smoke test");
    const browser=await type.launch({headless:true});
    let releaseBlock;
    try{
     const page=await browser.newPage({viewport:{width:390,height:844}});
+    await require("./checkpoint-browser.cjs")(page,"http://127.0.0.1:"+server.address().port);
+    console.log(type.name(),"PASS per-relay checkpoint after reload");
+    if(type===firefox)continue;
     await page.goto("http://127.0.0.1:"+server.address().port);
     assert.equal(await page.locator("#status").textContent(),"Siap");
     await page.click("#start");
