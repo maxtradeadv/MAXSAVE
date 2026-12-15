@@ -2,14 +2,14 @@
 
 const scope = self.registration.scope;
 const prefix = "maxsave-guide:" + scope + ":";
-const cacheName = prefix + "v45";
+const cacheName = prefix + "v46";
 const navigationTimeout = 2500;
 const cachedHome = new URL("./", scope).href;
 const guidePaths = [new URL(cachedHome).pathname, new URL("index.html", scope).pathname];
 const walletGuide = new URL("./#wallet-app", scope);
 const retiredWalletPaths = ["wallet", "wallet/", "wallet.html"].map(path => new URL(path, scope).pathname);
-const files = ["./", "./styles.css", "./guide-v38.js", "./languages-v34.js",
-  "./connection-v29.js", "./manifest.webmanifest",
+const files = ["./", "./styles.css", "./guide-v39.js", "./languages-v35.js",
+  "./connection-v30.js", "./manifest.webmanifest",
   "./icon-192.png", "./icon-512.png", "./coin.png"];
 
 self.addEventListener("install", (event) => {

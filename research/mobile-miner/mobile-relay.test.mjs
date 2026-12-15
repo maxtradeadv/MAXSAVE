@@ -370,3 +370,13 @@ test("backup forwards bounded peer announcements without changing Coin routes",a
   globalThis.fetch = original;
  }
 });
+
+test("Coin guide can read only the public backup status via CORS",async t=>{
+ t.mock.method(globalThis,"fetch",async()=>Response.json({database_ok:true}));
+ for(const path of ["/backup/api/v2/status","/backup/api/v2/peers","/api/v2/status"]){
+  const result=await relay.fetch(request(path),env);
+  assert.equal(result.headers.get("Access-Control-Allow-Origin"),
+    path==="/backup/api/v2/status"?"https://coin.maxsave.workers.dev":null);
+  assert.equal(result.headers.has("Access-Control-Allow-Credentials"),false);
+ }
+});

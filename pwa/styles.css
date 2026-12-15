@@ -78,3 +78,7 @@ html[dir="rtl"] h1 { letter-spacing: 0; }
 }
 .connection[data-online="true"] { color: #a9df9e; border-color: currentColor; }
 .connection[data-online="false"] { color: #efb3aa; border-color: currentColor; }
+main p, main h2, .switch button, .code button { overflow-wrap:anywhere; }
+.code pre { min-width:0; flex:1; }
+.code button { max-width:42%; }
+#relay-komunitas [download] { color:var(--accent); }
