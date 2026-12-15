@@ -30,7 +30,7 @@ jobs:
       - name: Package and smoke test the signed engine in the desktop launcher
         shell: bash
         run: |
-          trap 'tail -25 build.log | sed "s/^/::error::/"' ERR
+          trap 'tail -9 build.log | sed "s/^/::error::/"' ERR
           exec > >(tee build.log) 2>&1
           python -m pip install --only-binary=:all: pyinstaller==6.16.0 cryptography==48.0.1 websocket-client==1.9.0
           file=maxsave-engine-${{ matrix.platform }}.zip

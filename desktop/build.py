@@ -20,7 +20,7 @@ def build(downloads, output):
     if not matches_archive(data, signed_digest(name)):
         raise SystemExit("Engine digest mismatch")
     output.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         tmp = Path(tmp)
         engine = tmp / name.replace(".zip", ".verified.zip")
         engine.write_bytes(data)
@@ -36,7 +36,7 @@ def build(downloads, output):
             cmd += ["--add-data", f"{ROOT/path}:{target}"]
         for module in ("public-telemetry","public-telemetry-history","public-telemetry-https"):
             cmd += ["--add-data", f"{ROOT}/research/mobile-miner/{module}.py:."]
-        subprocess.run(cmd+["desktop/entry.py"], cwd=ROOT, check=True)
+        subprocess.run(cmd+[str(ROOT/"desktop/entry.py")], cwd=ROOT, check=True)
         exe = tmp/"dist"/("MAXSAVE.exe" if sys.platform=="win32" else "MAXSAVE")
         for args in (["--self-test"], ["--help"], ["relay","--help"]):
             subprocess.run([str(exe),*args], cwd=tmp, check=True, timeout=90)
