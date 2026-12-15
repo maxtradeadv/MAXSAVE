@@ -7,7 +7,7 @@ import {onlineWalletPolicy} from "./online-wallet-policy.mjs";
 import {openCache,OUTBOX_LIMIT} from "./block-cache.mjs";
 import {dualAllowed,keepDual,proofPair} from "./worker-policy.mjs";
 import {replayPair} from "./parallel-replay.mjs";
-import {GATEWAY_BASES,createGatewayClient,readGatewayJSON} from "./gateways.mjs";
+import {GATEWAY_BASES,compareBranch,createGatewayClient,readGatewayJSON} from "./gateways.mjs";
 import {chainstateCache,reuseVerifiedHistory} from "./chainstate-cache.mjs";
 import {cachedProofVerifier} from "./proof-cache.mjs";
 import {createProofWorker} from "./proof-worker-client.mjs";
@@ -99,6 +99,7 @@ async function run(state,address){
  const check=()=>{if(state.cancelled||document.hidden)throw Error("Stopped");};
  let seq=0,worker=null,chain,cursor=0,cache=null,nextSync=0,retryDelay=SYNC_INTERVAL_MS;
  const m=state.metrics,ownBlocks=new Set();
+ let nextComparison=0,branchAnchor=null;
  let checkpointFor=null,pendingPayload=null,storage=null,online=false;
  const outbox=new Map(),deferred=new Map(),echoed=new Set(),acknowledged=new Set();
  const pendingCount=()=>outbox.size+deferred.size;
@@ -108,6 +109,7 @@ async function run(state,address){
   genesis:()=>chain.id, cursor:()=>cursor, signal:state.abort.signal, check, sleep,
   async onSwitch(){
    // Sequence numbers and cached frames belong to one gateway's journal.
+   if(gateway.base()==="/backup/api/v2/")nextComparison=performance.now()+30000;
    cursor=0;savedCursor=0;warm=null;pendingPayload=null;
    // Raw frames and outbox acknowledgements remain primary-only.
    cache=gateway.base()===GATEWAY_BASES[0]?storage:null;
@@ -242,7 +244,34 @@ async function run(state,address){
   // Keep a previously saved balance until the session has a verified tip.
   if(online||chain.tip!==chain.id)report();
  }
+ async function compareRelays(){
+  if(!gateway.hasBridge()||performance.now()<nextComparison)return;
+  nextComparison=performance.now()+30000;
+  if(gateway.base()!=="/api/v2/")return;
+  const before=chain.entries.size;
+  try{
+   // Bound catch-up per round, continuing from the last locally accepted ID.
+   for(let i=0;i<16;i++){
+    const page=await compareBranch(chain,gateway.probe,now,check,branchAnchor??chain.tip);
+    branchAnchor=page.anchor;
+    if(!page.more)break;
+    if(i===15)nextComparison=0;
+   }
+  }catch(error){
+   check();
+   branchAnchor=null;
+   console.warn("Secondary relay comparison unavailable",error.name);
+  }
+  if(chain.entries.size!==before){
+   pendingPayload=null;
+   // Include verified alternate entries even if Coin's cursor did not advance.
+   if(cursor>0)savedCursor=0;
+  }
+ }
  async function sync(){
+  if(gateway.hasBridge()&&gateway.base()==="/backup/api/v2/"&&performance.now()>=nextComparison){
+   try{await gateway.tryPrimary();}catch{check();nextComparison=performance.now()+30000;}
+  }
   for(;;){
    check();
    const result=await api("blocks",undefined,{retry:false});
@@ -268,6 +297,7 @@ async function run(state,address){
    });
    await persistVerifiedProgress();
   }
+  await compareRelays();
   check();finishSync(true);
   await persistVerifiedProgress(true);
   const retained=new HeaderChain(chain.id,verifyProof,verifyLedger);retained.entries=new Map(chain.entries);retained.tip=chain.tip;warm={chain:retained,cursor,gateway:gateway.base()};
@@ -365,6 +395,7 @@ async function run(state,address){
     ack=await api("blocks",{type:"block",genesis:chain.id,emission_version:4,data:row.data},{retry:false});
    }catch(error){
     // A gateway missing the parent cannot relay this block yet. Keep it locally.
+    if(error.status===409&&await gateway.tryBackup()){finishSync(false);return false;}
     if(error.message!=="Relay HTTP 409"&&error.message!=="Relay HTTP 507")throw error;
     break;
    }

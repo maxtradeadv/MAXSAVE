@@ -189,3 +189,68 @@ test("healthy backup skips a failing primary on reopen, expires and cannot injec
  assert.equal(retries,1);
  assert.equal(store.size,0);
 });
+
+test("healthy primary and alternate forks compete by locally verified work only",async()=>{
+ const {compareBranch}=await import("./gateways.mjs");
+ const {HeaderChain,bytes,concat,sha,unhex,hex,GENESIS_TIME}=await import("./header-chain.mjs");
+ const {nextLedger}=await import("./ledger.mjs");
+ const chain=await HeaderChain.create(async()=>new Uint8Array(32),nextLedger);
+ const enc=new TextEncoder(),payload=enc.encode(JSON.stringify(["a".repeat(64),0,[]]));
+ const now=()=>GENESIS_TIME+900n;
+ async function block(parent,n){
+  const raw=concat(enc.encode("MSVPOW02"),unhex(parent),await sha(payload),
+   bytes((await chain.context(parent)).target,32),bytes(GENESIS_TIME+BigInt(n),8),bytes(BigInt(n),8));
+  return {id:hex(await sha(await sha(raw))),data:Buffer.from(concat(raw,payload)).toString("base64")};
+ }
+ const page=(common,b)=>async path=>{
+  assert.ok(path.includes("id="+common));
+  return {genesis:chain.id,common,blocks:[b],tip:b.id,cumulative_work:"999999999999999",local_height:999999};
+ };
+ const a=await block(chain.id,1),b=await block(chain.id,2);
+ await compareBranch(chain,page(chain.id,a),now,()=>{});
+ await compareBranch(chain,page(chain.id,b),now,()=>{});
+ assert.equal(chain.tip,a.id);
+ const c=await block(b.id,3);
+ chain.hash=async()=>new Uint8Array(32).fill(255);
+ await assert.rejects(compareBranch(chain,page(b.id,c),now,()=>{},b.id),/invalid proof/);
+ assert.equal(chain.tip,a.id);
+ chain.hash=async()=>new Uint8Array(32);
+ await compareBranch(chain,page(b.id,c),now,()=>{},b.id);
+ assert.equal(chain.tip,c.id);
+ await assert.rejects(compareBranch(chain,page(chain.id,c),now,()=>{}),/linkage/);
+});
+
+test("shorter branch with higher work wins across locator pages",async()=>{
+ const {compareBranch}=await import("./gateways.mjs");
+ const {HeaderChain,bytes,concat,sha,unhex,GENESIS_TIME}=await import("./header-chain.mjs");
+ const {nextLedger}=await import("./ledger.mjs");
+ const digest=async()=>new Uint8Array(32);
+ const local=await HeaderChain.create(digest,nextLedger);
+ const peer=await HeaderChain.create(digest,nextLedger);
+ const payload=new TextEncoder().encode(JSON.stringify(["a".repeat(64),0,[]]));
+ const now=()=>GENESIS_TIME+15000n;
+ async function build(chain,length,seconds){
+  const frames=[];
+  for(let i=1;i<=length;i++){
+   const raw=concat(new TextEncoder().encode("MSVPOW02"),unhex(chain.tip),await sha(payload),
+    bytes((await chain.context(chain.tip)).target,32),bytes(GENESIS_TIME+BigInt(i*seconds),8),bytes(BigInt(i),8));
+   const {id}=await chain.accept(raw,payload,now());
+   frames.push({id,data:Buffer.from(concat(raw,payload)).toString("base64")});
+  }
+  return frames;
+ }
+ await build(local,63,180);
+ const old=local.entries.get(local.tip);
+ const frames=await build(peer,61,15);
+ const read=async path=>{
+  const ids=new URLSearchParams(path.split("?")[1]).getAll("id");
+  const common=ids.find(id=>peer.entries.has(id));
+  const after=peer.entries.get(common).height;
+  return {common,genesis:peer.id,tip:peer.tip,blocks:frames.slice(after,after+8)};
+ };
+ let progress;
+ do{progress=await compareBranch(local,read,now,()=>{},progress?.anchor);}while(progress.more);
+ assert.equal(local.tip,peer.tip);
+ assert.ok(local.entries.get(local.tip).height<old.height);
+ assert.ok(local.entries.get(local.tip).work>old.work);
+});

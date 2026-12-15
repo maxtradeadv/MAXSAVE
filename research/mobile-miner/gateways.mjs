@@ -1,3 +1,4 @@
+import {decode,hex,sha} from "./header-chain.mjs";
 // Operators may add independently operated, CORS-enabled HTTPS API bases.
 // The relative endpoint preserves the existing preview deployment.
 export const GATEWAY_BASES = ["/api/v2/"];
@@ -152,5 +153,53 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
    delay=Math.min(delay*2,30000);
   }
  }
- return {base,api,tryBackup,resumeRelay,synced};
+ // Only use the explicitly advertised same-origin bridge. Never POST here.
+ async function probe(route){
+  const other=base()==="/api/v2/"?"/backup/api/v2/":"/api/v2/";
+  if(!gateways.includes(other))throw Error("No alternate relay");
+  const ctl=new AbortController(),abort=()=>ctl.abort();
+  check();
+  signal.addEventListener("abort",abort,{once:true});
+  const timer=setTimeout(abort,4000);
+  try{
+   return await requestGateway(other,route,{signal:ctl.signal,genesis:genesis(),verified:true,markVerified(){}});
+  }finally{clearTimeout(timer);signal.removeEventListener("abort",abort);}
+ }
+ async function tryPrimary(){
+  if(base()!=="/backup/api/v2/"||gateways[0]!=="/api/v2/")return false;
+  await probe("status");
+  await select(0);
+  return true;
+ }
+ return {base,api,tryBackup,resumeRelay,synced,probe,tryPrimary,
+  hasBridge:()=>gateways.includes("/backup/api/v2/")&&gateways[0]==="/api/v2/"};
+}
+
+// A locator is a bandwidth hint, never a journal cursor or a work claim.
+export async function compareBranch(chain,read,now,check,anchor=chain.tip){
+ if(!chain.entries.has(anchor))anchor=chain.tip;
+ const ids=[];
+ for(let h=chain.entries.get(anchor).height;h>0&&ids.length<11;){
+  ids.push(chain.ancestor(anchor,h).id);
+  h-=2**(ids.length-1);
+ }
+ ids.push(chain.id);
+ const page=await read("branch?"+ids.map(id=>"id="+id).join("&"));
+ check();
+ if(page?.genesis!==chain.id||!ids.includes(page.common)||!Array.isArray(page.blocks)||
+    page.blocks.length>8||typeof page.tip!=="string"||!/^[a-f0-9]{64}$/.test(page.tip))throw Error("Invalid branch page");
+ let parent=page.common;
+ for(const row of page.blocks){
+  if(typeof row?.data!=="string"||row.data.length>87600)throw Error("Invalid branch frame");
+  const bytes=Uint8Array.from(atob(row.data),x=>x.charCodeAt(0));
+  const raw=bytes.slice(0,120);
+  if(decode(raw).parent!==parent||hex(await sha(await sha(raw)))!==row.id)throw Error("Invalid branch linkage");
+  check();
+  // Same proof, payload, ledger and cumulative work checks as primary sync.
+  await chain.accept(raw,bytes.slice(120),now());
+  check();
+  parent=row.id;
+ }
+ if(parent!==page.tip&&!page.blocks.length)throw Error("Incomplete branch page");
+ return {anchor:parent,more:parent!==page.tip};
 }
