@@ -82,7 +82,7 @@ jobs:
             if [[ "$attempt" == 6 ]]; then exit 1; fi
             sleep 3
           done
-          for asset in connection-v30.js guide-v39.js languages-v35.js sw.js MAXSAVE-relay-macOS.command MAXSAVE-relay-Linux.sh MAXSAVE-relay-Windows.ps1; do
+          for asset in connection-v30.js guide-v39.js languages-v36.js sw.js MAXSAVE-relay-macOS.command MAXSAVE-relay-Linux.sh MAXSAVE-relay-Windows.ps1; do
             curl --fail --location --retry 3 --max-time 20 "https://coin.maxsave.workers.dev/$asset" -o "$RUNNER_TEMP/$asset"
             cmp "pwa/$asset" "$RUNNER_TEMP/$asset"
           done
