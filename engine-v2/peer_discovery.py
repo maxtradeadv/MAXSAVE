@@ -77,6 +77,7 @@ class CommunityDiscovery:
     def __init__(self, genesis, own_url=None, *, cache_path=None):
         self.network = genesis.hex()
         self.genesis = genesis
+        self.publication = None
         self.own_url = public_peer_url(own_url) if own_url else None
         self.confirmed = {}
         self.offers = {}
@@ -133,8 +134,11 @@ class CommunityDiscovery:
         now = monotonic()
         return tuple(url for url, expiry in self.confirmed.items() if expiry > now)
 
+    def publishing(self):
+        return self.own_url and (self.publication is None or self.publication.is_set())
+
     def advertise(self):
-        return {"genesis": self.network, "peers": ([self.own_url] if self.own_url else []) + list(self.known())}
+        return {"genesis": self.network, "peers": ([self.own_url] if self.publishing() else []) + list(self.known())}
 
     def poll(self, roots=(), *, announce=False):
         roots = tuple(roots)
@@ -186,7 +190,7 @@ class CommunityDiscovery:
             if source == self.own_url or source in sources:
                 continue
             sources.add(source)
-            if announce and self.own_url:
+            if announce and self.publishing():
                 try:
                     public_json(source,"peers",{"genesis": self.network, "url": self.own_url})
                 except (OSError, ValueError, RecursionError):

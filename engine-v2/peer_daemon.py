@@ -1,6 +1,7 @@
 """Native archive peer with optional community discovery and public HTTPS."""
 import argparse
 from contextlib import ExitStack
+from threading import Event
 from pathlib import Path
 import sys,time
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -55,18 +56,22 @@ def main():
             with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=True,checkpoint=runtime_checkpoint(a.data_dir/"chainstate",a.native,a.secure_resume),checkpoint_interval=32 if a.secure_resume else 0) as journal:
                 with ExitStack() as services:
                     server = services.enter_context(PeerService((a.lan_bind or "127.0.0.1",a.port),journal,GENESIS,lan_client=a.lan_client))
+                    online = Event()
                     try:
-                        public_url = services.enter_context(publish_funnel(a.port, a.funnel_port)) if a.publish_funnel else None
+                        public_url = services.enter_context(publish_funnel(a.port, a.funnel_port, online)) if a.publish_funnel else None
                     except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
                         p.error(str(exc))
                     discovery = (CommunityDiscovery(GENESIS, public_url,
                                                     cache_path=a.data_dir/"peer-discovered-v2.json") if discover else None)
+                    if public_url:
+                        discovery.publication = online
                     server.discovery = discovery
                     print("Research peer listening on %s:%d; allowed client %s"%(a.lan_bind or "127.0.0.1",a.port,a.lan_client or "loopback"),flush=True)
                     if public_url:
                         print(f"Community relay · {public_url}", flush=True)
                     server.timeout=0.5
                     next_poll=0.0
+                    last_ready=None
                     try:
                         while True:
                             server.handle_request()
@@ -83,7 +88,8 @@ def main():
                                     if client is not None:
                                         ready += client.sync(journal,int(time.time()),max_pages=2)
                                         server.import_packages(client.packages())
-                                if journal.chain.tip!=before:
+                                if journal.chain.tip!=before or ready!=last_ready:
+                                    last_ready=ready
                                     entry=journal.chain.entries[journal.chain.tip]
                                     print("Peer sync · height %d · tip %s · caught-up sources %d"%(entry.height,entry.block_id.hex(),ready),flush=True)
                                 next_poll=time.monotonic()+5

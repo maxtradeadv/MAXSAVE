@@ -72,3 +72,19 @@ With Coin and iMac disabled only in staging, restart C and check that it
 revalidates the cached address for B, then verify block and payment delivery.
 To test a brand-new C during the same outage, add B to a reachable seed
 directory before the test.
+
+## Recovery and split DNS
+
+After a successful launch, keep the relay terminal open. The supervisor checks
+the foreground child and the route every ten seconds. If either disappears it
+suspends announcements and retries with delays from 5 to 120 seconds. It will
+not take another service's port or follow a changed Tailscale hostname. Stop
+a manually launched Funnel on the selected port before running this daemon.
+
+For automatically discovered machine.tailnet.ts.net hosts only, when the
+system returns a Tailscale address and no public address, the client sends
+the hostname to Google Public DNS over HTTPS for IPv4 addresses. This exposes
+the hostname and client connection IP to that resolver. Only public results
+are dialed, with TLS verification against the original hostname. Explicit
+operator URLs still use system DNS. The fallback does not imply trust in
+a peer's chain.

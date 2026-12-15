@@ -188,3 +188,50 @@ class CommunityPeerNetworkTests(unittest.TestCase):
             with publish_funnel(18445,443):
                 self.fail("would replace an existing Serve route")
             spawn.assert_not_called()
+
+    def test_magicdns_fallback_pins_public_ip_only(self):
+        host = "node.tail123.ts.net"
+        rows = [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("100.64.42.7",8443))]
+        with patch("peer_v2.socket.getaddrinfo",return_value=rows), \
+                patch("peer_v2.HTTPSConnection") as dns, patch("peer_v2.socket.socket") as sock:
+            response = dns.return_value.getresponse.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = json.dumps({"Status":0,"Answer":[
+                {"type":1,"data":ip,"TTL":30} for ip in ("127.0.0.1","100.64.42.7","1.1.1.1")
+            ]}).encode()
+            with self.assertRaises(OSError):
+                connect_public(("node.example",8443),4)
+            dns.assert_not_called()
+            for _ in range(2):
+                connect_public((host,8443),4)
+            self.assertEqual(dns.call_count,1)
+            self.assertEqual(sock.return_value.connect.call_count,2)
+            sock.return_value.connect.assert_called_with(("1.1.1.1",8443))
+            sock.reset_mock()
+            response.read.return_value=b'{"Status":0,"Answer":[{"type":1,"data":"192.168.1.1"}]}'
+            with self.assertRaises(OSError):
+                connect_public(("other.tail123.ts.net",8443),4)
+            sock.assert_not_called()
+
+    def test_funnel_eof_backoff_and_recovery(self):
+        import peer_funnel
+        from threading import Event
+        online = Event()
+        online.set()
+        discovery=CommunityDiscovery(GENESIS,HOSTED)
+        discovery.publication=online
+        stop=MagicMock()
+        checks=[]
+        def wait(delay):
+            checks.append((delay,discovery.advertise()["peers"]))
+            return len(checks)==4
+        stop.wait.side_effect=wait
+        old,failed,new=MagicMock(),MagicMock(),MagicMock()
+        failed.__enter__.side_effect=OSError("offline")
+        new.__enter__.return_value=(HOSTED,lambda:True)
+        with patch.object(peer_funnel,"_session",side_effect=[failed,new]):
+            peer_funnel._supervise(18449,8443,stop,online,old,HOSTED,lambda:False)
+        self.assertEqual(checks,[(10,[HOSTED]),(5,[]),(10,[]),(10,[HOSTED])])
+        old.__exit__.assert_called_once()
+        new.__exit__.assert_called_once()
+        self.assertFalse(online.is_set())
