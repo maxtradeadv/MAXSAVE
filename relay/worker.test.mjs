@@ -93,3 +93,19 @@ test("coin worker exposes independent public telemetry without credentials and w
  assert.equal(preflight.status,204);
  assert.equal(preflight.headers.get("Access-Control-Allow-Methods"),"GET,POST,OPTIONS");
 });
+
+test("online status uses a single tail lookup on every poll",async()=>{
+ let reads=0;
+ const sql={exec(query){
+  if(query.startsWith("CREATE TABLE"))return;
+  assert.equal(query,"SELECT seq FROM cache ORDER BY seq DESC LIMIT 1");
+  reads++;
+  return {toArray:()=>[{seq:2222}]};
+ }};
+ const relay=new DiscoveryRelay({storage:{sql}},{});
+ for(let i=0;i<10;i++){
+  const status=await (await relay.fetch(new Request("https://coin.example/api/v2/status"))).json();
+  assert.equal(status.cached_blocks,2222);
+ }
+ assert.equal(reads,10);
+});

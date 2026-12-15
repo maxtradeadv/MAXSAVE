@@ -50,11 +50,15 @@ test("signed payment crosses local HTTP relay into independent miner",async()=>{
 });
 
 test("online relay accepts 4096 frames and serves them when full", async () => {
-  const mf = new Miniflare({
+  const dir=await mkdtemp(join(tmpdir(),"maxsave-frame-count-"));
+  const start=()=>new Miniflare({
+    durableObjectsPersist:dir,
     modules: true, scriptPath: "relay/worker.mjs", compatibilityDate: "2026-08-06",
     durableObjects: {RELAY: {className: "DiscoveryRelay", useSQLite: true}},
   });
+  let mf=start();
   const base = "http://localhost/api/v2/";
+  const count=async()=> (await (await mf.dispatchFetch(base+"status")).json()).cached_blocks;
   const sha = bytes => createHash("sha256").update(bytes).digest();
   const genesis = sha("MAXSAVE-v2-public-preview:randomx-v2:annual-2pct:60s").toString("hex");
   const payloadDigest = sha(Buffer.alloc(0));
@@ -65,6 +69,7 @@ test("online relay accepts 4096 frames and serves them when full", async () => {
   let parent = genesis;
   let lastAccepted;
   try {
+    assert.equal(await count(),0);
     for (let seq = 1; seq <= 4097; seq++) {
       // Synthetic frames exercise relay admission without mining consensus blocks.
       const header = Buffer.alloc(120);
@@ -83,6 +88,15 @@ test("online relay accepts 4096 frames and serves them when full", async () => {
         parent = sha(sha(header)).toString("hex");
         assert.equal(result.id, parent);
         lastAccepted = body;
+        if(seq===1 || seq===2222){
+          assert.equal((await post(body)).status,200);
+          assert.equal(await count(),seq);
+          if(seq===2222){
+            await mf.dispose();
+            mf=start();
+            assert.equal(await count(),seq);
+          }
+        }
       }
     }
     assert.equal((await post(lastAccepted)).status, 200);
@@ -97,5 +111,6 @@ test("online relay accepts 4096 frames and serves them when full", async () => {
     assert.deepEqual(end.blocks, []);
   } finally {
     await mf.dispose();
+    await rm(dir,{recursive:true,force:true});
   }
 });
