@@ -54,16 +54,16 @@
       <figure class="timeline"><figcaption class="chart-legend"><span class="blocks-key">Blok wallet</span><span class="reward-key">Reward wallet (MSV)</span></figcaption><canvas id="wallet-chart" aria-label="Grafik blok dan reward wallet"></canvas><p id="wallet-chart-status" class="details">Masukkan alamat wallet publik.</p></figure>
     </section>
     <section class="panel" aria-labelledby="workers-title">
-      <h2 id="workers-title">Hashrate per perangkat · 72 jam</h2>
-      <div class="stat-grid">
-        <div class="stat"><span>Perangkat teramati · 72 jam</span><strong id="worker-count">—</strong></div>
-        <div class="stat"><span>Aktif · laporan ≤2 jam</span><strong id="worker-active">—</strong></div>
+      <div class="section-head"><h2 id="workers-title">Hashrate per perangkat</h2><span class="worker-period">72 jam</span></div>
+      <div class="worker-summary">
+        <div>Perangkat<strong id="worker-count">—</strong></div>
+        <div>Aktif<strong id="worker-active">—</strong></div>
+        <div>Total aktif<strong id="worker-hashrate">—</strong></div>
       </div>
-      <div class="stat"><span>Hashrate terlapor · 2 jam</span><strong id="worker-hashrate">—</strong></div>
       <ul id="worker-list" class="worker-list"></ul>
       <button id="load-more" type="button" hidden>Muat perangkat berikutnya</button>
       <p id="worker-status" class="details" role="status">Masukkan nomor wallet.</p>
-      <details class="details"><summary>Tentang data hashrate</summary>Hashrate dilaporkan miner, bukan hasil verifikasi jaringan atau bukti kepemilikan wallet. Jumlah perangkat adalah batas minimum yang teramati untuk wallet pilihan; total hashrate menggunakan relay dengan laporan terbesar. Identitas perangkat bersifat pseudonim. Penyedia relay dapat melihat IP koneksi; IP tidak disimpan dalam record telemetry.</details>
+      <details class="details"><summary>Tentang data hashrate</summary>Kurva per jam dari kiri ke kanan. Jam kosong ditampilkan nol. Skala tiap perangkat mengikuti puncaknya. Angka pada kartu adalah laporan terakhir. Aktif berarti ada laporan dalam 2 jam terakhir. Ketuk kartu untuk melihat ID dan waktu. Hashrate dilaporkan miner, bukan hasil verifikasi jaringan atau bukti kepemilikan wallet. Jumlah perangkat adalah batas minimum yang teramati untuk wallet pilihan; total hashrate menggunakan relay dengan laporan terbesar. Identitas perangkat bersifat pseudonim. Penyedia relay dapat melihat IP koneksi; IP tidak disimpan dalam record telemetry.</details>
     </section>
   </main>
 </body>

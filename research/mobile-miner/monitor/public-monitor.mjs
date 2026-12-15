@@ -24,7 +24,7 @@ async function fetchTelemetry(path,signal){
 
 // Native Canvas only; no animation, external dependencies, or proof replay.
 function drawLines(canvas,series,labels=["Awal","Sekarang"]){
- const width=Math.max(240,Math.min(860,canvas.clientWidth||320)),height=canvas.classList.contains("history-line")?110:220;
+ const width=Math.max(240,Math.min(860,canvas.clientWidth||320)),height=220;
  const dpr=Math.min(window.devicePixelRatio||1,2);canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
  const ctx=canvas.getContext("2d");if(!ctx)return;ctx.scale(dpr,dpr);
  const left=44,right=series.length>1?width-44:width-10,top=12,bottom=height-24;
@@ -167,37 +167,62 @@ async function readReports(cursor,signal){
    next_cursor:more&&page.length?page.at(-1).report.identity:null},valid};
 }
 function workerRow(envelope){
- const r=envelope.report,now=Math.floor(Date.now()/1000);
- const li=document.createElement("li");li.className="worker-row";
- const top=document.createElement("div");top.className="worker-top";
+ const r=envelope.report,active=Math.floor(Date.now()/1000)-r.timestamp<=ONLINE;
+ const li=document.createElement("li");li.className="worker-row";li.dataset.active=String(active);
+ const details=document.createElement("details"),top=document.createElement("summary");top.className="worker-top";
  const name=document.createElement("strong");name.textContent=r.device;
- const state=document.createElement("span");state.className="worker-state";
- const active=now-r.timestamp<=ONLINE;
- state.textContent=active?"Aktif · laporan ≤2 jam":"Riwayat · "+dateTime.format(r.timestamp*1000)+" WIB";
- state.dataset.active=String(active);
- top.append(name,state);
- const identity=document.createElement("p");identity.className="worker-identity";identity.textContent="Perangkat "+r.identity.slice(0,12)+"…";
- const rate=document.createElement("p");rate.className="worker-rate";rate.textContent=formatRateMilli(String(r.rate_milli_hs));
- const history=document.createElement("div");history.className="worker-history";history.textContent="Memuat riwayat…";
- li.append(top,identity,rate,history);
- enqueueHistory(r.identity,history,r.wallet??null);
+ const state=document.createElement("span");state.className="worker-state";state.textContent=active?"Aktif":"Riwayat";
+ const rate=document.createElement("span");rate.className="worker-rate";rate.textContent=formatRateMilli(String(r.rate_milli_hs));
+ const history=document.createElement("span");history.className="worker-history";history.textContent="Memuat…";
+ top.append(name,state,rate,history);
+ const info=document.createElement("p");info.className="worker-info";
+ info.textContent=r.identity.slice(0,12)+"… · "+dateTime.format(r.timestamp*1000)+" WIB";
+ details.append(top,info);li.append(details);
+ enqueueHistory(envelope,history);
  return li;
+}
+
+// One static path. Bound each tangent by both adjacent slopes so peaks stay
+// within the samples and missing hours never dip below the zero baseline.
+function sparkline(points){
+ const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+ svg.setAttribute("class","history-line");
+ svg.setAttribute("viewBox","0 0 710 64");
+ svg.setAttribute("preserveAspectRatio","none");
+ svg.setAttribute("role","img");
+ svg.setAttribute("aria-label","Hashrate 72 jam · jam tanpa laporan ditampilkan nol");
+ const peak=Math.max(0.001,...points);
+ const y=points.map(v=>60-55*v/peak);
+ const slopes=y.map((v,i)=>{
+  const a=v-y[i-1],b=y[i+1]-v;
+  return a*b>0?2*a*b/(a+b):0;
+ });
+ let d="M0 "+y[0].toFixed(2);
+ for(let i=1;i<y.length;i++){
+  const x=i*10;
+  d+=" C"+(x-7)+" "+(y[i-1]+slopes[i-1]*0.3).toFixed(2)+" "+(x-3)+" "+(y[i]-slopes[i]*0.3).toFixed(2)+" "+x+" "+y[i].toFixed(2);
+ }
+ const line=document.createElementNS(svg.namespaceURI,"path");
+ line.setAttribute("d",d);line.setAttribute("vector-effect","non-scaling-stroke");
+ svg.append(line);
+ return svg;
 }
 // Limit automatic history requests to two devices at a time.
 const historyQueue=[];
 let historyActive=0;
-function enqueueHistory(identity,container,wallet){
- historyQueue.push({identity,container,wallet});pumpHistory();
+function enqueueHistory(latest,container){
+ historyQueue.push({latest,container});pumpHistory();
 }
 function pumpHistory(){
  while(historyActive<2&&historyQueue.length){
   const job=historyQueue.shift();historyActive++;
-  Promise.resolve().then(()=>job.container.isConnected?loadHistory(job.identity,job.container,job.wallet):null)
+  Promise.resolve().then(()=>job.container.isConnected?loadHistory(job.latest,job.container):null)
    .catch(()=>{job.container.textContent="Riwayat perangkat belum tersedia.";})
    .finally(()=>{historyActive--;pumpHistory();});
  }
 }
-async function loadHistory(identity,container,wallet){
+async function loadHistory(latest,container){
+ const {identity,wallet,timestamp}=latest.report;
  const signal=AbortSignal.timeout(15000);
  const now=Math.floor(Date.now()/1000);
  const results=await Promise.allSettled(TELEMETRY_RELAYS.map(async base=>{
@@ -220,16 +245,13 @@ async function loadHistory(identity,container,wallet){
   if(!old)byHour.set(hour,envelope);
   else if(old.signature!==envelope.signature)conflicts.add(hour);
  }
+ // The verified device report can arrive before the hourly archive.
+ const latestHour=Math.floor(timestamp/3600);
+ if(!byHour.has(latestHour))byHour.set(latestHour,latest);
  for(const hour of conflicts)byHour.delete(hour);
- const samples=[...byHour.values()].sort((a,b)=>a.report.timestamp-b.report.timestamp).slice(-HOURS)
-  .map(envelope=>({timestamp:envelope.report.timestamp,rate:envelope.report.rate_milli_hs}));
- const chart=document.createElement("canvas");chart.className="history-line";chart.setAttribute("aria-label","Hashrate per jam selama tiga hari");
- const byHourMap=new Map(samples.map(x=>[Math.floor(x.timestamp/3600),Number(x.rate)/1000]));
  const end=Math.floor(now/3600);
- const points=Array.from({length:HOURS},(_,i)=>byHourMap.get(end-HOURS+1+i)??null);
- const caption=document.createElement("p");caption.className="details";caption.textContent=samples.length+" sampel dari 72 jam · H/s · celah = tidak ada laporan.";
- container.replaceChildren(chart,caption);
- drawLines(chart,[{values:points,color:"#73d7a1"}],["72 jam lalu","Sekarang"]);
+ const points=Array.from({length:HOURS},(_,i)=>(byHour.get(end-HOURS+1+i)?.report.rate_milli_hs??0)/1000);
+ container.replaceChildren(sparkline(points));
 }
 function clearWorkers(message){
  historyQueue.length=0;seen.clear();reportCursor=null;$("worker-list").replaceChildren();

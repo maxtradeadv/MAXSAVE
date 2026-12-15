@@ -109,26 +109,33 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .device-history th, .device-history td { padding:8px 4px; border-bottom:1px solid var(--border); overflow-wrap:anywhere; text-align:left; }
 .device-history th:not(:first-child), .device-history td:not(:first-child) { text-align:right; }
 
-.worker-list { list-style:none; padding:0; margin:16px 0 0; display:grid; gap:10px; }
-.worker-row { min-width:0; padding:12px; border:1px solid var(--border); border-radius:9px; background:var(--field); }
-.worker-top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-.worker-top strong { color:var(--text); }
-.worker-state { color:var(--muted); font-size:.75rem; text-align:right; }
-.worker-state[data-active="true"] { color:var(--blocks); }
-.worker-identity,.worker-rate { margin:4px 0 0; font-size:.875rem; overflow-wrap:anywhere; }
-.worker-identity { color:var(--muted); }
-.worker-rate { color:var(--accent); font-weight:700; font-variant-numeric:tabular-nums; }
-.worker-actions { display:flex; justify-content:flex-end; margin-top:8px; }
-.worker-actions button { min-height:36px; font-size:.8125rem; }
-.worker-history { margin-top:10px; padding-top:10px; border-top:1px solid var(--border); }
-.history-bars { height:64px; display:grid; grid-template-columns:repeat(72,minmax(1px,1fr)); align-items:end; gap:1px; overflow:hidden; }
-.history-bar { min-width:1px; background:var(--blocks); border-radius:2px 2px 0 0; }
-.history-gap { min-width:1px; background:var(--border); opacity:.5; }
+.worker-period { color:var(--accent); font-size:.8rem; white-space:nowrap; }
+.worker-summary { display:grid; grid-template-columns:1fr 1fr 1.65fr; margin:18px 0; text-align:center; font-size:.8rem; color:var(--muted); }
+.worker-summary div+div { border-left:1px solid var(--border); }
+.worker-summary strong { display:block; font-size:clamp(.97rem,4vw,1.35rem); color:var(--text); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+#worker-active { color:var(--blocks); }
+#worker-hashrate { color:var(--accent); }
+.worker-list { list-style:none; padding:0; margin:0; display:grid; gap:10px; }
+.worker-row { min-width:0; background:var(--field); border:1px solid #89754b; border-radius:10px; overflow:hidden; }
+.worker-top { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:6px; padding:10px 13px 5px; list-style:none; cursor:pointer; }
+.worker-top::-webkit-details-marker { display:none; }
+.worker-top:focus-visible { outline:2px solid var(--accent); outline-offset:-3px; }
+.worker-top strong,.worker-rate { font-size:clamp(.95rem,3.9vw,1.15rem); line-height:1.3; }
+.worker-state { font-size:.69rem; color:var(--blocks); }
+.worker-state::before { content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;vertical-align:middle;margin-right:4px; }
+.worker-rate { color:var(--accent); font-weight:700; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; text-align:right; }
+.worker-history { grid-column:1/-1; display:grid; align-items:center; margin:0 -10px; min-height:clamp(48px,9vw,78px); color:var(--muted); font-size:.8rem; text-align:center; }
+.history-line { width:100%; height:clamp(48px,9vw,78px); stroke:var(--blocks); fill:none; stroke-width:2; }
+.worker-row[data-active=false] { border-color:var(--border); }
+.worker-row[data-active=false] .worker-state,.worker-row[data-active=false] .worker-rate { color:var(--muted); }
+.worker-row[data-active=false] .history-line { stroke:#92ac9e; }
+.worker-info { padding:4px 13px 10px; font-size:.76rem; color:var(--muted); }
 #load-more { width:100%; margin-top:12px; }
-@media (max-width:520px) {
- .history-bars { grid-template-columns:repeat(36,minmax(1px,1fr)); grid-auto-flow:row; height:128px; }
+@media(max-width:380px){
+ #workers-title { font-size:1rem; }
+ .worker-state { font-size:0; }
+ .worker-summary { font-size:.72rem; }
 }
-
 #wallet-filter { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
 #wallet-filter label { width:100%; color:var(--muted); font-size:.875rem; }
 #wallet-filter input { flex:1 1 100%; min-width:0; }
