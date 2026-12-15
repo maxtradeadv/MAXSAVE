@@ -30,10 +30,13 @@ jobs:
       - name: Package and smoke test the signed engine in the desktop launcher
         shell: bash
         run: |
+          trap 'tail -25 build.log | sed "s/^/::error::/"' ERR
+          exec > >(tee build.log) 2>&1
           python -m pip install --only-binary=:all: pyinstaller==6.16.0 cryptography==48.0.1 websocket-client==1.9.0
           file=maxsave-engine-${{ matrix.platform }}.zip
           curl -fsSL --retry 3 "https://github.com/maxtradeadv/MAXSAVE/releases/download/miner-2e949b863f56/$file" -o "$file"
           python desktop/build.py . dist
+          trap - ERR
           cd dist
           python -c "import hashlib,pathlib; p=next(pathlib.Path('.').glob('*.zip')); print(hashlib.sha256(p.read_bytes()).hexdigest(),p.name)" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
