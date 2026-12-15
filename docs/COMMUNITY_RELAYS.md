@@ -44,7 +44,7 @@ Worker after the iMac serves `GET /api/v2/peers`.
 
 ### Verify Secure Instant Resume before switching releases
 
-For the upgrade from the production monitor revision `e620881`, first test
+For the upgrade from the monitor revision `e620881` or main `2c2f053`, first test
 on a consistent SQLite backup of the existing archive with its local
 checkpoint key and the same signed native executable. Keep the key private.
 Run this command from the new checkout, passing the old checkout, the test
