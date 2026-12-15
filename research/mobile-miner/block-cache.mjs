@@ -64,7 +64,7 @@ export async function openCache(genesis){
    tx.onabort=()=>reject(tx.error||Error("cache aborted"));
   });
  }
- return {checkpoint:(slot="chainstate")=>transaction("readonly",s=>s.get(slot),"proof-meta"),
+ return {clearFrames:()=>transaction("readwrite",s=>s.clear()),checkpoint:(slot="chainstate")=>transaction("readonly",s=>s.get(slot),"proof-meta"),
   saveCheckpoint:(row,slot="chainstate")=>transaction("readwrite",s=>s.put(row,slot),"proof-meta"),
   proofSecret,rememberProof,proof:id=>transaction("readonly",s=>s.get(id),"proofs"),queue,remember,pending:()=>transaction("readonly",s=>s.getAll(),"outbox"),
   read:(after=0)=>transaction("readonly",s=>s.getAll(IDBKeyRange.lowerBound(after,true))),put:row=>transaction("readwrite",s=>s.put(row)),clear,close:()=>db.close()};

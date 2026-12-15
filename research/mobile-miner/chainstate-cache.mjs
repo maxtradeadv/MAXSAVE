@@ -70,3 +70,15 @@ export function chainstateCache(storage,secret,genesis,revision,gateway){
  }
  return {save,restore,resume};
 }
+
+// Import only authenticated entries. Other journals have independent sequences:
+// a shared block ID does not imply a shared prefix or cursor.
+export async function reuseVerifiedHistory(chain,checkpointFor,active,bases){
+ const initialSize=chain.entries.size;
+ for(const base of new Set(bases)){
+  if(base===active)continue;
+  try{await checkpointFor(base).resume(chain);}
+  catch{/* A missing or unreadable secondary snapshot cannot invalidate the primary. */}
+ }
+ return chain.entries.size-initialSize;
+}
