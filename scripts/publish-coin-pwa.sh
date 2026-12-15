@@ -19,7 +19,7 @@ active_version() {
 test -n "$CLOUDFLARE_API_TOKEN"
 test -n "$CLOUDFLARE_ACCOUNT_ID"
 jq -e '.name == "coin" and .assets.directory == "./pwa" and .assets.binding == "ASSETS" and
-       .assets.run_worker_first == ["/api/*", "/v1/*"]' wrangler.jsonc > /dev/null
+       .assets.run_worker_first == ["/api/*", "/v1/*", "/telemetry/*"]' wrangler.jsonc > /dev/null
 before=$(active_version)
 wrangler versions view "$before" --name coin --json > "$work/current.json"
 
