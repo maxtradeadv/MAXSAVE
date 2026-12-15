@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {HeaderChain,bytes,concat,sha,unhex} from "./header-chain.mjs";
 import {nextLedger} from "./ledger.mjs";
-import {chainstateCache} from "./chainstate-cache.mjs";
+import {chainstateCache,reuseVerifiedHistory} from "./chainstate-cache.mjs";
 
 test("authenticated checkpoint restores branches and ledger, and rejects invalid data",async()=>{
  const secret=await crypto.subtle.generateKey({name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
@@ -55,4 +55,38 @@ test("authenticated checkpoint restores branches and ledger, and rejects invalid
  slots.set("chainstate:/backup/api/v2/",slots.get("chainstate"));
  assert.equal(await backup.resume(original),null);
  assert.equal(original.tip,localTip);
+});
+
+test("Coin restart reuses authenticated backup blocks without borrowing its cursor",async()=>{
+ const secret=await crypto.subtle.generateKey({name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
+ const rows=new Map();
+ const db={saveCheckpoint:async(value,key)=>rows.set(key,value),checkpoint:async key=>rows.get(key)};
+ const source=await HeaderChain.create(async()=>new Uint8Array(32),nextLedger);
+ const store=base=>chainstateCache(db,secret,source.id,"revision",base);
+ const coin="/api/v2/",backup="/backup/api/v2/";
+ const encoder=new TextEncoder(),payload=encoder.encode(JSON.stringify(["a".repeat(64),0,[]]));
+ const frames=[];
+ for(let i=1;i<=3;i++){
+  const time=source.entries.get(source.tip).timestamp+1n;
+  const {target}=await source.context(source.tip);
+  const raw=concat(encoder.encode("MSVPOW02"),unhex(source.tip),await sha(payload),bytes(target,32),bytes(time,8),bytes(BigInt(i),8));
+  frames.push({raw,time});
+  await source.accept(raw,payload,time);
+  if(i===1)await store(coin).save(source,1);
+  if(i===2)await store(backup).save(source,98);
+ }
+ let hashes=0;
+ const chain=await HeaderChain.create(async()=>{hashes++;return new Uint8Array(32);},nextLedger);
+ const cursor=await store(coin).restore(chain);
+ assert.equal(await reuseVerifiedHistory(chain,store,coin,[coin,backup]),1);
+ assert.equal(chain.entries.get(chain.tip).height,2);
+ assert.equal(cursor,1);
+ await assert.rejects(chain.accept(frames[1].raw,new Uint8Array(),frames[1].time),/payload commitment/);
+ for(const {raw,time} of frames.slice(cursor))await chain.accept(raw,payload,time);
+ assert.equal(hashes,1);
+ assert.equal(chain.tip,source.tip);
+ rows.get("chainstate:"+backup).data[0]^=1;
+ const fresh=await HeaderChain.create(async()=>new Uint8Array(32),nextLedger);
+ assert.equal(await reuseVerifiedHistory(fresh,store,coin,[coin,backup]),0);
+ assert.equal(fresh.entries.size,1);
 });

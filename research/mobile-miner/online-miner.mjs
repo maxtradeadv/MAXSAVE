@@ -8,7 +8,7 @@ import {openCache,OUTBOX_LIMIT} from "./block-cache.mjs";
 import {dualAllowed,keepDual,proofPair} from "./worker-policy.mjs";
 import {replayPair} from "./parallel-replay.mjs";
 import {GATEWAY_BASES,createGatewayClient,readGatewayJSON} from "./gateways.mjs";
-import {chainstateCache} from "./chainstate-cache.mjs";
+import {chainstateCache,reuseVerifiedHistory} from "./chainstate-cache.mjs";
 import {cachedProofVerifier} from "./proof-cache.mjs";
 import {createProofWorker} from "./proof-worker-client.mjs";
 const verifyLedger = (chain,parent,payload,id) => nextLedger(chain,parent,payload,id,onlineWalletPolicy);
@@ -200,7 +200,7 @@ async function run(state,address){
     if(!Number.isSafeInteger(row.seq)||row.seq<=cursor||typeof row.data!=="string"||row.data.length>100000)throw Error("Invalid relay row");
     const data=from64(row.data),raw=data.slice(0,120),payload=data.slice(120);
     if(hex(await sha(await sha(raw)))!==row.id)throw Error("Relay ID mismatch");
-    return {seq:row.seq,raw,payload};
+    return {seq:row.seq,id:row.id,raw,payload};
  }
  async function acceptPrepared(frame){
     check();if(frame.seq<=cursor)throw Error("Invalid relay sequence");
@@ -209,7 +209,8 @@ async function run(state,address){
  async function acceptFrames(frames,onAccepted){
   for(let i=0;i<frames.length;){
    check();
-   if(dual&&i+1<frames.length){
+   // Known headers still pass through chain.accept for payload and header checks.
+   if(dual&&i+1<frames.length&&!chain.entries.has(frames[i].id)&&!chain.entries.has(frames[i+1].id)){
     const pair=frames.slice(i,i+2);
     if(pair[0].seq<=cursor||pair[1].seq<=pair[0].seq)throw Error("Invalid relay sequence");
     await replayPair(chain,pair,verifyProof,verifyExtra,now,check,()=>{dual=false;closeExtra();m.workerMode="1 (replay worker fallback)";});
@@ -262,6 +263,7 @@ async function run(state,address){
       outbox.delete(row.id);deferred.delete(row.id);echoed.delete(row.id);
      }
     }
+    if(m.readyMs===null)el("online-height").textContent=chain.entries.get(chain.tip).height+" · lokal";
     display("Sinkronisasi · height "+chain.entries.get(chain.tip).height+" · cursor "+cursor);
    });
    await persistVerifiedProgress();
@@ -293,6 +295,14 @@ async function run(state,address){
    }else m.checkpointStatus="Dipulihkan dari sesi ini";
   }catch(error){m.checkpointStatus="Pemulihan gagal · "+(error.name||"Error");}
  }
+ if(checkpointFor){
+  const added=await reuseVerifiedHistory(chain,checkpointFor,gateway.base(),[...GATEWAY_BASES,"/backup/api/v2/"]);
+  check();
+  if(added){
+   m.checkpointStatus="Riwayat lokal terverifikasi · blok "+chain.entries.get(chain.tip).height+" · cursor relay "+cursor;
+   report();
+  }
+ }
  m.cacheReadyMs=performance.now()-m.started;const replayStart=performance.now();
  check();
  if(cache){
@@ -302,13 +312,21 @@ async function run(state,address){
    let count=0,lastPaint=-Infinity;
    for(let i=0;i<rows.length;i+=4){
     const frames=await Promise.all(rows.slice(i,i+4).map(prepareRow));
-    await acceptFrames(frames,async()=>{count++;m.replayed=count;const stamp=performance.now();if(count===rows.length||stamp-lastPaint>=250){display("Verifikasi cache lokal · "+count+"/"+rows.length);lastPaint=stamp;}});
+    await acceptFrames(frames,async()=>{count++;m.replayed=count;const stamp=performance.now();if(count===rows.length||stamp-lastPaint>=250){el("online-height").textContent=chain.entries.get(chain.tip).height+" · lokal";display("Verifikasi cache lokal · "+count+"/"+rows.length);lastPaint=stamp;}});
     await persistVerifiedProgress();
    }
    await persistVerifiedProgress(true);
   }catch(e){
-   check();m.checkpointStatus="Replay cache gagal · "+(e.name||"Error");try{await cache.clear();}catch{cache=null;}
+   check();m.checkpointStatus="Replay cache gagal · "+(e.name||"Error");try{await cache.clearFrames();}catch{cache=null;}
    chain=await HeaderChain.create(verifyProof,verifyLedger);cursor=0;savedCursor=0;
+   // Corrupt raw frames must not discard the independently authenticated checkpoint.
+   if(checkpoint){
+    try{cursor=savedCursor=(await checkpoint.restore(chain))??0;}catch{/* Request fresh frames. */}
+   }
+   if(checkpointFor)await reuseVerifiedHistory(chain,checkpointFor,gateway.base(),[...GATEWAY_BASES,"/backup/api/v2/"]);
+   check();
+   if(chain.tip!==chain.id)report();
+   else{el("online-height").textContent="—";el("online-balance").textContent="—";restoreBalance(address);}
   }
  }
  await gateway.resumeRelay();
