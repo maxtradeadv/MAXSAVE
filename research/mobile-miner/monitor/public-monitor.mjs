@@ -207,6 +207,33 @@ function sparkline(points){
  svg.append(line);
  return svg;
 }
+// One shared hour window per wallet refresh, even across pagination.
+let endHour,totalCount,observedCount;
+const totals=new Float64Array(HOURS);
+function addHistory(points){
+ for(let i=0;i<HOURS;i++)totals[i]+=points[i];
+ totalCount++;
+ renderTotal();
+}
+function renderTotal(){
+ if(!totalCount)return;
+ const peak=Math.max(0.001,...totals);
+ const average=(totals[69]+totals[70]+totals[71])/3;
+ const rate=v=>formatRateMilli(String(Math.round(v*1000)));
+ const partial=reportCursor||totalCount<Math.max(observedCount,$("worker-list").childElementCount);
+ $("rate-label").textContent=partial?"Total parsial":"Total per jam";
+ $("rate-average").textContent="Rata-rata 3 jam · "+rate(average);
+ $("rate-high").textContent=rate(peak);
+ $("rate-mid").textContent=rate(peak/2);
+ const svg=sparkline(Array.from(totals));
+ const guide=document.createElementNS(svg.namespaceURI,"path");
+ guide.setAttribute("d","M0 "+(60-55*average/peak).toFixed(2)+" h710");
+ guide.setAttribute("class","rate-guide");
+ guide.setAttribute("vector-effect","non-scaling-stroke");
+ svg.append(guide);
+ $("rate-plot").replaceChildren(svg);
+ $("rate-total").hidden=false;
+}
 // Limit automatic history requests to two devices at a time.
 const historyQueue=[];
 let historyActive=0;
@@ -249,11 +276,15 @@ async function loadHistory(latest,container){
  const latestHour=Math.floor(timestamp/3600);
  if(!byHour.has(latestHour))byHour.set(latestHour,latest);
  for(const hour of conflicts)byHour.delete(hour);
- const end=Math.floor(now/3600);
- const points=Array.from({length:HOURS},(_,i)=>(byHour.get(end-HOURS+1+i)?.report.rate_milli_hs??0)/1000);
+ if(!container.isConnected)return;
+ const points=Array.from({length:HOURS},(_,i)=>(byHour.get(endHour-HOURS+1+i)?.report.rate_milli_hs??0)/1000);
  container.replaceChildren(sparkline(points));
+ addHistory(points);
 }
 function clearWorkers(message){
+ endHour=Math.floor(Date.now()/3600000);
+ totals.fill(0);totalCount=observedCount=0;
+ $("rate-total").hidden=true;$("rate-plot").replaceChildren();
  historyQueue.length=0;seen.clear();reportCursor=null;$("worker-list").replaceChildren();
  $("load-more").hidden=true;
  for(const id of ["worker-count","worker-active","worker-hashrate"])$(id).textContent="—";
@@ -264,6 +295,7 @@ async function loadFirstPage(signal){
  clearWorkers(walletFilter?"Memuat perangkat…":"Masukkan nomor wallet.");
  if(!walletFilter)return;
  const {data,valid}=await readReports(null,signal);
+ observedCount=data.observed_identities;
  $("worker-count").textContent=number.format(data.observed_identities);
  $("worker-active").textContent=number.format(data.active_identities);
  $("worker-hashrate").textContent=formatRateMilli(data.rate_milli_hs);
@@ -281,7 +313,7 @@ async function loadMore(){
  try{
   const {data,valid}=await readReports(reportCursor,controller.signal);
   for(const envelope of valid)$("worker-list").append(workerRow(envelope));
-  reportCursor=data.next_cursor;$("load-more").hidden=!reportCursor;
+  reportCursor=data.next_cursor;$("load-more").hidden=!reportCursor;renderTotal();
   $("worker-status").textContent="";
   $("worker-status").hidden=true;
  }catch{$("worker-status").hidden=false;$("worker-status").textContent="Gagal memuat perangkat berikutnya.";}

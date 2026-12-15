@@ -139,3 +139,13 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 #wallet-filter { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
 #wallet-filter label { width:100%; color:var(--muted); font-size:.875rem; }
 #wallet-filter input { flex:1 1 100%; min-width:0; }
+.rate-key,.rate-axis,.rate-time { display:flex; justify-content:space-between; color:var(--muted); font-size:.72rem; }
+.rate-key { align-items:center; flex-wrap:wrap; gap:4px; margin:14px 0 8px; color:var(--blocks); font-size:.8rem; }
+#rate-average { color:var(--accent); }
+#rate-average::before { content:""; display:inline-block; width:18px; margin-right:6px; vertical-align:middle; border-top:2px dashed; }
+.rate-chart { display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:8px; }
+.rate-axis { flex-direction:column; text-align:right; justify-content:space-between; }
+.rate-time { grid-column:2; }
+#rate-plot { background:linear-gradient(var(--border),var(--border)) center 7.8125%/100% 1px no-repeat,linear-gradient(var(--border),var(--border)) center 50.78%/100% 1px no-repeat,linear-gradient(var(--border),var(--border)) center 93.75%/100% 1px no-repeat; }
+#rate-plot svg { display:block; height:clamp(130px,24vw,192px); stroke-width:2.4; }
+.rate-guide { stroke:var(--accent); stroke-width:1.5; stroke-dasharray:6 5; }

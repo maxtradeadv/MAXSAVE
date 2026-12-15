@@ -168,6 +168,9 @@ async function run(){
     assert.equal(await page.locator("#worker-active").textContent(),"2");
     assert.equal(await page.locator("#worker-hashrate").textContent(),"706 H/s");
     assert.match(await page.locator("#worker-list").textContent(),/MacBook/);
+    await page.getByText("Rata-rata 3 jam · 581,667 H/s",{exact:true}).waitFor();
+    assert.equal(await page.locator("#rate-high").textContent(),"706 H/s");
+    assert.equal(await page.locator("#rate-plot .rate-guide").count(),1);
     legacyNode=true;
     const start=requests.length;
     await page.getByRole("button",{name:"Perbarui"}).click();
