@@ -100,6 +100,7 @@ class CloudMinerRelay(PeerClient):
         self.cached_blocks = set()
         self.backup_active = False
         self.backup_ready = False
+        self.next_comparison = 0
         self.coin_full = False
         self.discovery = CommunityDiscovery(GENESIS, cache_path=cache_path)
         self.community = None
@@ -124,7 +125,20 @@ class CloudMinerRelay(PeerClient):
         saved_backup = journal.load_peer_progress(PUBLIC_BACKUP_URL)
         self.backup_active = self.backup_active or not primary_ready or self.coin_full or saved_backup is not None
         if not self.backup_active:
-            return primary_ready
+            # A responsive Coin can still lack the strongest verified branch.
+            # Bound secondary probes while the two sources agree.
+            if now < self.next_comparison:
+                return primary_ready
+            self.next_comparison = now + 30
+            try:
+                status = self.request(PUBLIC_BACKUP_URL, "status")
+                if (status.get("genesis") != GENESIS.hex() or status.get("database_ok") is not True
+                        or status.get("emission_version") != 4 or status.get("local_tip") == journal.chain.tip.hex()):
+                    return primary_ready
+            except (OSError, ValueError, TypeError, AttributeError):
+                return primary_ready
+            # The advertised tip only triggers the existing validated peer sync.
+            self.backup_active = True
 
         backup_ready = (bool(super().sync(journal, now, only=PUBLIC_BACKUP_URL))
                         and PUBLIC_BACKUP_URL in self.verified_tips)

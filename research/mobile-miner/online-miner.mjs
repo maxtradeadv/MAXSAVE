@@ -7,8 +7,8 @@ import {onlineWalletPolicy} from "./online-wallet-policy.mjs";
 import {openCache,OUTBOX_LIMIT} from "./block-cache.mjs";
 import {dualAllowed,keepDual,proofPair} from "./worker-policy.mjs";
 import {replayPair} from "./parallel-replay.mjs";
-import {GATEWAY_BASES,createGatewayClient,readGatewayJSON} from "./gateways.mjs";
-import {chainstateCache} from "./chainstate-cache.mjs";
+import {GATEWAY_BASES,compareBranch,createGatewayClient,readGatewayJSON} from "./gateways.mjs";
+import {chainstateCache,reuseVerifiedHistory} from "./chainstate-cache.mjs";
 import {cachedProofVerifier} from "./proof-cache.mjs";
 import {createProofWorker} from "./proof-worker-client.mjs";
 const verifyLedger = (chain,parent,payload,id) => nextLedger(chain,parent,payload,id,onlineWalletPolicy);
@@ -99,6 +99,7 @@ async function run(state,address){
  const check=()=>{if(state.cancelled||document.hidden)throw Error("Stopped");};
  let seq=0,worker=null,chain,cursor=0,cache=null,nextSync=0,retryDelay=SYNC_INTERVAL_MS;
  const m=state.metrics,ownBlocks=new Set();
+ let nextComparison=0,branchAnchor=null;
  let checkpointFor=null,pendingPayload=null,storage=null,online=false;
  const outbox=new Map(),deferred=new Map(),echoed=new Set(),acknowledged=new Set();
  const pendingCount=()=>outbox.size+deferred.size;
@@ -108,6 +109,7 @@ async function run(state,address){
   genesis:()=>chain.id, cursor:()=>cursor, signal:state.abort.signal, check, sleep,
   async onSwitch(){
    // Sequence numbers and cached frames belong to one gateway's journal.
+   if(gateway.base()==="/backup/api/v2/")nextComparison=performance.now()+30000;
    cursor=0;savedCursor=0;warm=null;pendingPayload=null;
    // Raw frames and outbox acknowledgements remain primary-only.
    cache=gateway.base()===GATEWAY_BASES[0]?storage:null;
@@ -200,7 +202,7 @@ async function run(state,address){
     if(!Number.isSafeInteger(row.seq)||row.seq<=cursor||typeof row.data!=="string"||row.data.length>100000)throw Error("Invalid relay row");
     const data=from64(row.data),raw=data.slice(0,120),payload=data.slice(120);
     if(hex(await sha(await sha(raw)))!==row.id)throw Error("Relay ID mismatch");
-    return {seq:row.seq,raw,payload};
+    return {seq:row.seq,id:row.id,raw,payload};
  }
  async function acceptPrepared(frame){
     check();if(frame.seq<=cursor)throw Error("Invalid relay sequence");
@@ -209,7 +211,8 @@ async function run(state,address){
  async function acceptFrames(frames,onAccepted){
   for(let i=0;i<frames.length;){
    check();
-   if(dual&&i+1<frames.length){
+   // Known headers still pass through chain.accept for payload and header checks.
+   if(dual&&i+1<frames.length&&!chain.entries.has(frames[i].id)&&!chain.entries.has(frames[i+1].id)){
     const pair=frames.slice(i,i+2);
     if(pair[0].seq<=cursor||pair[1].seq<=pair[0].seq)throw Error("Invalid relay sequence");
     await replayPair(chain,pair,verifyProof,verifyExtra,now,check,()=>{dual=false;closeExtra();m.workerMode="1 (replay worker fallback)";});
@@ -241,7 +244,34 @@ async function run(state,address){
   // Keep a previously saved balance until the session has a verified tip.
   if(online||chain.tip!==chain.id)report();
  }
+ async function compareRelays(){
+  if(!gateway.hasBridge()||performance.now()<nextComparison)return;
+  nextComparison=performance.now()+30000;
+  if(gateway.base()!=="/api/v2/")return;
+  const before=chain.entries.size;
+  try{
+   // Bound catch-up per round, continuing from the last locally accepted ID.
+   for(let i=0;i<16;i++){
+    const page=await compareBranch(chain,gateway.probe,now,check,branchAnchor??chain.tip);
+    branchAnchor=page.anchor;
+    if(!page.more)break;
+    if(i===15)nextComparison=0;
+   }
+  }catch(error){
+   check();
+   branchAnchor=null;
+   console.warn("Secondary relay comparison unavailable",error.name);
+  }
+  if(chain.entries.size!==before){
+   pendingPayload=null;
+   // Include verified alternate entries even if Coin's cursor did not advance.
+   if(cursor>0)savedCursor=0;
+  }
+ }
  async function sync(){
+  if(gateway.hasBridge()&&gateway.base()==="/backup/api/v2/"&&performance.now()>=nextComparison){
+   try{await gateway.tryPrimary();}catch{check();nextComparison=performance.now()+30000;}
+  }
   for(;;){
    check();
    const result=await api("blocks",undefined,{retry:false});
@@ -262,10 +292,12 @@ async function run(state,address){
       outbox.delete(row.id);deferred.delete(row.id);echoed.delete(row.id);
      }
     }
+    if(m.readyMs===null)el("online-height").textContent=chain.entries.get(chain.tip).height+" · lokal";
     display("Sinkronisasi · height "+chain.entries.get(chain.tip).height+" · cursor "+cursor);
    });
    await persistVerifiedProgress();
   }
+  await compareRelays();
   check();finishSync(true);
   await persistVerifiedProgress(true);
   const retained=new HeaderChain(chain.id,verifyProof,verifyLedger);retained.entries=new Map(chain.entries);retained.tip=chain.tip;warm={chain:retained,cursor,gateway:gateway.base()};
@@ -293,6 +325,14 @@ async function run(state,address){
    }else m.checkpointStatus="Dipulihkan dari sesi ini";
   }catch(error){m.checkpointStatus="Pemulihan gagal · "+(error.name||"Error");}
  }
+ if(checkpointFor){
+  const added=await reuseVerifiedHistory(chain,checkpointFor,gateway.base(),[...GATEWAY_BASES,"/backup/api/v2/"]);
+  check();
+  if(added){
+   m.checkpointStatus="Riwayat lokal terverifikasi · blok "+chain.entries.get(chain.tip).height+" · cursor relay "+cursor;
+   report();
+  }
+ }
  m.cacheReadyMs=performance.now()-m.started;const replayStart=performance.now();
  check();
  if(cache){
@@ -302,13 +342,21 @@ async function run(state,address){
    let count=0,lastPaint=-Infinity;
    for(let i=0;i<rows.length;i+=4){
     const frames=await Promise.all(rows.slice(i,i+4).map(prepareRow));
-    await acceptFrames(frames,async()=>{count++;m.replayed=count;const stamp=performance.now();if(count===rows.length||stamp-lastPaint>=250){display("Verifikasi cache lokal · "+count+"/"+rows.length);lastPaint=stamp;}});
+    await acceptFrames(frames,async()=>{count++;m.replayed=count;const stamp=performance.now();if(count===rows.length||stamp-lastPaint>=250){el("online-height").textContent=chain.entries.get(chain.tip).height+" · lokal";display("Verifikasi cache lokal · "+count+"/"+rows.length);lastPaint=stamp;}});
     await persistVerifiedProgress();
    }
    await persistVerifiedProgress(true);
   }catch(e){
-   check();m.checkpointStatus="Replay cache gagal · "+(e.name||"Error");try{await cache.clear();}catch{cache=null;}
+   check();m.checkpointStatus="Replay cache gagal · "+(e.name||"Error");try{await cache.clearFrames();}catch{cache=null;}
    chain=await HeaderChain.create(verifyProof,verifyLedger);cursor=0;savedCursor=0;
+   // Corrupt raw frames must not discard the independently authenticated checkpoint.
+   if(checkpoint){
+    try{cursor=savedCursor=(await checkpoint.restore(chain))??0;}catch{/* Request fresh frames. */}
+   }
+   if(checkpointFor)await reuseVerifiedHistory(chain,checkpointFor,gateway.base(),[...GATEWAY_BASES,"/backup/api/v2/"]);
+   check();
+   if(chain.tip!==chain.id)report();
+   else{el("online-height").textContent="—";el("online-balance").textContent="—";restoreBalance(address);}
   }
  }
  await gateway.resumeRelay();
@@ -347,6 +395,7 @@ async function run(state,address){
     ack=await api("blocks",{type:"block",genesis:chain.id,emission_version:4,data:row.data},{retry:false});
    }catch(error){
     // A gateway missing the parent cannot relay this block yet. Keep it locally.
+    if(error.status===409&&await gateway.tryBackup()){finishSync(false);return false;}
     if(error.message!=="Relay HTTP 409"&&error.message!=="Relay HTTP 507")throw error;
     break;
    }

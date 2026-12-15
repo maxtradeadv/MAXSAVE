@@ -121,6 +121,14 @@ export default {
     return env.ASSETS.fetch(request);
   }
 };
+// Only the randomx-v2-preview object is append-only. Its INTEGER PRIMARY KEY
+// starts at 1 and the sole writer omits seq. Without AUTOINCREMENT, ignored
+// duplicates do not consume rowids. Revisit before pruning or importing rows.
+// The separate discovery-pilot-v1 cache prunes rows and must keep COUNT(*).
+function onlineFrameCount(sql) {
+  return sql.exec("SELECT seq FROM cache ORDER BY seq DESC LIMIT 1").toArray()[0]?.seq ?? 0;
+}
+
 export class DiscoveryRelay {
   constructor(ctx, env) {
     this.ctx=ctx; this.env=env;
@@ -129,7 +137,7 @@ export class DiscoveryRelay {
   async fetch(request) {
     const url=new URL(request.url);
     if(url.pathname==="/api/v2/status"){
-      const count=this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM cache").one().n;
+      const count=onlineFrameCount(this.ctx.storage.sql);
       return json({service:"MAXSAVE Online",genesis:await onlineGenesis(),database_ok:true,token_required:false,cached_blocks:count,ledger_authority:false,pow:"RandomX v2",emission_version:4,target_seconds:60,cache_limit:MAX_ONLINE_CACHE,wallet_activation_height:walletUpgrade.activation_height});
     }
     if(url.pathname==="/api/v2/mempool"){
@@ -183,7 +191,7 @@ export class DiscoveryRelay {
           if(m.genesis!==await onlineGenesis()||!validMessage(JSON.stringify({...m,type:"block"})))return json({error:"invalid frame"},400);
           const {id,parent}=await inspectOnline(m.data);
           if(parent!==await onlineGenesis()&&!sql.exec("SELECT 1 FROM cache WHERE id=?",parent).toArray().length)return json({error:"unknown parent"},409);
-          if(sql.exec("SELECT COUNT(*) AS n FROM cache").one().n>=MAX_ONLINE_CACHE&&!sql.exec("SELECT 1 FROM cache WHERE id=?",id).toArray().length)return json({error:"capacity reached"},507);
+          if(onlineFrameCount(sql)>=MAX_ONLINE_CACHE&&!sql.exec("SELECT 1 FROM cache WHERE id=?",id).toArray().length)return json({error:"capacity reached"},507);
           sql.exec("INSERT OR IGNORE INTO cache(id,parent,data) VALUES (?,?,?)",id,parent,m.data);
           return json({id,cached:true,validated_ledger:false});
         }catch{return json({error:"invalid block"},400);}

@@ -45,6 +45,28 @@ class DesktopOfflineMiningTest(unittest.TestCase):
         discovery.start()
         self.addCleanup(discovery.stop)
 
+    def test_healthy_coin_still_checks_competing_backup(self):
+        a = first_block()
+        b = ResearchHeader(online_node.GENESIS, sha256(PAYLOAD).digest(), a.target, START, 1)
+        c = ResearchHeader(b.block_id, sha256(PAYLOAD).digest(), a.target, START + 60, 2)
+        def request(url, path, body=None):
+            primary = url == online_node.URL
+            if path == "status":
+                return STATUS if primary else dict(STATUS, local_tip=c.block_id.hex(), local_height=2,
+                                                   journal_sequence=2, cumulative_work="0")
+            headers = [a] if primary else [b,c]
+            rows = [dict(frame(h, PAYLOAD, i),parent=h.parent.hex()) for i,h in enumerate(headers,1)]
+            return {"blocks": rows[int(path.split("=")[1]):]}
+        with TemporaryDirectory() as folder, ResearchJournal(
+                Path(folder)/"v2.sqlite3",online_node.GENESIS,online_node.GENESIS_TIME,
+                online_node.INITIAL_TARGET,digest,pow_limit=online_node.POW_LIMIT) as journal:
+            miner=online_node.CloudMinerRelay(online_node.URL)
+            with patch.object(miner,"request",side_effect=request):
+                self.assertTrue(miner.sync(journal,START+120))
+                self.assertEqual(journal.chain.tip,c.block_id)
+                self.assertEqual(miner.cursors[online_node.URL],1)
+                self.assertEqual(miner.cursors[online_node.PUBLIC_BACKUP_URL],2)
+
     def test_launcher_starts_miner_without_cloud_preflight(self):
         with TemporaryDirectory() as folder:
             args = ["maxsave.online", "--mine", ADDRESS, "--data-dir", folder, "--light", "--threads", "1"]
