@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import time
+from threading import Event, Thread
 
 from peer_discovery import public_peer_url
 
@@ -31,20 +32,31 @@ def tailscale_state(binary, *args):
 
 
 @contextmanager
-def publish_funnel(local_port, https_port):
+def _session(local_port, https_port, expected=None, stop=None):
     if https_port not in FUNNEL_PORTS or not 1024 <= local_port <= 65535:
         raise ValueError("invalid relay port")
     binary = tailscale_binary()
     status = tailscale_state(binary, "status")
-    host = status.get("Self", {}).get("DNSName", "").rstrip(".")
+    host = (status.get("Self") or {}).get("DNSName", "").rstrip(".")
     if status.get("BackendState") != "Running" or not host.endswith(".ts.net"):
         raise RuntimeError("Hubungkan Tailscale sebelum menerbitkan relay.")
     url = public_peer_url(f"https://{host}:{https_port}/api/v2/")
+    if expected and url != expected:
+        raise RuntimeError("Tailscale identity changed")
     address = f"{host}:{https_port}"
     target = f"http://127.0.0.1:{local_port}"
+    def healthy():
+        if child.poll() is not None:
+            return False
+        config = tailscale_state(binary, "serve", "status")
+        return any((entry.get("AllowFunnel") or {}).get(address)
+                   and (entry.get("Web") or {}).get(address, {}).get("Handlers", {})
+                   .get("/", {}).get("Proxy") == target
+                   for entry in [config, *(config.get("Foreground") or {}).values()])
+
     config = tailscale_state(binary, "serve", "status")
-    active = [config, *config.get("Foreground", {}).values()]
-    if any(str(https_port) in entry.get("TCP", {}) or address in entry.get("Web", {}) for entry in active):
+    active = [config, *(config.get("Foreground") or {}).values()]
+    if any(str(https_port) in (entry.get("TCP") or {}) or address in (entry.get("Web") or {}) for entry in active):
         raise RuntimeError(f"Port Tailscale {https_port} sudah dipakai. Pilih port Funnel lain.")
 
     # A foreground Funnel is bound to this process. Existing Serve and Funnel
@@ -55,17 +67,15 @@ def publish_funnel(local_port, https_port):
         for _ in range(10):
             if child.poll() is not None:
                 raise RuntimeError("Tailscale Funnel berhenti. Periksa izin Funnel pada tailnet.")
-            config = tailscale_state(binary, "serve", "status")
-            foreground = config.get("Foreground", {})
-            states = [config, *foreground.values()]
-            if any(entry.get("AllowFunnel", {}).get(address)
-                   and entry.get("Web", {}).get(address, {}).get("Handlers", {})
-                   .get("/", {}).get("Proxy") == target for entry in states):
+            if healthy():
                 break
-            time.sleep(1)
+            if stop is None:
+                time.sleep(1)
+            elif stop.wait(1):
+                raise RuntimeError("Stopping Funnel")
         else:
             raise RuntimeError("Tailscale Funnel belum menerbitkan rute. Periksa izin pada tailnet.")
-        yield url
+        yield url, healthy
     finally:
         if child.poll() is None:
             child.terminate()
@@ -74,3 +84,60 @@ def publish_funnel(local_port, https_port):
             except subprocess.TimeoutExpired:
                 child.kill()
                 child.wait()
+
+
+def _supervise(local_port, https_port, stop, online, initial, url, healthy):
+    session = initial
+    delay = 5
+    try:
+        while not stop.wait(10):
+            try:
+                if healthy():
+                    delay = 5
+                    continue
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+            online.clear()
+            print("Funnel disconnected · local relay continues", flush=True)
+            session.__exit__(None, None, None)
+            session = None
+            while not stop.wait(delay):
+                candidate = _session(local_port, https_port, expected=url, stop=stop)
+                try:
+                    _, healthy = candidate.__enter__()
+                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+                    delay = min(120, delay * 2)
+                    print(f"Funnel unavailable · {exc} · retry in {delay}s", flush=True)
+                    continue
+                session = candidate
+                online.set()
+                print(f"Funnel recovered · {url}", flush=True)
+                break
+    finally:
+        online.clear()
+        if session is not None:
+            session.__exit__(None, None, None)
+
+
+@contextmanager
+def publish_funnel(local_port, https_port, online=None):
+    # Hand ownership of the foreground child to a single supervisor. Never
+    # stop a background route or restart on a different Tailscale hostname.
+    stop = Event()
+    if online is None:
+        online = Event()
+    initial = _session(local_port, https_port)
+    url, healthy = initial.__enter__()
+    online.set()
+    worker = Thread(target=_supervise, args=(local_port, https_port, stop, online,
+                    initial, url, healthy), daemon=True)
+    try:
+        worker.start()
+    except BaseException:
+        initial.__exit__(None, None, None)
+        raise
+    try:
+        yield url
+    finally:
+        stop.set()
+        worker.join()

@@ -7,7 +7,8 @@ import base64
 import binascii
 import json
 import socket
-from ipaddress import ip_address
+from ipaddress import ip_address, ip_network, IPv4Address
+import re
 from concurrent.futures import Future, wait
 from http.client import HTTPConnection, HTTPSConnection, HTTPException
 from threading import Lock, Thread
@@ -30,11 +31,72 @@ def is_public_address(address):
             and not getattr(ip, "is_site_local", False))
 
 
+# MagicDNS can shadow the public Funnel address on the same tailnet.
+# Only use this fallback for Tailscale names with a tailnet-only answer.
+_TAILNET = (ip_network("100.64.0.0/10"), ip_network("fd7a:115c:a1e0::/48"))
+_funnel_cache = {}
+_cache_lock = Lock()
+
+
+def funnel_ipv4(host, timeout):
+    with _cache_lock:
+        until, cached = _funnel_cache.get(host, (0, ()))
+        if monotonic() < until:
+            return cached
+    connection = HTTPSConnection("dns.google", timeout=min(2, timeout))
+    try:
+        connection.request("GET", "/resolve?name=" + host + "&type=A")
+        with connection.getresponse() as response:
+            raw = response.read(16385)
+            if response.status != 200 or len(raw) > 16384:
+                raise OSError("Funnel DNS unavailable")
+        data = json.loads(raw)
+        if not isinstance(data, dict) or data.get("Status") != 0:
+            raise OSError("Funnel DNS lookup failed")
+        answers = data.get("Answer", [])
+        if not isinstance(answers, list):
+            raise ValueError("invalid DNS response")
+        ttl, ips = 60, []
+        for row in answers[:16]:
+            if not isinstance(row, dict) or row.get("type") != 1:
+                continue
+            ip = IPv4Address(str(row.get("data")))
+            if is_public_address(str(ip)):
+                ips.append(str(ip))
+                ttl = min(ttl, max(0, int(row.get("TTL", 0))))
+    except (HTTPException, ValueError, TypeError, OverflowError, RecursionError) as e:
+        raise OSError("invalid Funnel DNS reply") from e
+    finally:
+        connection.close()
+    if ips and ttl:
+        with _cache_lock:
+            if len(_funnel_cache) >= 64:
+                _funnel_cache.pop(next(iter(_funnel_cache)))
+            _funnel_cache[host] = (monotonic()+ttl, tuple(ips))
+    return tuple(ips)
+
+
+def public_targets(address, deadline):
+    host, port = address
+    rows = socket.getaddrinfo(*address, type=socket.SOCK_STREAM)[:16]
+    public = [r for r in rows if r[0] in (socket.AF_INET, socket.AF_INET6)
+              and is_public_address(r[4][0])]
+    if public:
+        return public
+    remaining = deadline - monotonic()
+    if (remaining > 0 and port in (443, 8443, 10000)
+            and re.fullmatch(r"[a-z0-9-]{1,63}\.[a-z0-9-]{1,63}\.ts\.net", host)
+            and any(ip_address(r[4][0]) in net for r in rows for net in _TAILNET)):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", (ip, port))
+                for ip in funnel_ipv4(host, remaining)]
+    return []
+
+
 def connect_public(address, timeout, source_address=None):
     # Dial the screened numeric address directly and keep TLS verification on
     # the original hostname. A second DNS lookup could resolve differently.
     deadline = monotonic() + timeout
-    for family, kind, protocol, _, target in socket.getaddrinfo(*address, type=socket.SOCK_STREAM)[:16]:
+    for family, kind, protocol, _, target in public_targets(address, deadline):
         if family not in (socket.AF_INET, socket.AF_INET6) or not is_public_address(target[0]):
             continue
         remaining = deadline - monotonic()

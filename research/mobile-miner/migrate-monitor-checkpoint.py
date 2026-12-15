@@ -70,19 +70,25 @@ def main():
     p.add_argument("--data-dir",type=Path,required=True)
     p.add_argument("--native",type=Path,required=True)
     p.add_argument("--community-upgrade",action="store_true",help="Authenticate the audited #157 transition from the production monitor revision")
+    p.add_argument("--funnel-upgrade",action="store_true",help="Authenticate the transition from #157 to Funnel recovery")
     p.add_argument("--rollback",action="store_true",help="Reverse the authenticated #157 transition")
     p.add_argument("--apply",action="store_true")
     a=p.parse_args()
-    if a.rollback and not a.community_upgrade:p.error("--rollback requires --community-upgrade")
-    if a.community_upgrade:
+    if a.rollback and not (a.community_upgrade or a.funnel_upgrade):p.error("select an upgrade to roll back")
+    if a.funnel_upgrade:
+        if a.community_upgrade:p.error("select only one upgrade")
+        check_source(a.old_root,"5dc7bd067e997d6dc91351dc6032eb83d8ef3458")
+        check_source(ROOT,"60c4b6d2da602ab73caa7be793d8475e6da1331b")
+    elif a.community_upgrade:
         try:
             check_source(a.old_root,COMMUNITY_MAIN)
         except ValueError:
             check_source(a.old_root,COMMUNITY_BASE)
     else:
         check_source(a.old_root,OLD)
-    check_source(ROOT,COMMUNITY_TARGET if a.community_upgrade else TARGET,target=not a.community_upgrade)
-    old=rules_fingerprint(a.native,root=a.old_root,legacy=not a.community_upgrade)
+    if not a.funnel_upgrade:
+        check_source(ROOT,COMMUNITY_TARGET if a.community_upgrade else TARGET,target=not a.community_upgrade)
+    old=rules_fingerprint(a.native,root=a.old_root,legacy=not (a.community_upgrade or a.funnel_upgrade))
     new=rules_fingerprint(a.native)
     if a.rollback:
         old,new=new,old
