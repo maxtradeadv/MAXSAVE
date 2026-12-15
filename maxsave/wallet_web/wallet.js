@@ -86,6 +86,11 @@ function minerCommand(data) {
     directory = " --data-dir '" + quoted + "'";
   }
   document.querySelector("#miner-powershell").hidden = !windows;
+  if (data.network === "online" && data.desktop_launcher) {
+    const path = windows ? data.desktop_launcher.replace(/['‘’]/g, "$&$&") :
+      data.desktop_launcher.replace(/'/g, "'\\''");
+    return (windows ? "& " : "") + "'" + path + "'" + directory + " --mine " + data.address;
+  }
   if (data.network === "online") return python + " -m maxsave.online" + directory + " --mine " + data.address;
   return python + " -m maxsave.local" + network + directory + " mine-cpu " + data.address;
 }

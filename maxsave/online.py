@@ -90,6 +90,9 @@ def main(argv=None):
             if a.resume_offline:flags.append("--resume-offline")
             if a.serve_peer is not None:flags.extend(["--serve-peer",str(a.serve_peer)])
             if a.miner_data_dir is not None:flags.extend(["--data-dir",str(a.miner_data_dir)])
+            if getattr(sys, "frozen", False):
+                sys.argv[1:]=["--native",str(native_path()),"--address",a.mine,"--wallet-data-dir",str(a.data_dir)]+flags
+                return node.main()
             return subprocess.call([sys.executable,str(native_path().parent/"engine-v2"/"online_node.py"),"--native",str(native_path()),"--address",a.mine,"--wallet-data-dir",str(a.data_dir)]+flags)
         peers=urls
         if a.pq_wallet:

@@ -1,0 +1,45 @@
+name: Desktop packages
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04, platform: linux-x64}
+          - {os: macos-15-intel, platform: macos-x64}
+          - {os: windows-2025, platform: windows-x64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Package and smoke test the signed engine in the desktop launcher
+        shell: bash
+        run: |
+          python -m pip install --only-binary=:all: pyinstaller==6.16.0 cryptography==48.0.1 websocket-client==1.9.0
+          file=maxsave-engine-${{ matrix.platform }}.zip
+          curl -fsSL --retry 3 "https://github.com/maxtradeadv/MAXSAVE/releases/download/miner-2e949b863f56/$file" -o "$file"
+          python desktop/build.py . dist
+          cd dist
+          python -c "import hashlib,pathlib; p=next(pathlib.Path('.').glob('*.zip')); print(hashlib.sha256(p.read_bytes()).hexdigest(),p.name)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: dist/*.zip
+          retention-days: 7
+          if-no-files-found: error

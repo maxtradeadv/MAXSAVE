@@ -118,7 +118,7 @@ CALENDAR_ACTIVATION=1795647480
 # Existing online blocks through height 69 use historical rules.
 ADAPTIVE_ACTIVATION_HEIGHT=80
 # The browser and relay import this module. Python reads its JSON literal.
-_upgrade_text = (Path(__file__).resolve().parents[1] / "maxsave" /
+_upgrade_text = (Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "maxsave" /
                  "online-wallet-upgrade.mjs").read_text(encoding="utf-8").strip()
 _upgrade_prefix = "export default "
 if not _upgrade_text.startswith(_upgrade_prefix) or not _upgrade_text.endswith(";"):

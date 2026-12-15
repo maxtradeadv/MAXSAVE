@@ -5,7 +5,7 @@ from datetime import datetime
 from collections import deque
 from pathlib import Path
 from hashlib import sha256
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+if not getattr(sys,"frozen",False):sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from pow_header_candidate import ResearchHeader
 from pow_journal import ResearchJournal
 from peer_v2 import PeerClient, PUBLIC_BACKUP_URL
@@ -335,7 +335,7 @@ def _main(telemetry_resources):
     total_hashes=0
     telemetry_reporter=None
     try:
-        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"research/mobile-miner"))
+        if not getattr(sys,"frozen",False):sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"research/mobile-miner"))
         from public_telemetry_runtime import create_reporter
         telemetry_reporter=create_reporter(a.data_dir,allow_cloudflare=not a.no_cloudflare,wallet=a.address)
         if telemetry_reporter is not None:
