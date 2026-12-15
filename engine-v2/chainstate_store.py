@@ -10,6 +10,17 @@ from chainstate_snapshot import encode_snapshot,decode_snapshot,MAX_SNAPSHOT_BYT
 # Conservative fingerprint of local implementation and native binary.
 # This is cache invalidation, not executable authenticity verification.
 def rules_fingerprint(executable, *, root=None, legacy=False):
+    import sys
+    if root is None and getattr(sys, "frozen", False):
+        # Frozen modules have no source tree. Bind the cache to the whole build.
+        digest = hashlib.sha256(b"MSV-desktop-rules-v1\x00")
+        if legacy:
+            digest.update(b"legacy")
+        for file in (sys.executable, executable):
+            with open(file, "rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+        return digest.digest()
     root=Path(__file__).resolve().parents[1] if root is None else Path(root)
     digest=hashlib.sha256(b"MSV-local-state-rules-v1\x00" if legacy else b"MSV-local-state-rules-v2\x00")
     for folder in ("engine-v2","maxsave"):

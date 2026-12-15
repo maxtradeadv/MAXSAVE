@@ -269,6 +269,8 @@ class OnlineSession(WalletSession):
         directory=self.directory.resolve()
         if directory!=default_data_dir("discovery").resolve():
             snapshot["miner_data_dir"]=str(directory)
+        if getattr(sys, "frozen", False):
+            snapshot["desktop_launcher"]=sys.executable
         upgrade_active = self._upgrade_active(address)
         return dict(snapshot,wallet_exists=True,address=address,network="online",
                     transfer_available=bool(snapshot.get("balance_verified")) and (not self.pq_wallet or upgrade_active),

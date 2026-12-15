@@ -4,7 +4,7 @@ from contextlib import ExitStack
 from threading import Event
 from pathlib import Path
 import sys,time
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+if not getattr(sys,"frozen",False):sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from online_node import GENESIS,GENESIS_TIME,INITIAL_TARGET,POW_LIMIT,Verifier
 from pow_journal import ResearchJournal
 from peer_service import PeerService
