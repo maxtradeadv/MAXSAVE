@@ -40,6 +40,11 @@ def frame(header, payload, sequence):
 
 
 class DesktopOfflineMiningTest(unittest.TestCase):
+    def setUp(self):
+        discovery = patch.object(online_node.CommunityDiscovery, "poll", return_value=None)
+        discovery.start()
+        self.addCleanup(discovery.stop)
+
     def test_healthy_coin_still_checks_competing_backup(self):
         a = first_block()
         b = ResearchHeader(online_node.GENESIS, sha256(PAYLOAD).digest(), a.target, START, 1)

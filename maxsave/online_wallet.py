@@ -21,6 +21,7 @@ if str(ENGINE) not in sys.path:sys.path.insert(0,str(ENGINE))
 import online_node as node
 from pow_journal import ResearchJournal
 from peer_v2 import PeerClient, PUBLIC_BACKUP_URL
+from peer_discovery import CommunityDiscovery
 import pow_chain_candidate
 
 def native_path():
@@ -171,6 +172,8 @@ class OnlineSession(WalletSession):
         delay=2
         default_relay = not self.peer_urls
         peers = PeerClient(self.peer_urls or (PUBLIC_BACKUP_URL,), node.GENESIS)
+        discovery = (CommunityDiscovery(node.GENESIS, cache_path=self.directory/"peer-discovered-v2.json")
+                     if default_relay else None)
         backup_active = False
         while not self.stop_event.is_set():
             try:
@@ -188,20 +191,26 @@ class OnlineSession(WalletSession):
                             backup_active = True
                         while not self.stop_event.is_set():
                             coin_ready = False
+                            coin_full = False
+                            community = discovery.poll() if discovery else None
+                            community_ready = False
                             if default_relay:
                                 try:
                                     status = self._sync_coin(journal)
                                     if self.stop_event.is_set():return
                                     coin_ready = True
-                                    backup_active = backup_active or node.coin_at_capacity(status)
+                                    coin_full = node.coin_at_capacity(status)
+                                    backup_active = backup_active or coin_full
                                 except (OSError, ValueError, TypeError, KeyError) as exc:
                                     backup_active = True
                                     self._update(sync_error=str(exc))
                             if not default_relay or backup_active:
                                 self._invalidate(sync_state="syncing", sync_total=None)
                                 peer_ready = peers.sync(journal, int(time.time()))
+                                if community and not ((coin_ready and not coin_full) or peer_ready):
+                                    community_ready = bool(community.sync(journal, int(time.time())))
                                 self._update(sync_height=journal.chain.entries[journal.chain.tip].height)
-                                if not (coin_ready or peer_ready):
+                                if not (coin_ready or peer_ready or community_ready):
                                     if self.stop_event.wait(2):return
                                     continue
                             if self.stop_event.is_set():return
@@ -226,6 +235,8 @@ class OnlineSession(WalletSession):
                                             backup_active = True
                                     if (not default_relay or backup_active) and not self.stop_event.is_set():
                                         accepted = bool(peers.publish_package(package)) or accepted
+                                    if community_ready and not self.stop_event.is_set():
+                                        accepted = bool(community.publish_package(package)) or accepted
                                     if not accepted:raise ValueError("No peer acknowledged signed package")
                                 except Exception as exc:
                                     relay_error = str(exc)

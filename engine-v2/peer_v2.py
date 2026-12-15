@@ -1,12 +1,13 @@
 """Experimental v2 peer exchange. No remote ledger authority or consensus changes.
 
-Explicitly configured peers only. Transport uses existing v2 page format; peers
-must be independently validated. No automatic dialing of untrusted advertised URLs.
+Transport uses the existing v2 page format. Automatically discovered peers
+are limited to public HTTPS; their blocks are still independently validated.
 """
 import base64
 import binascii
 import json
 import socket
+from ipaddress import ip_address
 from concurrent.futures import Future, wait
 from http.client import HTTPConnection, HTTPSConnection, HTTPException
 from threading import Lock, Thread
@@ -21,13 +22,44 @@ MAX_PAGE=8
 MAX_BODY=800000
 PUBLIC_BACKUP_URL = "https://mobile.maxsave.workers.dev/backup/api/v2/"
 
+
+def is_public_address(address):
+    ip = ip_address(address)
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return (ip.is_global and not ip.is_multicast and not ip.is_reserved
+            and not getattr(ip, "is_site_local", False))
+
+
+def connect_public(address, timeout, source_address=None):
+    # Dial the screened numeric address directly and keep TLS verification on
+    # the original hostname. A second DNS lookup could resolve differently.
+    deadline = monotonic() + timeout
+    for family, kind, protocol, _, target in socket.getaddrinfo(*address, type=socket.SOCK_STREAM)[:16]:
+        if family not in (socket.AF_INET, socket.AF_INET6) or not is_public_address(target[0]):
+            continue
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise TimeoutError("public peer connection deadline exceeded")
+        connection = socket.socket(family, kind, protocol)
+        try:
+            connection.settimeout(remaining)
+            if source_address is not None:
+                connection.bind(source_address)
+            connection.connect(target)
+            return connection
+        except OSError:
+            connection.close()
+    raise OSError("no reachable public peer address")
+
+
 class PeerConnection:
     """Bound the caller's wait and interrupt connected sockets on expiry."""
 
-    def __init__(self, url, timeout):
+    def __init__(self, url, timeout, *, public_only=False, max_body=MAX_BODY):
         self.lock = Lock()
         self.expired = False
         self.socket = None
+        self.max_body = max_body
         endpoint = urlsplit(url)
         base = HTTPSConnection if endpoint.scheme == "https" else HTTPConnection
         transport = self
@@ -42,6 +74,10 @@ class PeerConnection:
                     transport.socket = self.sock
 
         self.connection = Connection(endpoint.hostname, endpoint.port, timeout=timeout)
+        if public_only:
+            if endpoint.scheme != "https":
+                raise ValueError("automatic peers require HTTPS")
+            self.connection._create_connection = connect_public
 
     def abort(self):
         with self.lock:
@@ -67,8 +103,8 @@ class PeerConnection:
                     raise ValueError("peer redirect rejected")
                 if not 200 <= response.status < 300:
                     raise HTTPError(url + path, response.status, response.reason, response.headers, None)
-                raw = response.read(MAX_BODY + 1)
-            if len(raw) > MAX_BODY:
+                raw = response.read(self.max_body + 1)
+            if len(raw) > self.max_body:
                 raise ValueError("peer response too large")
             return raw
         except ConnectionError:
@@ -96,11 +132,12 @@ def peer_url(value,*,allow_lan=False):
     return value.rstrip("/")+"/"
 
 class PeerClient:
-    def __init__(self,urls,genesis,timeout=5,*,allow_lan=False):
+    def __init__(self,urls,genesis,timeout=5,*,allow_lan=False,public_only=False):
         self.urls=tuple(dict.fromkeys(peer_url(u,allow_lan=allow_lan) for u in urls))
         if not self.urls or len(self.urls)>8: raise ValueError("configure 1 to 8 peers")
         self.genesis=genesis.hex()
         self.timeout=timeout
+        self.public_only=public_only
         self.requests = {}
         self.retry_after = {}
         self.request_lock = Lock()
@@ -120,7 +157,7 @@ class PeerClient:
             if previous is not None and not previous.done():
                 raise TimeoutError("previous peer request is still closing")
             timeout = max(self.timeout, 10) if url == PUBLIC_BACKUP_URL else self.timeout
-            transport = PeerConnection(url, timeout)
+            transport = PeerConnection(url, timeout, public_only=self.public_only)
             result = Future()
             self.requests[url] = result
 
@@ -326,14 +363,15 @@ class PeerClient:
             except (OSError,ValueError,KeyError,TypeError): continue
         return accepted
 
-    def flush_deliveries(self,journal,*,only=None):
+    def flush_deliveries(self,journal,*,only=None, finalize=True):
         """Bounded per-peer retry; one failed endpoint cannot block another."""
         urls = self.urls if only is None else (only,)
         for url in urls:
             for ident,raw,payload in journal.pending_peer_delivery(url):
                 if not self.publish(raw,payload,only=url):break
                 journal.acknowledge_peer_delivery(url,ident)
-        journal.finish_peer_deliveries(urls)
+        if finalize:
+            journal.finish_peer_deliveries(urls)
 
     def publish_package(self,package):
         from maxsave.public_mempool import broadcast

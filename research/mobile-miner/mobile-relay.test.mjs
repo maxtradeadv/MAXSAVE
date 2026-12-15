@@ -347,3 +347,26 @@ test("same URL public telemetry reads bypass stale origin cache",async()=>{
   }
  }finally{globalThis.fetch=original;}
 });
+
+test("backup forwards bounded peer announcements without changing Coin routes",async()=>{
+ const original = globalThis.fetch;
+ const requests = [];
+ globalThis.fetch = async (url,init)=>{
+  requests.push({url,init});
+  return Response.json({ok:true});
+ };
+ try {
+  const path = "/api/v2/peers";
+  assert.equal((await relay.fetch(request(path),env)).status,405);
+  assert.equal((await relay.fetch(request("/backup"+path+"?after=0"),env)).status,400);
+  assert.equal((await relay.fetch(request("/backup"+path,{method:"POST",body:"x".repeat(1025)}),env)).status,413);
+  assert.equal(requests.length,0);
+  assert.equal((await relay.fetch(request("/backup"+path),env)).status,200);
+  assert.equal((await relay.fetch(request("/backup"+path,{method:"POST",body:"{}"}),env)).status,200);
+  assert.deepEqual(requests.map(({url,init})=>[url.pathname,init.method,init.headers.Authorization]),[
+   [path,"GET","Bearer "+token],[path,"POST","Bearer "+token],
+  ]);
+ } finally {
+  globalThis.fetch = original;
+ }
+});

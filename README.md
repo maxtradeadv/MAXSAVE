@@ -51,6 +51,7 @@ Wallet Ed25519 tetap bisa dipakai dengan alamat dan saldo yang ada. Mobile Miner
 - `maxsave/` — local block validation, fork choice, and branch ledger.
 - `docs/LOCAL_CORE.md` — local block format and validation scope.
 - `docs/LOCAL_P2P.md` — loopback block exchange and integration tests.
+- `docs/COMMUNITY_RELAYS.md` — desktop discovery, peer exchange and Tailscale relay setup.
 - `docs/LOCAL_MINER.md` — local CPU mining demo and maturity test.
 - `docs/LOCAL_WALLET.md` — ephemeral wallet and two-peer transfer demo.
 - `docs/LOCAL_TESTNET.md` — three-peer reorg demo and standalone loopback node.

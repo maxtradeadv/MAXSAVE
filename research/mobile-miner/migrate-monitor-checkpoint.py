@@ -1,4 +1,4 @@
-"""Offline, narrowly scoped checkpoint migration for the audited monitor upgrade.
+"""Offline checkpoint migration for explicitly audited source revisions.
 
 Run only with the relay stopped. No network, proof bypass, or journal rewriting.
 Unknown source changes and unauthenticated checkpoints are rejected.
@@ -20,6 +20,9 @@ from maxsave.local import wallet_writer
 
 OLD="0023ce0"
 TARGET="03445a044bad3d67aabd7bffcc3f11966584be4e"
+COMMUNITY_BASE="e620881669fa750f08f6a97bb6c58e79c388cfc9"
+COMMUNITY_MAIN="2c2f053d52cba5f2e1692578f2e1adde19416195"
+COMMUNITY_TARGET="2c108528b939e2809408865a2327e93527be974d"
 GENESIS=bytes.fromhex("c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389")
 
 def git(root,*args):
@@ -66,12 +69,23 @@ def main():
     p.add_argument("--old-root",type=Path,required=True)
     p.add_argument("--data-dir",type=Path,required=True)
     p.add_argument("--native",type=Path,required=True)
+    p.add_argument("--community-upgrade",action="store_true",help="Authenticate the audited #157 transition from the production monitor revision")
+    p.add_argument("--rollback",action="store_true",help="Reverse the authenticated #157 transition")
     p.add_argument("--apply",action="store_true")
     a=p.parse_args()
-    check_source(a.old_root,OLD)
-    check_source(ROOT,TARGET,target=True)
-    old=rules_fingerprint(a.native,root=a.old_root,legacy=True)
+    if a.rollback and not a.community_upgrade:p.error("--rollback requires --community-upgrade")
+    if a.community_upgrade:
+        try:
+            check_source(a.old_root,COMMUNITY_MAIN)
+        except ValueError:
+            check_source(a.old_root,COMMUNITY_BASE)
+    else:
+        check_source(a.old_root,OLD)
+    check_source(ROOT,COMMUNITY_TARGET if a.community_upgrade else TARGET,target=not a.community_upgrade)
+    old=rules_fingerprint(a.native,root=a.old_root,legacy=not a.community_upgrade)
     new=rules_fingerprint(a.native)
+    if a.rollback:
+        old,new=new,old
     with wallet_writer(a.data_dir):
         # Do not create a missing key or database.
         if not (a.data_dir/"chainstate/chainstate.key").is_file():raise ValueError("key missing")
