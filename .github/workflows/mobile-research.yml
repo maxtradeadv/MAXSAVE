@@ -14,6 +14,11 @@ on:
         default: false
 permissions:
   contents: read
+# Superseded PR checks can stop. Keep release and main runs independent.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   rounding:
     runs-on: ubuntu-24.04
@@ -154,7 +159,9 @@ jobs:
           npx --yes wrangler@4.166.0 deploy --config wrangler.mobile.jsonc --dry-run --outdir /tmp/mobile-worker
           npx --yes wrangler@4.166.0 deploy --config wrangler.jsonc --dry-run --outdir /tmp/coin-worker
       - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_mobile
         with:
+          retention-days: 3
           name: maxsave-mobile-benchmark
           path: mobile-preview/
           if-no-files-found: error

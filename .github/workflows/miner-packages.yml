@@ -9,6 +9,11 @@ on:
     paths: ['engine-v2/**', 'scripts/native-release-manifest.py', '.github/workflows/miner-packages.yml']
 permissions:
   contents: read
+# Superseded PR checks can stop. Keep release and main runs independent.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     strategy:
@@ -61,6 +66,7 @@ jobs:
           printf 'RandomX V2 smoke digest: %s\n' "$digest"
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 3
           name: maxsave-engine-${{ matrix.platform }}
           path: package/
           if-no-files-found: error
@@ -103,6 +109,7 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > dist/SOURCE-COMMIT
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 7
           name: maxsave-native-preview-${{ github.sha }}
           path: |
             dist/*.zip
