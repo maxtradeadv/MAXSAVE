@@ -100,6 +100,13 @@ async function run(){
     const errors=[];page.on("pageerror",e=>errors.push(e.message));
     const initialRequests=requests.length;
     await page.goto(origin+"/monitor/");
+    const info=page.getByRole("button",{name:"Tentang data hashrate"});
+    assert.equal(await page.locator("#rate-help").isVisible(),false);
+    await info.click();
+    assert.equal(await info.getAttribute("aria-expanded"),"true");
+    assert.equal(await page.locator("#rate-help").isVisible(),true);
+    await info.press("Enter");
+    assert.equal(await page.locator("#rate-help").isVisible(),false);
     await page.getByText("Snapshot node diperbarui",{exact:false}).waitFor();
     assert.equal(await page.locator("#global-blocks").textContent(),"1.647");
     assert.match(await page.locator("#global-reward").textContent(),/3\.017,28856514 MSV/);

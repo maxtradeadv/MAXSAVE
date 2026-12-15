@@ -395,6 +395,11 @@ async function refresh(force=false){
   clearTimeout(timer);loading=false;$("refresh").disabled=false;$("wallet-search").disabled=false;
  }
 }
+$("rate-info").addEventListener("click",event=>{
+ const help=$("rate-help");
+ help.hidden=!help.hidden;
+ event.currentTarget.setAttribute("aria-expanded",String(!help.hidden));
+});
 restoreStats();
 try{
  const saved=localStorage.getItem(walletKey);

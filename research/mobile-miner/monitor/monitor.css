@@ -149,3 +149,8 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 #rate-plot { background:linear-gradient(var(--border),var(--border)) center 7.8125%/100% 1px no-repeat,linear-gradient(var(--border),var(--border)) center 50.78%/100% 1px no-repeat,linear-gradient(var(--border),var(--border)) center 93.75%/100% 1px no-repeat; }
 #rate-plot svg { display:block; height:clamp(130px,24vw,192px); stroke-width:2.4; }
 .rate-guide { stroke:var(--accent); stroke-width:1.5; stroke-dasharray:6 5; }
+.worker-heading { gap:0; }
+.worker-heading .worker-period { margin-left:auto; }
+#rate-info { width:44px; flex:none; padding:0; background:transparent; border:0; font-size:1.25rem; }
+#rate-info:focus-visible { outline:2px solid var(--accent); }
+#rate-help { margin:0 0 12px; }
