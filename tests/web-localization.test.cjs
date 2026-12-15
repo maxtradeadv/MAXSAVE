@@ -46,3 +46,14 @@ test("Wallet supplies translations for labels and transaction messages", () => {
   const required = [...labels, ...writtenMessages].filter(key => !["0.00000001", ",", "."].includes(key));
   assertTranslations(translations, required, languageCodes.length);
 });
+
+test("Coin download commands pin each community relay launcher", () => {
+  const html = read("pwa/index.html");
+  for (const file of ["macOS.command", "Linux.sh", "Windows.ps1"]) {
+    const name = "MAXSAVE-relay-" + file;
+    const hash = require("node:crypto").createHash("sha256").update(read("pwa/" + name)).digest("hex");
+    assert.ok(html.includes('href="./' + name + '" download'));
+    const code = html.split('id="start-' + file.split(".")[0] + '">')[1].split("</code>")[0];
+    assert.ok(code.includes(hash) && code.includes(name));
+  }
+});

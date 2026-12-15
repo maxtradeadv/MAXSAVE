@@ -11,16 +11,16 @@
   <link rel="icon" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="stylesheet" href="./styles.css">
-  <script src="./languages-v34.js" defer></script>
-  <script src="./guide-v38.js" defer></script>
-  <script src="./connection-v29.js" defer></script>
+  <script src="./languages-v35.js" defer></script>
+  <script src="./guide-v39.js" defer></script>
+  <script src="./connection-v30.js" defer></script>
 </head>
 <body>
   <header>
     <a href="./" class="brand"><img src="./icon-192.png" width="38" height="38" alt="">MAXSAVE<span>MSV</span></a>
     <nav aria-label="Navigasi utama" data-message-aria-label="mainNavigation"><a href="#filosofi" data-message="philosophy">Filosofi</a><a href="#ikrar" data-message="pledge">Ikrar 2,5%</a><a href="#prepare" data-message="guide">Panduan</a></nav>
     <div class="header-controls">
-      <span id="connection" class="connection" role="status" aria-label="Internet" dir="ltr">—</span>
+      <span id="connection" class="connection" role="status" aria-label="API MAXSAVE" dir="ltr">—</span>
       <label class="language"><span data-message="language">Bahasa</span>
         <select id="language">
           <option value="id" lang="id">Indonesia</option>
@@ -78,6 +78,7 @@
     <section id="prepare">
       <h2 data-message="prepTitle">0. Persiapan komputer</h2>
       <p data-message="prepIntro">MAXSAVE Online memerlukan Python 3.12 atau lebih baru. Paket engine tersedia untuk macOS Intel, Linux x64, dan Windows x64. Gunakan versi terbaru untuk transfer ML-DSA-65, yang berlaku mulai blok 1.000.</p>
+      <p data-message="apiHint">ON berarti API utama atau cadangan merespons untuk jaringan MSV. Sinkronisasi diperiksa di perangkat.</p>
       <div class="switch" role="group" aria-label="Sistem operasi" data-message-aria-label="operatingSystem"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div><div data-os-panel="posix">
         <div class="code"><pre dir="ltr" translate="no"><code id="prep-posix-check">git --version
 python3 --version</code></pre><button type="button" data-copy="prep-posix-check" data-message="copy">Salin</button></div>
@@ -95,6 +96,8 @@ py -3 --version</code></pre><button type="button" data-copy="prep-win-check" dat
     <section id="install">
       <h2 data-message="install">1. Instal miner dan wallet</h2>
       <p data-message="engine">MAXSAVE Online menggunakan RandomX. Engine miner diunduh dan diverifikasi otomatis saat pertama kali menjalankan wallet atau miner.</p>
+      <p data-message="engineHelp">Unduhan gagal? Simpan ZIP engine resmi sesuai sistem di Downloads tanpa mengganti nama atau mengekstraknya, lalu ulangi perintah.</p>
+      <p><a href="https://github.com/maxtradeadv/MAXSAVE/releases/tag/miner-2e949b863f56">GitHub · ZIP x64</a></p>
       <p data-message="requirements">Siapkan Git dan Python 3.12 atau lebih baru. Gunakan Terminal di macOS/Linux atau PowerShell di Windows. Untuk instalasi baru, jalankan perintah berikut satu per satu.</p>
       <div class="switch" role="group" aria-label="Sistem operasi" data-message-aria-label="operatingSystem"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div>
       <div class="code"><pre dir="ltr" translate="no"><code id="install-command">git clone https://github.com/maxtradeadv/MAXSAVE.git
@@ -110,22 +113,45 @@ git pull --ff-only origin main
 .venv/bin/python -m pip install --only-binary=:all: -r requirements-online.txt</code></pre><button type="button" data-copy="update-command" data-message="copy">Salin</button></div>
       <p data-message="upgradePython">Jika <code>.venv</code> masih memakai Python di bawah 3.12, simpan folder itu dengan nama lain dan buat ulang <code>.venv</code> memakai Python terbaru seperti langkah instalasi.</p>
     </section>
-    <section id="wallet-app"><h2 data-message="open">2. Buka wallet</h2><p data-message="openSteps">Jalankan dari folder MAXSAVE. Wallet terbuka otomatis di tab browser baru. Biarkan Terminal atau PowerShell terbuka.</p><div class="switch" role="group" aria-label="Sistem operasi" data-message-aria-label="operatingSystem"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div><div class="code"><pre dir="ltr" translate="no"><code id="wallet-app-command">.venv/bin/python -m maxsave.online --open</code></pre><button type="button" data-copy="wallet-app-command" data-message="copy">Salin</button></div><p data-message="walletUsage">Gunakan wallet yang sudah ada. Saldo divalidasi lokal. Kirim MSV melalui Wallet Online setelah saldo terverifikasi. Transaksi masuk antrean dan menunggu konfirmasi blok.</p></section>
-    <section id="mining"><h2 data-message="mine">3. Mining Online</h2><p data-message="mineSteps">Jalankan dari folder MAXSAVE. Ganti ALAMAT_WALLET dengan alamat wallet Anda. Engine RandomX disiapkan otomatis.</p><div class="switch" role="group" aria-label="Sistem operasi" data-message-aria-label="operatingSystem"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div><div class="code"><pre dir="ltr" translate="no"><code id="mine-command">.venv/bin/python -m maxsave.online --mine ALAMAT_WALLET</code></pre><button type="button" data-copy="mine-command" data-message="copy">Salin</button></div><p data-message="mineStop">Biarkan Terminal atau PowerShell terbuka. Tekan Ctrl+C untuk berhenti.</p></section>
+    <section id="wallet-app"><h2 data-message="open">2. Buka wallet</h2><p data-message="openSteps">Jalankan dari folder MAXSAVE. Wallet terbuka otomatis di tab browser baru. Biarkan Terminal atau PowerShell terbuka.</p><div class="switch" role="group" aria-label="Sistem operasi" data-message-aria-label="operatingSystem"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div><div class="code"><pre dir="ltr" translate="no"><code id="wallet-app-command">.venv/bin/python -m maxsave.online --open</code></pre><button type="button" data-copy="wallet-app-command" data-message="copy">Salin</button></div><p data-message="walletUsage">Gunakan wallet yang sudah ada. Saldo divalidasi lokal. Kirim MSV melalui Wallet Online setelah saldo terverifikasi. Transaksi masuk antrean dan menunggu konfirmasi blok.</p>
+      <p data-message="walletBackup">Cadangkan file kunci secara offline setelah mengganti kata sandi. Untuk memulihkan, tutup wallet dan salin cadangan ke folder berikut tanpa menimpa file lain. Buka kembali dan cocokkan alamat. Jangan unggah kunci.</p>
+      <p dir="ltr" translate="no">macOS / Linux · <code>~/.maxsave-discovery/</code><br>Windows · <code>%USERPROFILE%\.maxsave-discovery\</code><br>Ed25519 · <code>wallet.pem</code><br>ML-DSA-65 · <code>wallet-mldsa65.key</code></p>
+      <p data-message="walletType">Argon2id melindungi file kunci dengan kata sandi. Untuk profil ML-DSA-65 terpisah, tambahkan <code dir="ltr">--pq-wallet</code> ke perintah di atas.</p></section>
+    <section id="mining"><h2 data-message="mine">3. Mining Online</h2><p data-message="mineSteps">Dari folder MAXSAVE, ganti ALAMAT_WALLET dengan alamat publik Ed25519, 64 karakter heksadesimal kecil (0–9, a–f). Alamat msv1 belum didukung untuk mining.</p><div class="switch" role="group" aria-label="Sistem operasi" data-message-aria-label="operatingSystem"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div><div class="code"><pre dir="ltr" translate="no"><code id="mine-command">.venv/bin/python -m maxsave.online --mine ALAMAT_WALLET</code></pre><button type="button" data-copy="mine-command" data-message="copy">Salin</button></div><p data-message="mineStop">Biarkan Terminal atau PowerShell terbuka. Tekan Ctrl+C untuk berhenti.</p>
+      <p data-message="syncInfo">Miner memverifikasi blok secara lokal dan mencoba relay cadangan saat koneksi utama gagal. Reward offline bersifat sementara. Miner online melaporkan hashrate perangkat untuk alamat ini.</p></section>
     
     
     
     
     <section id="relay-komunitas">
       <h2 data-message="relayTitle">4. Jalankan relay komunitas</h2>
-      <p data-message="relayIntro">Relay sukarela membantu pengguna lain mendapatkan riwayat blok yang mereka verifikasi sendiri. Setelah instalasi di komputer x64, jalankan kedua perintah dari folder MAXSAVE.</p>
+      <p data-message="relayIntro">Pilih satu cara setelah langkah 1. Untuk relay publik, aktifkan Tailscale Funnel. Alamat HTTPS dan API relay dapat diakses siapa saja. Node memeriksa blok sendiri.</p>
       <div class="switch" role="group" aria-label="Sistem operasi" data-message-aria-label="operatingSystem"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div>
+      <p data-message="launch">Publik · Unduh peluncur ke Downloads. Dari folder MAXSAVE, jalankan perintah sesuai sistem untuk memeriksa SHA-256 dan memulai relay. Biarkan terminal terbuka. Ctrl+C untuk berhenti.</p>
+      <p><a href="https://tailscale.com/kb/1223/funnel">Tailscale Funnel</a> · <code>~/.maxsave-public-relay</code></p>
+      <div data-os-panel="posix"><p><a href="./MAXSAVE-relay-macOS.command" download>macOS · .command ↓</a></p>
+      <div class="code"><pre dir="ltr" translate="no"><code id="start-macOS">(cd "$HOME/Downloads" &amp;&amp; echo '0aa56dd25cd12a443b1f8614816b61501af518e538bc662f2ef2ef0364359c00  MAXSAVE-relay-macOS.command' | shasum -a 256 -c -) &amp;&amp; bash "$HOME/Downloads/MAXSAVE-relay-macOS.command"</code></pre><button type="button" data-copy="start-macOS" data-message="copy">Salin</button></div><p><a href="./MAXSAVE-relay-Linux.sh" download>Linux · .sh ↓</a></p>
+      <div class="code"><pre dir="ltr" translate="no"><code id="start-Linux">(cd "$HOME/Downloads" &amp;&amp; echo '0aa56dd25cd12a443b1f8614816b61501af518e538bc662f2ef2ef0364359c00  MAXSAVE-relay-Linux.sh' | sha256sum -c -) &amp;&amp; bash "$HOME/Downloads/MAXSAVE-relay-Linux.sh"</code></pre><button type="button" data-copy="start-Linux" data-message="copy">Salin</button></div></div>
+      <div data-os-panel="windows" hidden><p><a href="./MAXSAVE-relay-Windows.ps1" download>Windows · .ps1 ↓</a></p>
+      <div class="code"><pre dir="ltr" translate="no"><code id="start-Windows">$f = Join-Path $HOME 'Downloads\MAXSAVE-relay-Windows.ps1'
+if ((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -eq '016fbeaf260eb76a813c549c9acadbee8efb596514455b00d1f2790b57b7076b') { &amp; $f } else { throw 'SHA-256' }</code></pre><button type="button" data-copy="start-Windows" data-message="copy">Salin</button></div></div>
+      <p data-message="privateRelay">Privat · Jalankan kedua perintah berikut di folder MAXSAVE.</p>
       <div class="code"><pre dir="ltr" translate="no"><code id="community-relay-command">.venv/bin/python -c "from maxsave.online_wallet import ensure_native; ensure_native()"
 .venv/bin/python engine-v2/peer_daemon.py --native ./maxsave-rx-light --data-dir ./community-relay-data --port 18445 --peer https://coin.maxsave.workers.dev/api/v2/</code></pre><button type="button" data-copy="community-relay-command" data-message="copy">Salin</button></div>
       <p data-message="relayStorage">Biarkan relay berjalan saat sinkronisasi. Simpan folder <code>community-relay-data</code> untuk melanjutkan setelah restart.</p>
       <p data-message="relayTailscale">Untuk berbagi di jaringan privat Tailscale, jalankan <code>tailscale serve --bg 18445</code> lalu bagikan alamat HTTPS yang muncul. Di macOS, jika <code>tailscale</code> tidak tersedia, gunakan <code>"/Applications/<wbr>Tailscale.app/<wbr>Contents/<wbr>MacOS/<wbr>Tailscale"</code> sebagai pengganti <code>tailscale</code>.</p>
       <p data-message="relayVerify">Uji dari perangkat lain di jaringan privat. Ganti <code>HOST_RELAY</code> dengan host relay dan <code>TINGGI_BLOK</code> dengan tinggi blok yang dilaporkan relay.</p>
       <div class="code"><pre dir="ltr" translate="no"><code id="community-relay-verify">.venv/bin/python engine-v2/verify_archive_bootstrap.py https://HOST_RELAY/api/v2/ --min-height TINGGI_BLOK</code></pre><button type="button" data-copy="community-relay-verify" data-message="copy">Salin</button></div>
+    </section>
+    <section id="step-5">
+      <h2>5. <span data-message="mobileMining">Mining Mobile</span></h2>
+      <p data-message="phoneInfo">Masukkan alamat mining publik 64 karakter lalu tekan START MINING. Biarkan halaman terlihat. Sinkronisasi awal bisa lama. Hentikan jika perangkat panas. Jangan masukkan kunci privat.</p>
+      <a class="jump" href="https://mobile.maxsave.workers.dev/" data-message="mobileMining">Mining Mobile</a>
+    </section>
+    <section id="step-6">
+      <h2>6. <span data-message="miningMonitor">Monitor Mining</span></h2>
+      <p data-message="monitorInfo">Masukkan alamat mining yang sama untuk melihat blok, reward, serta hashrate total dan per perangkat selama 72 jam. Aktif berarti ada laporan dalam 2 jam terakhir. Jam kosong ditampilkan nol.</p>
+      <a class="jump" href="https://mobile.maxsave.workers.dev/monitor/" data-message="miningMonitor">Monitor Mining</a>
     </section>
     <div hidden aria-hidden="true"><span id="wallet-command"></span><span id="send-command"></span></div>
     <p id="status" class="status" role="status"></p>

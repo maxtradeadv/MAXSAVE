@@ -153,6 +153,9 @@ export default {async fetch(request,env){
  const response = await forward(request,env,url,path,backup ? relay : null);
  const headers = new Headers(response.headers);
  headers.delete(backupHeader);
+ if (backup && path === "/api/v2/status" && request.method === "GET") {
+  headers.set("Access-Control-Allow-Origin","https://coin.maxsave.workers.dev");
+ }
  headers.set("Cache-Control","no-store");
  if (!backup && relay) headers.set(backupHeader,backupPrefix + "/api/v2/");
  if (backup && path === "/api/v2/monitor-stats" && response.status === 200) {
