@@ -23,8 +23,17 @@ jq -e '.name == "coin" and .assets.directory == "./pwa" and .assets.binding == "
 before=$(active_version)
 wrangler versions view "$before" --name coin --json > "$work/current.json"
 
+# Production Coin still uses v1 bindings. Reproduce its source and #194 SQL
+# optimization separately so a guide release cannot activate telemetry.
+base=35d4fea6bcc4032bb0ab54a43b894fb8675d3642
+sql=5b9c04b8838aa75adcea24fc90952559aafea900
+git archive "$base" wrangler.jsonc relay/worker.mjs maxsave/online-wallet-upgrade.mjs | tar -x -C "$work"
+git diff -U1 "$sql^" "$sql" -- relay/worker.mjs | (cd "$work" && patch --fuzz=0 -p1)
+(cd "$work" && echo 'bf37824e0a68b36b8ea0c1efe8c69f605dc555a8227b38f9317b0a27f0dd3441  relay/worker.mjs' | sha256sum -c -)
+cp -R pwa "$work/pwa"
+
 # Upload creates a candidate version. It does not direct traffic or run a Durable Object migration.
-WRANGLER_OUTPUT_FILE_PATH="$work/upload.jsonl" wrangler versions upload --name coin --keep-vars
+WRANGLER_OUTPUT_FILE_PATH="$work/upload.jsonl" wrangler versions upload --config "$work/wrangler.jsonc" --name coin --keep-vars
 candidate=$(jq -ser '[.[] | select(.type == "version-upload")][-1].version_id' "$work/upload.jsonl")
 wrangler versions view "$candidate" --name coin --json > "$work/candidate.json"
 
