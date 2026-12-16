@@ -27,7 +27,6 @@ h1 {
   line-height: .94;
   letter-spacing: -.065em;
 }
-.intro .trial-note { font-size: .85rem; margin-top: 1rem; }
 .coin { display: block; width: 100%; height: auto; max-width: 29rem; justify-self: center; }
 .principles {
   display: grid;
@@ -82,3 +81,4 @@ main p, main h2, .switch button, .code button { overflow-wrap:anywhere; }
 .code pre { min-width:0; flex:1; }
 .code button { max-width:42%; }
 #relay-komunitas [download] { color:var(--accent); }
+main details > summary { padding-block: .8rem; cursor: pointer; color: var(--accent); }
