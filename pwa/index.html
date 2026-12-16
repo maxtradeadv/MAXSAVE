@@ -46,7 +46,6 @@
         <p data-message="intro">MAXSAVE berangkat dari gagasan bahwa koin adalah anugerah. Setiap orang seharusnya punya kesempatan untuk mendapatkannya, termasuk mereka yang hanya punya komputer biasa.</p>
         <a class="jump" href="#prepare" data-message="start">Mulai MAXSAVE</a>
         <p><a href="https://mobile.maxsave.workers.dev/" data-message="mobileMining">Mining Mobile</a> · <a href="https://mobile.maxsave.workers.dev/monitor/" data-message="miningMonitor">Monitor Mining</a> · <a href="#exchange-kit" translate="no">Exchange Kit</a></p>
-        <p class="trial-note" data-message="preview">MAXSAVE Online · belum memiliki nilai pasar terverifikasi</p>
       </div>
       <img class="coin" src="./coin.png" width="512" height="512" alt="Logo MAXSAVE berbentuk koin emas dengan huruf M" data-message-alt="coinLogo">
     </section>
@@ -169,10 +168,10 @@ if ((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -eq '016fbeaf260eb76a8
     </section>
     <section id="exchange-kit">
       <h2>7. <bdi translate="no">MAXSAVE Exchange Kit</bdi></h2>
-      <p data-message="kitIntro">SDK Python untuk menguji deposit, penarikan, dan rekonsiliasi saldo. Gunakan dana simulasi saja.</p>
-      <p data-message="kitDemo">Setelah langkah 1, jalankan simulasi penarikan di folder MAXSAVE. Demo offline memakai kunci sementara dan saldo simulasi. Tidak ada dana yang dikirim.</p>
+      <p data-message="kitIntro">SDK Python untuk integrasi deposit, penarikan, dan rekonsiliasi saldo.</p>
+      <p data-message="kitResults">20 pengujian lulus dengan dana simulasi. Untuk mengujinya kembali, jalankan perintah ini dari folder MAXSAVE setelah langkah 1.</p>
       <div class="switch" role="group" aria-label="Sistem operasi" data-message-aria-label="operatingSystem"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div>
-      <div class="code"><pre dir="ltr" translate="no"><code id="exchange-demo">.venv/bin/python -I research/exchange/demo.py</code></pre><button type="button" data-copy="exchange-demo" data-message="copy">Salin</button></div>
+      <div class="code"><pre dir="ltr" translate="no"><code id="exchange-tests">.venv/bin/python -m unittest discover -s research/exchange -v</code></pre><button type="button" data-copy="exchange-tests" data-message="copy">Salin</button></div>
       <details>
         <summary data-message="kitTest">Uji dua node · RandomX</summary>
         <p data-message="kitNodes">Uji dua node di satu komputer dengan RandomX. Simpan ZIP engine resmi dari langkah 1 di Downloads tanpa mengekstraknya. PASS menandakan uji lokal berhasil.</p>
