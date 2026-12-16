@@ -1,3 +1,4 @@
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -40,3 +41,21 @@ class VerifierRecoveryTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError,"invalid native digest"):
                     verify(key,raw)
             sleep.assert_not_called()
+
+    def test_slow_child_exit_blocks_replacement_until_cleanup(self):
+        key,raw=bytes(32),bytes(120)
+        timeout=subprocess.TimeoutExpired("native",10)
+        old=Mock(side_effect=timeout)
+        old.key=key
+        old.close.side_effect=[timeout,None]
+        fresh=Mock(return_value=bytes(32))
+        def start(*args,**kwargs):
+            if not old.called:
+                return old
+            self.assertEqual(old.close.call_count,2)
+            return fresh
+        with patch("online_node.NativeSession",side_effect=start),patch("online_node.time.sleep"):
+            with Verifier("native") as verify:
+                self.assertEqual(verify(key,raw),bytes(32))
+        old.assert_called_once_with(key,raw)
+        fresh.assert_called_once_with(key,raw)

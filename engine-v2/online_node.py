@@ -1,4 +1,5 @@
 """MAXSAVE Online: public HTTPS mining with native RandomX verification."""
+import subprocess
 import argparse,base64,json,time,urllib.request,urllib.error,sys,os
 from contextlib import ExitStack
 from datetime import datetime
@@ -72,7 +73,9 @@ class Verifier:
                 if delay!=2:
                     print("[cpu] RandomX verifier recovered",flush=True)
                 return digest
-            except (TimeoutError,BrokenPipeError,ConnectionResetError):
+            except (TimeoutError,BrokenPipeError,ConnectionResetError,subprocess.TimeoutExpired) as exc:
+                if isinstance(exc,subprocess.TimeoutExpired) and self.session is None:
+                    raise
                 self.close()
                 print(f"[cpu] RandomX verifier interrupted · retry in {delay}s",flush=True)
                 time.sleep(delay)
@@ -85,7 +88,17 @@ class Verifier:
                 time.sleep(delay)
                 delay=min(delay*2,60)
     def close(self):
-        if self.session is not None:self.session.close();self.session=None
+        # Keep the session and memory reservation until child exit is confirmed.
+        delay=2
+        while self.session is not None:
+            try:
+                self.session.close()
+            except subprocess.TimeoutExpired:
+                print(f"[cpu] Waiting for RandomX verifier exit · retry in {delay}s",flush=True)
+                time.sleep(delay)
+                delay=min(delay*2,60)
+            else:
+                self.session=None
     def __enter__(self):return self
     def __exit__(self,*args):
         self.close()
