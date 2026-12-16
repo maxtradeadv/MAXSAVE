@@ -56,6 +56,8 @@ jobs:
               print(f"::error::{test.id()}: {detail}")
           sys.exit(not result.wasSuccessful())
           PY
+      - name: Test offline exchange accounting and signing
+        run: python -B -m unittest discover -s research/exchange -v
       - name: Test incremental monitoring index
         run: python -B -m unittest discover -s engine-v2 -p test_monitor_index.py -v
       - name: Verify official pinned signed engine archives (read only)
@@ -63,6 +65,8 @@ jobs:
         run: |
           python -B - <<'PY'
           import hashlib
+          import subprocess
+          import sys
           import tempfile
           import urllib.request
           from pathlib import Path
@@ -84,6 +88,9 @@ jobs:
                       raise SystemExit(name + ": official signed digest mismatch")
                   Path(folder, name).write_bytes(data)
                   print(name + ": official signature and downloaded SHA-256 PASS " + actual)
+              subprocess.run([sys.executable, "-I", "research/exchange/two_nodes.py",
+                              "--archive", str(Path(folder, "maxsave-engine-linux-x64.zip"))],
+                             check=True, timeout=240)
           PY
       - name: Benchmark permissionless telemetry prototype
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.13'

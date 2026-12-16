@@ -1,6 +1,6 @@
-# MAXSAVE Exchange Integration Kit 0.1
+# MAXSAVE Exchange Integration Kit 0.2
 
-Prototipe lokal untuk tim integrasi. Basis kode MAXSAVE `c68524d4a21fbe6913cc978ee0365efbb2459aed`. Jalankan dari akar proyek. Paket mandiri berisi sumber Python yang diperlukan dan konfigurasi aktivasi. Tidak ada engine native, kunci, arsip pengguna atau fitur untuk mengirim dana dalam demo.
+Prototipe lokal untuk tim integrasi. Jalankan dari akar checkout MAXSAVE. Demo dan tes tidak memakai wallet pengguna atau mengirim dana. Lihat [API pembukuan dan penarikan](SDK.md) sebelum menggunakan modul sdk.py.
 
 ## Uji tanpa dana
 
@@ -58,7 +58,7 @@ Ulangi --address untuk beberapa alamat. Untuk snapshot selanjutnya tambahkan --p
 
 Scanner menyalin baris lab_blocks ke database sementara, melakukan replay dari genesis Online dan mengikuti active_path pilihan validator. Setiap output transaksi yang cocok diidentifikasi oleh genesis, txid dan indeks output. Satu MSV adalah 100.000.000 atom. Nilai atoms berupa string desimal bilangan bulat. Konfirmasi dihitung dari tinggi tip dikurangi tinggi inklusi ditambah satu. Output yang pernah dibelanjakan tetap terlihat. Reward mining tidak dihitung. Kembalian, konsolidasi dan transfer internal bisa ikut terlihat. Cocokkan dengan inventaris alamat dan daftar transaksi milik exchange untuk mencegah kredit palsu.
 
-Perbandingan dua laporan menghasilkan changes. Perubahan tidak membuktikan reorganisasi. Snapshot lama, arsip terpotong atau daftar alamat berubah dapat memengaruhi hasil. Periksa berkas dan sumber secara independen. Setiap status hold tetap perlu penanganan manual meski entri muncul lagi. Tidak ada jurnal akuntansi persisten atau kredit otomatis. Min-height hanya batas bawah. Freshness selalu unknown. Keterbatasan validator lokal 10.000 entri termasuk genesis dan cabang berlaku. Replay penuh cocok untuk audit berkala, hindari polling berulang.
+Perbandingan dua laporan menghasilkan changes. Perubahan tidak membuktikan reorganisasi. Snapshot lama, arsip terpotong atau daftar alamat berubah dapat memengaruhi hasil. Periksa berkas dan sumber secara independen. Setiap status hold tetap perlu penanganan manual meski entri muncul lagi. Perintah scanner ini tidak menulis jurnal akuntansi atau memberi kredit. Modul sdk.py memiliki pembukuan terpisah. Min-height hanya batas bawah. Freshness selalu unknown. Keterbatasan validator lokal 10.000 entri termasuk genesis dan cabang berlaku. Replay penuh cocok untuk audit berkala, hindari polling berulang.
 
 ## Penarikan dan gerbang produksi
 

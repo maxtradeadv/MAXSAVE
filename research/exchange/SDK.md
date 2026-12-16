@@ -1,0 +1,57 @@
+# Exchange Kit 0.2 · API Python untuk pengujian integrasi
+
+**Batasi ke jaringan uji dan saldo simulasi.** Modul ini dapat meneruskan transaksi bertanda tangan melalui peer yang diberikan operator. Panggilan tersebut bisa memindahkan dana jika memakai jaringan nyata. Demo dan pengujian bawaan menggunakan data sementara. Tidak ada server API publik, layanan kustodi, atau akun nasabah yang dibuat di Coin.
+
+## Uji lokal
+
+Dari akar checkout dengan dependensi requirements-online.txt aktif, jalankan
+
+    python -m unittest discover -s research/exchange -v
+
+Tes test_sdk.py memperlihatkan siklus lengkap dengan tanda tangan asli, data simulasi dan relay tiruan. Tes dua jurnal memakai SQLite dan pemeriksa PoW tiruan. Jangan gunakan pemeriksa tiruan di luar tes.
+
+## Menghubungkan aplikasi bursa
+
+Gunakan satu proses tepercaya dan satu berkas SQLite privat per jaringan. Lindungi direktori dan cadangannya dengan enkripsi serta izin sistem operasi. Berkas memuat identitas akun dan transaksi yang sudah ditandatangani. Batasi akses ke proses layanan. Jangan menerima objek Python atau laporan JSON dari pengguna sebagai bukti deposit.
+
+Contoh berikut memakai variabel yang disediakan aplikasi bursa.
+
+```python
+from research.exchange.sdk import Exchange
+
+book = Exchange(db_path, {deposit_address: "customer-01", cold_address: None},
+                hot_address, genesis=test_genesis_bytes,
+                depth=confirmation_policy, max_age=max_tip_age_seconds)
+if book.sync(primary_journal, witness_journal) != "synced":
+    raise RuntimeError("Tahan semua operasi dan periksa perubahan rantai")
+head = primary_journal.chain.entries[primary_journal.chain.tip]
+print(book.coverage(head))
+print(book.report("customer-01"))
+```
+
+- Sediakan dua ResearchJournal yang sudah disinkronkan dan divalidasi secara lokal. Pastikan sumber dan operator independen, jaringan benar, waktu sistem akurat, dan tingkat kerja memadai. SDK membandingkan tip, tinggi dan kerja kumulatif. SDK menolak dua koneksi ke berkas jurnal yang sama. Dua salinan jurnal dari satu operator tetap tidak membuktikan independensi. Jalankan sync setelah perubahan tip, dengan penulis jurnal dijeda. Pemindaian membaca ulang seluruh cabang aktif.
+- Daftarkan seluruh alamat kustodi sejak awal. Nilai None menandai alamat internal. Alamat hot otomatis internal. Kebijakan dan registri melekat pada database. Registri yang tidak lengkap dapat menyebabkan salah kredit. Versi ini belum mendukung rotasi alamat secara langsung.
+- Kredit hanya di buku lokal setelah ambang konfirmasi. Kunci unik memakai jaringan dalam kebijakan database serta txid dan indeks output. Transaksi yang memakai input kustodi dianggap internal seluruhnya. Uang kembalian, konsolidasi dan reward tidak dikreditkan. Jangan menggandakan kredit ke sistem lain dari setiap hasil report.
+- Semua nilai memakai atom bilangan bulat. 100000000 atom sama dengan 1 MSV. available mengurangi semua reservasi. coverage menghitung aset kustodi termasuk yang belum jatuh tempo dan kewajiban yang belum dibayarkan di rantai. Surplus tidak menjamin likuiditas hot wallet. Gunakan head lokal yang sama persis.
+- Ketidaksepakatan node, tip usang, kegagalan sinkronisasi atau kekurangan cadangan menahan operasi sampai sinkronisasi berhasil. Reorganisasi yang membatalkan kredit atau inklusi penarikan mempertahankan catatan terakhir yang konsisten dan mengunci buku untuk rekonsiliasi manual. Simpan bukti dan bandingkan arsip, saldo serta transaksi keluar sebelum pemulihan. Jangan menghapus database atau melepas reservasi otomatis.
+
+## Penarikan
+
+1. Aplikasi bursa mengautentikasi nasabah, menerapkan limit dan memeriksa tujuan. Panggil `book.reserve(request_id, customer, destination, atoms)`. ID harus unik secara global dan konsisten saat retry. False berarti reservasi sudah pernah dibuat. Periksa report sebelum melanjutkan.
+2. Sistem persetujuan terpisah memeriksa instruksi lalu menandatangani satu transaksi dari hot wallet. SDK tidak menerima password atau private key. Panggil `book.approve(request_id, head, signed_transaction)`. SDK memverifikasi tanda tangan, input, jumlah, tujuan dan kembalian. Hanya satu transaksi keluar yang belum selesai boleh ditandatangani dalam buku ini. Jangan belanjakan input yang sama dari aplikasi lain.
+3. Hanya setelah persetujuan operator, `book.submit(request_id, peer_client)` mengirim paket ke PeerClient. Gunakan timeout terbatas karena kunci tulis dipegang selama pengiriman. Jika hasil tidak diketahui, sinkronkan ulang dan periksa status. Hanya transaksi tersimpan yang sama dapat dikirim ulang pada tahap signed. ACK mengubah tahap menjadi sent. Konfirmasi blockchain menentukan included dan settled.
+4. Status reserved, signed dan sent tidak kedaluwarsa otomatis. Jika pembayaran macet, hentikan proses terkait dan lakukan investigasi. Belum ada pembatalan otomatis, penggantian transaksi, atau konsolidasi multi-transaksi.
+
+Sebelum peluncuran diperlukan audit akuntansi dan keamanan independen, integrasi signer terisolasi, autentikasi dan persetujuan berlapis di aplikasi bursa, prosedur pemulihan teruji, pengujian jaringan terpisah dengan RandomX nyata, serta penilaian kepatuhan. Jangan mengekspos metode modul langsung sebagai endpoint publik.
+
+## Uji dua node dengan RandomX asli
+
+Dari akar proyek, jalankan dengan Python 3.12 atau 3.13 dan paket engine resmi x64 untuk sistem operasi lokal.
+
+    python -I -u research/exchange/two_nodes.py --archive /path/to/maxsave-engine-linux-x64.zip
+
+Tanpa --archive, skrip mencari ZIP bertanda tangan di akar paket, checkout MAXSAVE di home, cache rilis, atau Downloads. Skrip memverifikasi tanda tangan manifest dan SHA-256 ZIP sebelum mengekstrak engine ke direktori sementara. Tidak perlu menjalankan miner desktop, membuka port publik atau menghubungkan Tailscale.
+
+Dua jurnal dan dua proses RandomX berjalan di satu mesin. Node B mengambil blok dari A melalui HTTP loopback dan memverifikasi ulang. Kedua node memakai genesis acak yang sama, target uji mudah, kunci Ed25519 sementara dan dana uji. SDK menahan kredit saat tip berbeda, menunggu dua konfirmasi dan memeriksa saldo. Relay benar-benar berhenti, lalu pengujian menyimulasikan hilangnya respons setelah relay menerima transaksi. Pengiriman ulang harus menghasilkan satu pembayaran dan satu reservasi. Hasil akhir berupa 70 atom masuk, 40 keluar, 30 tersisa. Tinggi dan tip bervariasi.
+
+Ini menguji pemulihan koneksi dan pembukuan lokal. Kedua node tetap berbagi mesin dan satu sumber blok. Pengujian ini tidak mengukur independensi operator, memvalidasi mainnet, atau menguji pengelolaan kunci produksi.
