@@ -93,7 +93,7 @@ async function run(){
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
   const origin="http://127.0.0.1:"+server.address().port;
   for(const engine of [chromium,webkit]){
-   legacyNode=false;invalidLegacy=false;reports.splice(2);
+   legacyNode=false;invalidLegacy=false;reports.splice(2);reports[1]=iPhone;
    const browser=await engine.launch();
    try{
     const page=await browser.newPage({viewport:{width:390,height:844}});
@@ -143,10 +143,20 @@ async function run(){
     assert.equal(await page.locator("#worker-list li").count(),1);
     assert.match(await page.locator("#worker-list").textContent(),/iPhone/);
     assert.doesNotMatch(await page.locator("#worker-list").textContent(),/iMac/);
-    await curve.waitFor();
-    const sparse=await curve.getAttribute("d");
+    const totalCurve=page.locator("#rate-plot svg path").first();
+    await totalCurve.waitFor();
+    assert.equal(await page.locator(".worker-history").isVisible(),false);
+    assert.equal(await curve.count(),0);
+    assert.equal(await page.locator("#worker-active").textContent(),"0");
+    const sparse=await totalCurve.getAttribute("d");
     assert.ok(sparse.startsWith("M0 60.00")&&sparse.endsWith("710 60.00"));
     assert.ok(sparse.includes(" 5.00"));
+    reports[1]=await signReport(phone,300000,now,webcrypto,"iPhone",other);
+    await page.getByRole("button",{name:"Perbarui"}).click();
+    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+    await curve.waitFor();
+    assert.equal(await page.locator("#worker-active").textContent(),"1");
+    assert.equal(await curve.count(),1);
     await page.locator("#mining-wallet").fill("c".repeat(64));
     await page.getByRole("button",{name:"Monitor"}).click();
     await page.waitForFunction(()=>!document.getElementById("refresh").disabled);

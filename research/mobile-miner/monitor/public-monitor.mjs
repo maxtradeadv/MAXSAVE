@@ -173,7 +173,8 @@ function workerRow(envelope){
  const name=document.createElement("strong");name.textContent=r.device;
  const state=document.createElement("span");state.className="worker-state";state.textContent=active?"Aktif":"Riwayat";
  const rate=document.createElement("span");rate.className="worker-rate";rate.textContent=formatRateMilli(String(r.rate_milli_hs));
- const history=document.createElement("span");history.className="worker-history";history.textContent="Memuat…";
+ const history=document.createElement("span");history.className="worker-history";history.hidden=!active;
+ if(active)history.textContent="Memuat…";
  top.append(name,state,rate,history);
  const info=document.createElement("p");info.className="worker-info";
  info.textContent=r.identity.slice(0,12)+"… · "+dateTime.format(r.timestamp*1000)+" WIB";
@@ -278,7 +279,8 @@ async function loadHistory(latest,container){
  for(const hour of conflicts)byHour.delete(hour);
  if(!container.isConnected)return;
  const points=Array.from({length:HOURS},(_,i)=>(byHour.get(endHour-HOURS+1+i)?.report.rate_milli_hs??0)/1000);
- container.replaceChildren(sparkline(points));
+ // Keep inactive samples in the 72-hour total without drawing a device chart.
+ if(!container.hidden)container.replaceChildren(sparkline(points));
  addHistory(points);
 }
 function clearWorkers(message){
