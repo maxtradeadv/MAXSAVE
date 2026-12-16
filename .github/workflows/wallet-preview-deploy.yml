@@ -34,7 +34,7 @@ jobs:
       - name: Verify public commands and test the relay
         run: |
           grep -F 'git pull --ff-only origin main' pwa/index.html
-          grep -F 'git pull --ff-only origin main' pwa/guide-v39.js
+          grep -F 'git pull --ff-only origin main' pwa/guide-v40.js
           for script in pwa/*.js; do node --check "$script"; done
           node --test relay/worker.test.mjs
           npm install --no-save --package-lock=false --ignore-scripts miniflare@4
@@ -82,7 +82,7 @@ jobs:
             if [[ "$attempt" == 6 ]]; then exit 1; fi
             sleep 3
           done
-          for asset in connection-v30.js guide-v39.js languages-v36.js sw.js MAXSAVE-relay-macOS.command MAXSAVE-relay-Linux.sh MAXSAVE-relay-Windows.ps1; do
+          for asset in connection-v30.js guide-v40.js languages-v37.js sw.js MAXSAVE-relay-macOS.command MAXSAVE-relay-Linux.sh MAXSAVE-relay-Windows.ps1; do
             curl --fail --location --retry 3 --max-time 20 "https://coin.maxsave.workers.dev/$asset" -o "$RUNNER_TEMP/$asset"
             cmp "pwa/$asset" "$RUNNER_TEMP/$asset"
           done
