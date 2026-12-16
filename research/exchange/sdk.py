@@ -1,6 +1,8 @@
 """Trusted in-process integration API. No HTTP listener or private-key storage."""
 import json
 import sqlite3
+from pathlib import Path
+from types import MappingProxyType
 import time
 from hashlib import sha256
 from uuid import uuid4
@@ -49,6 +51,8 @@ class Exchange:
     def __init__(self, path, accounts, hot, *, depth, max_age, genesis=observer.GENESIS):
         if not accounts or hot in accounts or any(type(x) is not int or x < 1 for x in (depth,max_age)):
             raise ValueError("invalid policy")
+        if type(genesis) is not bytes or len(genesis) != 32:
+            raise ValueError("invalid genesis")
         self.path, self.hot, self.genesis = path, hot, genesis
         self.depth, self.max_age = depth, max_age
         self.owners = dict(accounts)
@@ -58,6 +62,7 @@ class Exchange:
             if account is not None and (not isinstance(account,str) or not account.strip()):
                 raise ValueError("invalid customer")
         self.policy = json.dumps([genesis.hex(),hot,self.owners,depth,max_age],sort_keys=True)
+        self.owners = MappingProxyType(self.owners)
         with closing(sqlite3.connect(path)) as db:
             db.executescript("""
             CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY CHECK(id=1),
@@ -74,7 +79,8 @@ class Exchange:
 
     def _state(self, db):
         policy,tip,work,stamp,hold = db.execute("SELECT policy,tip,work,stamp,hold FROM state").fetchone()
-        if policy != self.policy:
+        current = json.dumps([self.genesis.hex(),self.hot,dict(self.owners),self.depth,self.max_age],sort_keys=True)
+        if policy != self.policy or current != policy:
             raise ValueError("custody registry or policy changed")
         return tip,int(work),stamp,hold
 
@@ -96,7 +102,10 @@ class Exchange:
                 raise ValueError("manual reconciliation required")
             db.execute("UPDATE state SET hold='sync incomplete',revision=?", (revision,))
         chain = primary.chain
-        if primary is witness or chain is witness.chain:
+        paths = [node.db.execute("PRAGMA database_list").fetchone()[2]
+                 for node in (primary,witness)]
+        if (primary is witness or chain is witness.chain or primary.db is witness.db
+                or (all(paths) and Path(paths[0]).samefile(paths[1]))):
             raise ValueError("independent witness required")
         for source in (primary,witness):
             if source.chain.anchor_id != self.genesis:
@@ -136,6 +145,7 @@ class Exchange:
                 if incoming.get(key)!=(customer,atoms,block,height) or height>credit_height:
                     db.execute("UPDATE state SET hold='deposit reorg'")
                     return "deposit reorg"
+            db.execute("SAVEPOINT projection")
             db.execute("DELETE FROM deposits WHERE credited=0")
             for key,(customer,atoms,block,height) in incoming.items():
                 db.execute("INSERT OR IGNORE INTO deposits VALUES(?,?,?,?,?,?)",
@@ -145,6 +155,7 @@ class Exchange:
                 location = seen.get(txid)
                 if block and (not location or location[0]!=block or
                               (stage=='settled' and location[1]>credit_height)):
+                    db.execute("ROLLBACK TO projection")
                     db.execute("UPDATE state SET hold='withdrawal reorg'")
                     return "withdrawal reorg"
                 if location:
@@ -230,7 +241,10 @@ class Exchange:
                 raise ValueError("no signed payment")
             if bytes.fromhex(peer.genesis) != self.genesis:
                 raise ValueError("wrong relay network")
-            if peer.publish_package([json.loads(row[0])])<1:
+            payment = json.loads(row[0])
+            if transaction_id(payment,self.genesis) != row[1]:
+                raise ValueError("stored payment identity mismatch")
+            if peer.publish_package([payment])<1:
                 raise RuntimeError("no relay acknowledgement")
             db.execute("UPDATE payouts SET stage='sent' WHERE id=?",(rid,))
             return row[1]

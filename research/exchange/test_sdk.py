@@ -150,3 +150,43 @@ class Accounting(unittest.TestCase):
                            self.hot.address,depth=2,max_age=600,genesis=DOMAIN)
             self.assertEqual(kit.sync(*journals),'synced')
             self.assertEqual(kit.report('Alice')['tip'],header.block_id.hex())
+
+    def test_same_journal_different_handles(self):
+        path = self.path.with_suffix('.journal')
+        other = self.node([[self.pay],[]],2)
+        for node in (self.primary,other):
+            node.db = sqlite3.connect(path)
+            self.addCleanup(node.db.close)
+        with self.assertRaisesRegex(ValueError,'independent'):
+            self.book.sync(self.primary,other)
+        self.assertTrue(self.book.report('Alice')['hold'])
+
+    def test_changed_policy(self):
+        with self.assertRaises(TypeError):
+            self.book.owners[self.dest] = 'Alice'
+        self.book.depth = 1
+        with self.assertRaisesRegex(ValueError,'policy'):
+            self.book.report('Alice')
+
+    def test_corrupt_payment_is_not_sent(self):
+        self.book.reserve('w','Alice',self.dest,40)
+        self.book.approve('w',self.parent,self.out)
+        from contextlib import closing
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("UPDATE payouts SET txid='wrong'")
+        peer = Mock(genesis=DOMAIN.hex())
+        with self.assertRaisesRegex(ValueError,'identity'):
+            self.book.submit('w',peer)
+        peer.publish_package.assert_not_called()
+
+    def test_reorg_keeps_last_consistent_book(self):
+        self.book.reserve('w','Alice',self.dest,40)
+        self.book.approve('w',self.parent,self.out)
+        self.sync([[self.pay],[],[self.out],[]],4)
+        before = self.book.report('Alice')
+        extra = ['c'*64+':0',[[self.user.address,1]],'fixture']
+        self.assertEqual(self.sync([[self.pay],[],[extra],[],[]],5),'withdrawal reorg')
+        after = self.reopen().report('Alice')
+        for name in ('tip','deposits','payouts'):
+            self.assertEqual(before[name],after[name])
+        self.assertEqual(after['available'],0)

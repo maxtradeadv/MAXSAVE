@@ -29,11 +29,11 @@ print(book.coverage(head))
 print(book.report("customer-01"))
 ```
 
-- Sediakan dua ResearchJournal yang sudah disinkronkan dan divalidasi secara lokal. Pastikan sumber dan operator independen, jaringan benar, waktu sistem akurat, dan tingkat kerja memadai. SDK membandingkan tip, tinggi dan kerja kumulatif. Dua objek berbeda saja tidak menjamin independensi. Jalankan sync setelah perubahan tip, dengan penulis jurnal dijeda. Pemindaian membaca ulang seluruh cabang aktif.
+- Sediakan dua ResearchJournal yang sudah disinkronkan dan divalidasi secara lokal. Pastikan sumber dan operator independen, jaringan benar, waktu sistem akurat, dan tingkat kerja memadai. SDK membandingkan tip, tinggi dan kerja kumulatif. SDK menolak dua koneksi ke berkas jurnal yang sama. Dua salinan jurnal dari satu operator tetap tidak membuktikan independensi. Jalankan sync setelah perubahan tip, dengan penulis jurnal dijeda. Pemindaian membaca ulang seluruh cabang aktif.
 - Daftarkan seluruh alamat kustodi sejak awal. Nilai None menandai alamat internal. Alamat hot otomatis internal. Kebijakan dan registri melekat pada database. Registri yang tidak lengkap dapat menyebabkan salah kredit. Versi ini belum mendukung rotasi alamat secara langsung.
 - Kredit hanya di buku lokal setelah ambang konfirmasi. Kunci unik memakai jaringan dalam kebijakan database serta txid dan indeks output. Transaksi yang memakai input kustodi dianggap internal seluruhnya. Uang kembalian, konsolidasi dan reward tidak dikreditkan. Jangan menggandakan kredit ke sistem lain dari setiap hasil report.
 - Semua nilai memakai atom bilangan bulat. 100000000 atom sama dengan 1 MSV. available mengurangi semua reservasi. coverage menghitung aset kustodi termasuk yang belum jatuh tempo dan kewajiban yang belum dibayarkan di rantai. Surplus tidak menjamin likuiditas hot wallet. Gunakan head lokal yang sama persis.
-- Ketidaksepakatan node, tip usang, kegagalan sinkronisasi atau kekurangan cadangan menahan operasi sampai sinkronisasi berhasil. Reorganisasi yang membatalkan kredit atau inklusi penarikan mengunci buku untuk rekonsiliasi manual. Simpan bukti dan bandingkan arsip, saldo serta transaksi keluar sebelum pemulihan. Jangan menghapus database atau melepas reservasi otomatis.
+- Ketidaksepakatan node, tip usang, kegagalan sinkronisasi atau kekurangan cadangan menahan operasi sampai sinkronisasi berhasil. Reorganisasi yang membatalkan kredit atau inklusi penarikan mempertahankan catatan terakhir yang konsisten dan mengunci buku untuk rekonsiliasi manual. Simpan bukti dan bandingkan arsip, saldo serta transaksi keluar sebelum pemulihan. Jangan menghapus database atau melepas reservasi otomatis.
 
 ## Penarikan
 
