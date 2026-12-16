@@ -82,3 +82,4 @@ main p, main h2, .switch button, .code button { overflow-wrap:anywhere; }
 .code pre { min-width:0; flex:1; }
 .code button { max-width:42%; }
 #relay-komunitas [download] { color:var(--accent); }
+main details > summary { padding-block: .8rem; cursor: pointer; color: var(--accent); }

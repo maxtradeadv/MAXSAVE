@@ -65,6 +65,7 @@ function render() {
   const windows = platform === "windows";
   const python = windows ? ".\\.venv\\Scripts\\python.exe" : ".venv/bin/python";
   document.querySelector("#exchange-demo").textContent = python + " -I research/exchange/demo.py";
+  document.querySelector("#exchange-nodes").textContent = python + " -I -u research/exchange/two_nodes.py";
   document.querySelector("#backfill-check").textContent = python + ' -I scripts/relay_backfill.py --port 18449 --journal "~/.maxsave-public-relay/v2.sqlite3"';
   const create = windows ? "py -3" : "python3";
   const engine = windows ? ".\\maxsave-rx-light.exe" : "./maxsave-rx-light";
@@ -103,12 +104,18 @@ for (const button of platformButtons) {
   });
 }
 
+let copyTimer;
 for (const button of document.querySelectorAll("[data-copy]")) {
   button.addEventListener("click", async () => {
     const text = document.getElementById(button.dataset.copy).textContent;
     try {
       await navigator.clipboard.writeText(text);
-      status.textContent = message("copied", "Perintah disalin.");
+      clearTimeout(copyTimer);
+      const notice = message("copied", "Perintah disalin.");
+      status.textContent = notice;
+      copyTimer = setTimeout(() => {
+        if (status.textContent === notice) status.textContent = "";
+      }, 2200);
     } catch {
       status.textContent = message("copyManual", "Salin perintah secara manual dari kotak kode.");
     }
