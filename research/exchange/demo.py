@@ -1,8 +1,10 @@
 """Ephemeral keys and synthetic coins. No network or existing wallet access."""
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from exchange import observe, reconcile
 from hashlib import sha256
 import json
-from pathlib import Path
 from tempfile import TemporaryDirectory
 from maxsave.ledger import Coin, LedgerState, encode_payload
 from maxsave.online_payments import Basket
