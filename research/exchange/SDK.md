@@ -43,3 +43,15 @@ print(book.report("customer-01"))
 4. Status reserved, signed dan sent tidak kedaluwarsa otomatis. Jika pembayaran macet, hentikan proses terkait dan lakukan investigasi. Belum ada pembatalan otomatis, penggantian transaksi, atau konsolidasi multi-transaksi.
 
 Sebelum peluncuran diperlukan audit akuntansi dan keamanan independen, integrasi signer terisolasi, autentikasi dan persetujuan berlapis di aplikasi bursa, prosedur pemulihan teruji, pengujian jaringan terpisah dengan RandomX nyata, serta penilaian kepatuhan. Jangan mengekspos metode modul langsung sebagai endpoint publik.
+
+## Uji dua node dengan RandomX asli
+
+Dari akar proyek, jalankan dengan Python 3.12 atau 3.13 dan paket engine resmi x64 untuk sistem operasi lokal.
+
+    python -I -u research/exchange/two_nodes.py --archive /path/to/maxsave-engine-linux-x64.zip
+
+Tanpa --archive, skrip mencari ZIP bertanda tangan di akar paket, checkout MAXSAVE di home, cache rilis, atau Downloads. Skrip memverifikasi tanda tangan manifest dan SHA-256 ZIP sebelum mengekstrak engine ke direktori sementara. Tidak perlu menjalankan miner desktop, membuka port publik atau menghubungkan Tailscale.
+
+Dua jurnal dan dua proses RandomX berjalan di satu mesin. Node B mengambil blok dari A melalui HTTP loopback dan memverifikasi ulang. Kedua node memakai genesis acak yang sama, target uji mudah, kunci Ed25519 sementara dan dana uji. SDK menahan kredit saat tip berbeda, menunggu dua konfirmasi dan memeriksa saldo. Relay benar-benar berhenti, lalu pengujian menyimulasikan hilangnya respons setelah relay menerima transaksi. Pengiriman ulang harus menghasilkan satu pembayaran dan satu reservasi. Hasil akhir berupa 70 atom masuk, 40 keluar, 30 tersisa. Tinggi dan tip bervariasi.
+
+Ini menguji pemulihan koneksi dan pembukuan lokal. Kedua node tetap berbagi mesin dan satu sumber blok. Pengujian ini tidak mengukur independensi operator, memvalidasi mainnet, atau menguji pengelolaan kunci produksi.
