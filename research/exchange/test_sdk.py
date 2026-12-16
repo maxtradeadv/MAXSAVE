@@ -1,0 +1,152 @@
+import sqlite3
+import time
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+from demo import DOMAIN, Wallet, Coin, Entry, LedgerState, Path, TemporaryDirectory, encode_payload, sha256
+from sdk import Exchange, ResearchHeader, project
+
+
+class Accounting(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name)/'book.sqlite3'
+        self.hot, self.user, self.external = [Wallet.generate() for _ in range(3)]
+        self.dest = self.external.address
+        self.ts = int(time.time())
+        self.book = self.reopen()
+        self.coins = {'a'*64+':reward':Coin(self.hot.address,100,1),
+                      'b'*64+':reward':Coin(self.dest,100,1)}
+        self.pay = self.external.transfer(self.entry(),self.user.address,70,genesis_id=DOMAIN)
+        self.out = self.hot.transfer(self.entry(),self.dest,40,genesis_id=DOMAIN)
+        self.sync([[self.pay],[]])
+
+    def entry(self,block=DOMAIN,height=1,work=1):
+        return Entry(block,DOMAIN,height,self.ts,1,work,LedgerState(200,self.coins,self.dest))
+
+    def reopen(self):
+        return Exchange(self.path,{self.user.address:'Alice'},self.hot.address,
+                        depth=2,max_age=600,genesis=DOMAIN)
+
+    def node(self,txs,work):
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.execute('create table lab_blocks(block_id,raw,payload)')
+        keys = []
+        for items in txs:
+            payload = encode_payload(self.dest,0,items)
+            h = ResearchHeader(keys[-1] if keys else DOMAIN,sha256(payload).digest(),1,self.ts,0)
+            db.execute('insert into lab_blocks values(?,?,?)',(h.block_id,h.encode(),payload))
+            keys.append(h.block_id)
+        entry = self.entry(keys[-1],len(keys),work)
+        chain = SimpleNamespace(anchor_id=DOMAIN,tip=keys[-1],entries={keys[-1]:entry},active_path=lambda:keys)
+        return SimpleNamespace(chain=chain,db=db)
+
+    def sync(self,txs,work=2):
+        self.primary = self.node(txs,work)
+        self.parent = self.primary.chain.entries[self.primary.chain.tip]
+        return self.book.sync(self.primary,self.node(txs,work))
+
+    def test_duplicate_and_conflict(self):
+        self.book = self.reopen()
+        self.sync([[self.pay],[]])
+        self.assertEqual(self.book.report('Alice')['available'],70)
+        self.assertTrue(self.book.reserve('id','Alice',self.dest,40))
+        self.assertFalse(self.book.reserve('id','Alice',self.dest,40))
+        for rid,n in [('id',41),('new',31),('bad',True)]:
+            with self.assertRaises(ValueError):
+                self.book.reserve(rid,'Alice',self.dest,n)
+
+    def test_chain_hold(self):
+        self.assertEqual(self.sync([[],[],[]],3),'deposit reorg')
+        self.assertEqual(self.book.report('Alice')['available'],0)
+        with self.assertRaises(ValueError):
+            self.book.reserve('id','Alice',self.dest,1)
+
+    def test_pending(self):
+        self.book = Exchange(self.path.with_suffix('.other'),{self.user.address:'Alice'},
+                             self.hot.address,depth=2,max_age=600,genesis=DOMAIN)
+        self.sync([[self.pay]],1)
+        self.assertEqual(self.book.report('Alice')['available'],0)
+        self.sync([[self.pay],[]])
+        self.assertEqual(self.book.report('Alice')['available'],70)
+
+    def test_disagreement(self):
+        with self.assertRaises(ValueError):
+            self.book.sync(self.primary,self.node([[],[]],2))
+        self.assertTrue(self.book.report('Alice')['hold'])
+
+    def test_stale(self):
+        with patch('sdk.time.time',return_value=self.ts+601):
+            with self.assertRaises(ValueError):
+                self.book.reserve('req','Alice',self.dest,1)
+
+    def test_tamper(self):
+        self.primary.db.execute("update lab_blocks set payload=x'00'")
+        with self.assertRaisesRegex(ValueError,'commitment'):
+            self.book.sync(self.primary,self.node([[self.pay],[]],2))
+
+    def test_internal(self):
+        tx = self.hot.transfer(self.entry(),self.user.address,20,genesis_id=DOMAIN)
+        data = encode_payload(self.dest,0,[tx])
+        self.assertFalse(project([(b'a'*32,encode_payload(self.hot.address,0,[])),
+                                  (bytes.fromhex('a'*64),encode_payload(self.dest,0,[])),
+                                  (b'b'*32,data)],self.book.owners,DOMAIN)[0])
+
+    def test_withdrawal(self):
+        self.book.reserve('w','Alice',self.dest,40)
+        wrong = self.hot.transfer(self.entry(),self.dest,39,genesis_id=DOMAIN)
+        with self.assertRaises(ValueError):
+            self.book.approve('w',self.parent,wrong)
+        txid = self.book.approve('w',self.parent,self.out)
+        peer = Mock(genesis=DOMAIN.hex())
+        peer.publish_package.side_effect = [TimeoutError(),1]
+        with self.assertRaises(TimeoutError):
+            self.book.submit('w',peer)
+        self.book = self.reopen()
+        self.assertEqual(self.book.submit('w',peer),txid)
+        self.assertEqual(peer.publish_package.call_args_list[0],peer.publish_package.call_args_list[1])
+        with self.assertRaises(ValueError):
+            self.book.submit('w',peer)
+        self.sync([[self.pay],[],[self.out],[]],4)
+        report = self.book.report('Alice')
+        self.assertEqual(report['available'],30)
+        self.assertEqual(report['payouts'][0][-1],'settled')
+        self.assertEqual(self.sync([[self.pay],[],[],[],[]],5),'withdrawal reorg')
+
+    def test_reserves(self):
+        self.book.reserve('w','Alice',self.dest,40)
+        self.assertEqual(self.book.coverage(self.parent),dict(custody=100,liabilities=70,surplus=30))
+        self.coins.clear()
+        with self.assertRaisesRegex(ValueError,'reserves'):
+            self.sync([[self.pay],[]])
+        self.assertEqual(self.book.report('Alice')['available'],0)
+
+    def test_wrong_network_and_signature(self):
+        self.book.reserve('w','Alice',self.dest,40)
+        with self.assertRaises(ValueError):
+            self.book.approve('w',self.parent,self.out[:2]+['00'*64])
+        self.book.approve('w',self.parent,self.out)
+        peer = Mock(genesis='00'*32)
+        with self.assertRaisesRegex(ValueError,'network'):
+            self.book.submit('w',peer)
+        peer.publish_package.assert_not_called()
+
+    def test_two_journals(self):
+        from contextlib import ExitStack
+        from exchange import ResearchJournal, INITIAL_TARGET, POW_LIMIT
+        with ExitStack() as stack:
+            journals = []
+            data = encode_payload(self.dest,0,[])
+            header = ResearchHeader(DOMAIN,sha256(data).digest(),INITIAL_TARGET,self.ts,0)
+            for n in range(2):
+                journal = stack.enter_context(ResearchJournal(
+                    self.path.with_name(str(n)+'.sqlite'),DOMAIN,self.ts-60,INITIAL_TARGET,
+                    lambda key,raw:bytes(32),pow_limit=POW_LIMIT,disk_index=True))
+                journal.accept(header.encode(),data,local_time=self.ts)
+                journals.append(journal)
+            kit = Exchange(self.path.with_suffix('.new'),{self.user.address:'Alice'},
+                           self.hot.address,depth=2,max_age=600,genesis=DOMAIN)
+            self.assertEqual(kit.sync(*journals),'synced')
+            self.assertEqual(kit.report('Alice')['tip'],header.block_id.hex())

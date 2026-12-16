@@ -56,6 +56,8 @@ jobs:
               print(f"::error::{test.id()}: {detail}")
           sys.exit(not result.wasSuccessful())
           PY
+      - name: Test offline exchange accounting and signing
+        run: python -B -m unittest discover -s research/exchange -v
       - name: Test incremental monitoring index
         run: python -B -m unittest discover -s engine-v2 -p test_monitor_index.py -v
       - name: Verify official pinned signed engine archives (read only)
