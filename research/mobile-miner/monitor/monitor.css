@@ -128,7 +128,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .history-line { width:100%; height:clamp(48px,9vw,78px); stroke:var(--blocks); fill:none; stroke-width:2; }
 .worker-row[data-active=false] { border-color:var(--border); }
 .worker-row[data-active=false] .worker-state,.worker-row[data-active=false] .worker-rate { color:var(--muted); }
-.worker-row[data-active=false] .history-line { stroke:#92ac9e; }
+.worker-row[data-active=false] .worker-top { padding-bottom:10px; }
 .worker-info { padding:4px 13px 10px; font-size:.76rem; color:var(--muted); }
 #load-more { width:100%; margin-top:12px; }
 @media(max-width:380px){
