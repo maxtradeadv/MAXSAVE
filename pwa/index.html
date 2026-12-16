@@ -11,8 +11,8 @@
   <link rel="icon" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="stylesheet" href="./styles.css">
-  <script src="./languages-v36.js" defer></script>
-  <script src="./guide-v39.js" defer></script>
+  <script src="./languages-v37.js" defer></script>
+  <script src="./guide-v40.js" defer></script>
   <script src="./connection-v30.js" defer></script>
 </head>
 <body>
@@ -45,7 +45,7 @@
         <h1 id="hero-title" data-message="title">Koin untuk<br>semua<span>.</span></h1>
         <p data-message="intro">MAXSAVE berangkat dari gagasan bahwa koin adalah anugerah. Setiap orang seharusnya punya kesempatan untuk mendapatkannya, termasuk mereka yang hanya punya komputer biasa.</p>
         <a class="jump" href="#prepare" data-message="start">Mulai MAXSAVE</a>
-        <p><a href="https://mobile.maxsave.workers.dev/" data-message="mobileMining">Mining Mobile</a> · <a href="https://mobile.maxsave.workers.dev/monitor/" data-message="miningMonitor">Monitor Mining</a></p>
+        <p><a href="https://mobile.maxsave.workers.dev/" data-message="mobileMining">Mining Mobile</a> · <a href="https://mobile.maxsave.workers.dev/monitor/" data-message="miningMonitor">Monitor Mining</a> · <a href="#exchange-kit" translate="no">Exchange Kit</a></p>
         <p class="trial-note" data-message="preview">MAXSAVE Online · belum memiliki nilai pasar terverifikasi</p>
       </div>
       <img class="coin" src="./coin.png" width="512" height="512" alt="Logo MAXSAVE berbentuk koin emas dengan huruf M" data-message-alt="coinLogo">
@@ -142,6 +142,13 @@ git pull --ff-only origin main
       <div data-os-panel="windows" hidden><p><a href="./MAXSAVE-relay-Windows.ps1" download>Windows · .ps1 ↓</a></p>
       <div class="code"><pre dir="ltr" translate="no"><code id="start-Windows">$f = Join-Path $HOME 'Downloads\MAXSAVE-relay-Windows.ps1'
 if ((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -eq '016fbeaf260eb76a813c549c9acadbee8efb596514455b00d1f2790b57b7076b') { &amp; $f } else { throw 'SHA-256' }</code></pre><button type="button" data-copy="start-Windows" data-message="copy">Salin</button></div></div>
+      <details>
+        <summary data-message="backfillTitle">Opsional · Lengkapi cache Coin</summary>
+        <p data-message="backfillInfo">Peluncur relay publik mencari peer secara otomatis. Setelah sinkronisasi, buka terminal kedua di folder MAXSAVE. Perintah ini hanya memeriksa blok yang belum ada di cache Coin.</p>
+        <div class="code"><pre dir="ltr" translate="no"><code id="backfill-check">.venv/bin/python -I scripts/relay_backfill.py --port 18449 --journal "~/.maxsave-public-relay/v2.sqlite3"</code></pre><button type="button" data-copy="backfill-check" data-message="copy">Salin</button></div>
+        <p data-message="backfillOpt">Untuk mengirim blok publik secara otomatis, tambahkan <code dir="ltr" translate="no">--watch --publish</code> di akhir perintah. Pengiriman dijeda saat cache penuh. Ctrl+C menghentikan proses pendamping.</p>
+        <a data-message="backfillDocs" href="https://github.com/maxtradeadv/MAXSAVE/blob/main/docs/RELAY_BACKFILL.md">Panduan operator relay</a>
+      </details>
       <p data-message="privateRelay">Privat · Jalankan kedua perintah berikut di folder MAXSAVE.</p>
       <div class="code"><pre dir="ltr" translate="no"><code id="community-relay-command">.venv/bin/python -c "from maxsave.online_wallet import ensure_native; ensure_native()"
 .venv/bin/python engine-v2/peer_daemon.py --native ./maxsave-rx-light --data-dir ./community-relay-data --port 18445 --peer https://coin.maxsave.workers.dev/api/v2/</code></pre><button type="button" data-copy="community-relay-command" data-message="copy">Salin</button></div>
@@ -159,6 +166,14 @@ if ((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -eq '016fbeaf260eb76a8
       <h2>6. <span data-message="miningMonitor">Monitor Mining</span></h2>
       <p data-message="monitorInfo">Masukkan alamat mining yang sama untuk melihat blok, reward, serta hashrate total dan per perangkat selama 72 jam. Aktif berarti ada laporan dalam 2 jam terakhir. Jam kosong ditampilkan nol.</p>
       <a class="jump" href="https://mobile.maxsave.workers.dev/monitor/" data-message="miningMonitor">Monitor Mining</a>
+    </section>
+    <section id="exchange-kit">
+      <h2>7. <bdi translate="no">MAXSAVE Exchange Kit</bdi></h2>
+      <p data-message="kitIntro">Prototipe untuk pengembang bursa dan wallet. Pantau kandidat deposit dari arsip lokal dan pelajari dampak perubahan cabang blockchain.</p>
+      <p data-message="kitDemo">Setelah langkah 1, jalankan simulasi penarikan di folder MAXSAVE. Demo offline memakai kunci sementara dan saldo simulasi. Tidak ada dana yang dikirim.</p>
+      <div class="switch" role="group" aria-label="Sistem operasi" data-message-aria-label="operatingSystem"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div>
+      <div class="code"><pre dir="ltr" translate="no"><code id="exchange-demo">.venv/bin/python -I research/exchange/demo.py</code></pre><button type="button" data-copy="exchange-demo" data-message="copy">Salin</button></div>
+      <a class="jump" data-message="kitDocs" href="https://github.com/maxtradeadv/MAXSAVE/tree/main/research/exchange">Panduan integrasi dan kode sumber</a>
     </section>
     <div hidden aria-hidden="true"><span id="wallet-command"></span><span id="send-command"></span></div>
     <p id="status" class="status" role="status"></p>

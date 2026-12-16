@@ -217,7 +217,7 @@ def report(directory, status, delay):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--journal",type=Path,required=True)
+    p.add_argument("--journal",type=lambda value: Path(value).expanduser(),required=True)
     p.add_argument("--port",type=int,default=18444)
     p.add_argument("--publish",action="store_true",help="allow sending public blocks to Coin")
     p.add_argument("--watch",action="store_true",help="repeat until stopped")

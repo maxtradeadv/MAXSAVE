@@ -198,7 +198,7 @@ class InstallerTest(unittest.TestCase):
         conf=plistlib.loads(plistlib.dumps(mac.config(args)))
         self.assertEqual(conf['UserName'],'relaymsv')
         self.assertEqual(conf['ProgramArguments'][-2:],['--watch','--publish'])
-        self.assertEqual(conf['ProgramArguments'][-4],data+'/v2.sqlite3')
+        self.assertEqual(conf['ProgramArguments'][-4],str(Path(data)/'v2.sqlite3'))
         with self.assertRaises(SystemExit):
             mac.locations(dict(peer,UserName='root'),Path('/Users/relaymsv'))
 

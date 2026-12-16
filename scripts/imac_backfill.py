@@ -3,7 +3,6 @@ import argparse
 import os
 from pathlib import Path
 import plistlib
-import pwd
 import subprocess
 import sys
 import tempfile
@@ -73,6 +72,7 @@ def main():
     p.add_argument('action', choices=['check','install','disable','status'])
     action=p.parse_args().action
     require(sys.platform=='darwin' and os.getuid()!=0, 'Run as iMac login user')
+    import pwd
     subprocess.run(['/usr/bin/sudo','-v'],check=True)
     if action=='disable':
         disable()
