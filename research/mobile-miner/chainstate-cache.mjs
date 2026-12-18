@@ -1,8 +1,10 @@
 // The checkpoint is local replay state, authenticated only within this PWA origin.
+import {BranchCoins} from "./ledger.mjs";
 import {concat,hex,sha} from "./header-chain.mjs";
 
 const encoder=new TextEncoder();
 const MAX_BYTES=4*1024*1024;
+const LOCAL_BYTES=32*1024*1024;
 const EMPTY_COINS=new Map();
 
 export function chainstateCache(storage,secret,genesis,revision,gateway){
@@ -18,16 +20,19 @@ export function chainstateCache(storage,secret,genesis,revision,gateway){
    if(id===genesis)continue;
    const previous=chain.entries.get(entry.parent).state?.coins||EMPTY_COINS;
    const {issued,coins,pendingMiner}=entry.state;
-   const spent=[...previous.keys()].filter(coin=>!coins.has(coin));
-   const added=[];
-   for(const [coin,value] of coins){
-    if(previous.get(coin)!==value)added.push([coin,value.owner,String(value.atoms),value.unlock]);
+   const spent=[],added=[];
+   const keys=coins instanceof BranchCoins?coins.changed:new Set([...previous.keys(),...coins.keys()]);
+   for(const coin of keys){
+    const value=coins.get(coin);
+    if(!value){
+     if(previous.has(coin))spent.push(coin);
+    }else if(previous.get(coin)!==value)added.push([coin,value.owner,String(value.atoms),value.unlock]);
    }
    entries.push([id,entry.parent,entry.payloadHash,String(entry.timestamp),String(entry.target),
     String(entry.nonce),String(entry.work),issued.toString(),pendingMiner,spent,added]);
   }
   const data=encoder.encode(JSON.stringify({cursor,tip:chain.tip,entries,lastId}));
-  if(data.byteLength>MAX_BYTES)return false;
+  if(data.byteLength>LOCAL_BYTES)return false;
   const tag=await crypto.subtle.sign("HMAC",secret,concat(domain,data));
   await storage.saveCheckpoint({data,tag},slot);
   return true;
@@ -36,7 +41,7 @@ export function chainstateCache(storage,secret,genesis,revision,gateway){
  async function restore(chain){
   boundary=null;
   const row=await storage.checkpoint(slot);
-  if(!(row?.data instanceof Uint8Array)||row.data.byteLength>MAX_BYTES||
+  if(!(row?.data instanceof Uint8Array)||row.data.byteLength>LOCAL_BYTES||
      !(row.tag instanceof ArrayBuffer)||row.tag.byteLength!==32||
      !await crypto.subtle.verify("HMAC",secret,row.tag,concat(domain,row.data)))return null;
   const value=JSON.parse(new TextDecoder().decode(row.data));
@@ -49,8 +54,6 @@ export function chainstateCache(storage,secret,genesis,revision,gateway){
   const snapshot={entries:chain.entries};
   const cursor=await restore(snapshot);
   if(cursor===null)return null;
-  let size=chain.entries.size;
-  for(const id of snapshot.entries.keys())if(!chain.entries.has(id)&&++size>10000)return null;
   for(const [id,entry] of snapshot.entries)if(!chain.entries.has(id))chain.entries.set(id,entry);
   if(chain.entries.get(snapshot.tip).work>chain.entries.get(chain.tip).work)chain.tip=snapshot.tip;
   return cursor;
@@ -88,13 +91,13 @@ export async function matchesBoundary(chain,seq,lastId,row){
 // Invoked only after local HMAC verification or a byte-exact release pin check.
 function restoreVerified(chain,genesis,snapshot){
   const {cursor,tip,entries,lastId=null}=snapshot;
-  if(!Number.isSafeInteger(cursor)||cursor<1||!Array.isArray(entries)||entries.length>=10000)return null;
+  if(!Number.isSafeInteger(cursor)||cursor<1||!Array.isArray(entries))return null;
   const restored=new Map([[genesis,chain.entries.get(genesis)]]);
   let best=restored.get(genesis);
   for(const [id,parent,payloadHash,timestamp,target,nonce,work,issued,pendingMiner,spent,added] of entries){
    const ancestor=restored.get(parent);
    if(!ancestor||restored.has(id))return null;
-   const coins=new Map(ancestor.state?.coins);
+   const coins=new BranchCoins(ancestor.state?.coins);
    for(const coin of spent)coins.delete(coin);
    for(const [coin,owner,atoms,unlock] of added)coins.set(coin,{owner,atoms:BigInt(atoms),unlock});
    const entry={id,parent,payloadHash,timestamp:BigInt(timestamp),target:BigInt(target),
@@ -122,8 +125,6 @@ export async function restoreRelease(chain,bytes,seq,row){
  const snapshot={entries:chain.entries};
  if(restoreVerified(snapshot,chain.id,value)===null)return null;
  if(!await matchesBoundary(snapshot,seq,row.id,row))return null;
- let size=chain.entries.size;
- for(const id of snapshot.entries.keys())if(!chain.entries.has(id)&&++size>10000)return null;
  for(const [id,e] of snapshot.entries)if(!chain.entries.has(id))chain.entries.set(id,e);
  if(chain.entries.get(snapshot.tip).work>chain.entries.get(chain.tip).work)chain.tip=snapshot.tip;
  return seq;

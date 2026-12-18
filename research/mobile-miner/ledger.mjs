@@ -81,7 +81,7 @@ async function apply(coins,tx,height,genesis,policy){
 }
 export async function nextLedger(chain,parent,data,id,policy){
  const [miner,,transactions]=payload(data);
- const previous=parent.state,coins=new Map(previous?previous.coins:[]),height=parent.height+1;
+ const previous=parent.state,coins=new BranchCoins(previous?.coins),height=parent.height+1;
  let issued=previous?previous.issued:0n;
  for(const tx of transactions)await apply(coins,tx,height,chain.id,policy);
  if(previous){
@@ -116,4 +116,81 @@ export async function selectPackages(parent,candidates,genesis,miner,policy){
   }catch{ /* invalid or conflicting package: never mutate the verified parent */ }
  }
  return enc.encode(encode([miner,0n,selected]));
+}
+
+// Persistent AVL index. Each block owns its root and changed keys. Updates
+// rebuild only the search path, so a fork never mutates its parent's coins.
+const depth=n=>n?.depth??0;
+function node(key,value,left,right){
+ return {key,value,left,right,depth:1+Math.max(depth(left),depth(right))};
+}
+function rotateLeft(n){
+ const r=n.right;
+ return node(r.key,r.value,node(n.key,n.value,n.left,r.left),r.right);
+}
+function rotateRight(n){
+ const l=n.left;
+ return node(l.key,l.value,l.left,node(n.key,n.value,l.right,n.right));
+}
+function update(n,key,value){
+ if(!n)return value===undefined?null:node(key,value,null,null);
+ let {left,right}=n;
+ if(key<n.key)left=update(left,key,value);
+ else if(key>n.key)right=update(right,key,value);
+ else{
+  if(value!==undefined)return node(key,value,left,right);
+  if(!left)return right;
+  if(!right)return left;
+  n=right;
+  while(n.left)n=n.left;
+  right=update(right,n.key,undefined);
+ }
+ if(depth(left)>depth(right)+1){
+  if(depth(left.right)>depth(left.left))left=rotateLeft(left);
+  return rotateRight(node(n.key,n.value,left,right));
+ }
+ if(depth(right)>depth(left)+1){
+  if(depth(right.left)>depth(right.right))right=rotateRight(right);
+  return rotateLeft(node(n.key,n.value,left,right));
+ }
+ return node(n.key,n.value,left,right);
+}
+function* ordered(n){
+ if(!n)return;
+ yield* ordered(n.left);
+ yield [n.key,n.value];
+ yield* ordered(n.right);
+}
+export class BranchCoins{
+ constructor(previous){
+  this.root=null;
+  this.size=previous?.size??0;
+  if(previous instanceof BranchCoins)this.root=previous.root;
+  else if(previous)for(const [key,value] of previous)this.root=update(this.root,key,value);
+  this.changed=new Set();
+ }
+ get(key){
+  let n=this.root;
+  while(n){
+   if(n.key===key)return n.value;
+   n=key<n.key?n.left:n.right;
+  }
+ }
+ has(key){return this.get(key)!==undefined;}
+ set(key,value){
+  if(!this.has(key))this.size++;
+  this.root=update(this.root,key,value);
+  this.changed.add(key);
+  return this;
+ }
+ delete(key){
+  if(!this.has(key))return false;
+  this.root=update(this.root,key,undefined);
+  this.changed.add(key);
+  this.size--;
+  return true;
+ }
+ [Symbol.iterator](){return ordered(this.root);}
+ *keys(){for(const [key] of this)yield key;}
+ *values(){for(const [,value] of this)yield value;}
 }

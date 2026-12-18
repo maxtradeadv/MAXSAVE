@@ -147,3 +147,55 @@ test("independent audit resumes at 60 and compares release ledger",async()=>{
  saved.data[0]^=1;
  assert.equal(await slot.restore(await fresh()),null);
 });
+
+test("branch coins match Map across rotations, deletion and forks",async()=>{
+ const {BranchCoins}=await import("./ledger.mjs");
+ let coins=new BranchCoins(),reference=new Map(),seed=43;
+ const snapshots=[];
+ for(let i=0;i<5000;i++){
+  if(i%250===0){
+   snapshots.push([coins,new Map(reference)]);
+   coins=new BranchCoins(coins);
+  }
+  seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+  const key=String((seed>>>8)%321);
+  if(seed%3===0)assert.equal(coins.delete(key),reference.delete(key));
+  else{coins.set(key,i);reference.set(key,i);}
+  assert.equal(coins.size,reference.size);
+  assert.equal(coins.get(key),reference.get(key));
+ }
+ for(const [branch,expected] of [...snapshots,[coins,reference]]){
+  assert.deepEqual(new Map(branch),expected);
+  assert.ok((branch.root?.depth??0)<=2*Math.log2(branch.size+1));
+ }
+});
+
+test("over 10k active blocks plus fork survive authenticated restore without new proofs",async()=>{
+ const secret=await crypto.subtle.generateKey({name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
+ const chain=await HeaderChain.create(()=>new Uint8Array(32),nextLedger);
+ const enc=new TextEncoder(),payload=enc.encode(JSON.stringify(["a".repeat(64),0,[]]));
+ const digest=await sha(payload);
+ async function append(parent,nonce){
+  const {target}=await chain.context(parent);
+  const time=chain.entries.get(parent).timestamp+60n;
+  const raw=concat(enc.encode("MSVPOW02"),unhex(parent),digest,bytes(target,32),bytes(time,8),bytes(nonce,8));
+  return chain.accept(raw,payload,time);
+ }
+ for(let i=0;i<10001;i++)await append(chain.tip,1n);
+ const fork=await append(chain.entries.get(chain.tip).parent,2n);
+ assert.equal(chain.entries.get(chain.tip).height,10001);
+ assert.notEqual(chain.tip,fork.id);
+ let row;
+ const cache=chainstateCache({saveCheckpoint:r=>{row=r;},checkpoint:()=>row},secret,chain.id,"growth","/api/v2/");
+ assert.equal(await cache.save(chain,10002,fork.id),true);
+ assert.ok(row.data.length>4*1024*1024);
+ const restored=await HeaderChain.create(()=>assert.fail("historical hash"),nextLedger);
+ assert.equal(await cache.restore(restored),10002);
+ assert.equal(cache.boundary(),fork.id);
+ assert.equal(restored.tip,chain.tip);
+ for(const id of [fork.id,chain.tip]){
+  const state=restored.entries.get(id).state;
+  assert.deepEqual(new Map(state.coins),new Map(chain.entries.get(id).state.coins));
+  assert.equal(state.issued,chain.entries.get(id).state.issued);
+ }
+});

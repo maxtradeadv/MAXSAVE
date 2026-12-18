@@ -50,7 +50,6 @@ export class HeaderChain{
   const p=this.entries.get(h.parent);if(!p||h.timestamp<=p.timestamp)throw Error("parent or timestamp");
   const id=hex(await sha(await sha(raw)));
   if(this.entries.has(id)){if(id===this.id)throw Error("anchor collision");return this.entries.get(id);}
-  if(this.entries.size>=10000)throw Error("entry limit");
   const c=await this.context(h.parent);if(c.target!==h.target)throw Error("unexpected target");
   const digest=await this.hash(c.key,raw);
   if(!(digest instanceof Uint8Array)||digest.length!==32||integer(digest)>h.target)throw Error("invalid proof");
