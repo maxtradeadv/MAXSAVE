@@ -14,6 +14,7 @@ const b64=value=>btoa(Array.from(new Uint8Array(value),b=>String.fromCharCode(b)
 const un64=value=>Uint8Array.from(atob(value),c=>c.charCodeAt(0));
 const sorted=value=>JSON.stringify(Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])));
 const canonical=report=>encoder.encode(DOMAIN+sorted(report));
+const MAX_HISTORY=2*HOURS; // One regular sample and one wallet switch per hour.
 const hourOf=stamp=>Math.floor(stamp/3600);
 const inWindow=(stamp,now)=>Number.isSafeInteger(stamp)&&hourOf(stamp)>=hourOf(now)-HOURS+1&&hourOf(stamp)<=hourOf(now);
 const envelopeFor=(identity,item)=>({report:{schema:item.wallet?2:1,genesis:GENESIS,identity,timestamp:item.timestamp,rate_milli_hs:item.rate_milli_hs,
@@ -96,7 +97,7 @@ export class PublicTelemetry{
      await this.storage.transaction(async tx=>{
       const keyHistory="history:"+value.identity;
       const history=await tx.get(keyHistory)||[];
-      const kept=history.filter(item=>inWindow(item.timestamp,now)).slice(-HOURS);
+      const kept=history.filter(item=>inWindow(item.timestamp,now)).slice(-MAX_HISTORY);
       if(kept.length!==history.length)await tx.put(keyHistory,kept);
      });
     }
@@ -196,7 +197,9 @@ export class PublicTelemetry{
     const result=await this.storage.transaction(async tx=>{
      const key="idx:"+identity,historyKey="history:"+identity;
      const old=await tx.get(key);
-     if(old&&now-old.last_seen<=TTL&&(now-old.last_seen<MIN_INTERVAL||hour<=old.last_hour))
+     const switching=old&&report.wallet&&report.wallet!==old.wallet;
+     if(old&&now-old.last_seen<=TTL&&(report.timestamp<=old.timestamp||
+        (!switching&&(now-old.last_seen<MIN_INTERVAL||hour<=old.last_hour))))
       return {status:429,error:"Report interval not reached"};
      let count=await tx.get("count")||0;
      if(!old){
@@ -204,9 +207,13 @@ export class PublicTelemetry{
       count++;
      }
      const history=(await tx.get(historyKey)||[]).filter(item=>inWindow(item.timestamp,now));
-     if(!history.some(item=>Math.floor(item.timestamp/3600)===hour))history.push({timestamp:report.timestamp,rate_milli_hs:report.rate_milli_hs,device:report.device,signature:envelope.signature,...(report.schema===2?{wallet:report.wallet}:{})});
+     if(history.filter(item=>hourOf(item.timestamp)===hour).length>=2||
+        history.some(item=>item.wallet===report.wallet&&
+          (hourOf(item.timestamp)>=hour||report.timestamp-item.timestamp<MIN_INTERVAL)))
+      return {status:429,error:"Report interval not reached"};
+     history.push({timestamp:report.timestamp,rate_milli_hs:report.rate_milli_hs,device:report.device,signature:envelope.signature,...(report.schema===2?{wallet:report.wallet}:{})});
      history.sort((a,b)=>a.timestamp-b.timestamp);
-     while(history.length>HOURS)history.shift();
+     while(history.length>MAX_HISTORY)history.shift();
      const metadata={identity,device:report.device,last_seen:now,last_hour:hour,timestamp:report.timestamp,signature:envelope.signature,rate_milli_hs:report.rate_milli_hs,...(report.schema===2?{wallet:report.wallet}:{})};
      if(old?.wallet&&old.wallet!==metadata.wallet)await tx.delete("wallet:"+old.wallet+":"+identity);
      await tx.put(key,metadata);
@@ -244,14 +251,15 @@ export class PublicTelemetry{
     const summary={observed_identities:reports.length,active_identities:active,rate_milli_hs:rate.toString()};
     const page=reports.filter(e=>e.report.identity>after).slice(0,limit+1);
     return json({schema:1,genesis:GENESIS,source:"miner-reported",ledger_authority:false,retention_seconds:TTL,
-     ...summary,...(wallet?{wallet}:{}),observed_at:snapshot.observed_at,reports:page.slice(0,limit),next_cursor:page.length>limit?page[limit-1].report.identity:null});
+     ...summary,wallet_history:true,...(wallet?{wallet}:{}),observed_at:snapshot.observed_at,reports:page.slice(0,limit),next_cursor:page.length>limit?page[limit-1].report.identity:null});
    }catch{return json({error:"Telemetry snapshot unavailable"},503);}
   }
   if(url.pathname==="/telemetry/v1/history"&&request.method==="GET"){
    const identity=url.searchParams.get("identity")||"";
-   if(url.searchParams.size!==1||!HEX.test(identity))return json({error:"Invalid identity"},400);
+   const wallet=url.searchParams.get("wallet");
+   if(url.searchParams.size!==(wallet===null?1:2)||!HEX.test(identity)||(wallet!==null&&!HEX.test(wallet)))return json({error:"Invalid identity"},400);
    const history=await this.storage.get("history:"+identity)||[];
-   const samples=history.filter(item=>inWindow(item.timestamp,now)).slice(-HOURS).map(item=>({timestamp:item.timestamp,envelope:envelopeFor(identity,item)}));
+   const samples=history.filter(item=>inWindow(item.timestamp,now)&&(wallet===null||item.wallet===wallet)).slice(-HOURS).map(item=>({timestamp:item.timestamp,envelope:envelopeFor(identity,item)}));
    return json({schema:1,genesis:GENESIS,identity,retention_seconds:TTL,samples});
   }
   return json({error:"Not found"},404);

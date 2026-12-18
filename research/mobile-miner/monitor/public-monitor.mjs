@@ -151,7 +151,7 @@ async function readReports(cursor,signal){
    return true;
   })};
 }
-function workerRow(envelope){
+function workerRow(envelope,scoped){
  const r=envelope.report;
  const li=document.createElement("li");li.className="worker-row";
  li.dataset.expires=String((r.timestamp+ONLINE+1)*1000);
@@ -166,7 +166,7 @@ function workerRow(envelope){
  const info=document.createElement("p");info.className="worker-info";
  info.textContent=r.identity.slice(0,12)+"… · "+dateTime.format(r.timestamp*1000)+" WIB";
  details.append(top,info);li.append(details);
- enqueueHistory(envelope,history);
+ enqueueHistory(envelope,history,scoped);
  return li;
 }
 
@@ -225,22 +225,22 @@ function renderTotal(){
 // Limit automatic history requests to two devices at a time.
 const historyQueue=[];
 let historyActive=0;
-function enqueueHistory(latest,container){
- historyQueue.push({latest,container});pumpHistory();
+function enqueueHistory(latest,container,scoped){
+ historyQueue.push({latest,container,scoped});pumpHistory();
 }
 function pumpHistory(){
  while(historyActive<2&&historyQueue.length){
   const job=historyQueue.shift();historyActive++;
-  Promise.resolve().then(()=>job.container.isConnected?loadHistory(job.latest,job.container):null)
+  Promise.resolve().then(()=>job.container.isConnected?loadHistory(job.latest,job.container,job.scoped):null)
    .catch(()=>{job.container.textContent="Riwayat perangkat belum tersedia.";})
    .finally(()=>{historyActive--;pumpHistory();});
  }
 }
-async function loadHistory(latest,container){
+async function loadHistory(latest,container,scoped){
  const {identity,wallet,timestamp}=latest.report;
  const signal=AbortSignal.timeout(15000);
  const now=Math.floor(Date.now()/1000);
-  const response=await fetch(base+"/history?identity="+encodeURIComponent(identity),{cache:"no-store",credentials:"omit",redirect:"error",signal});
+  const response=await fetch(base+"/history?identity="+encodeURIComponent(identity)+(scoped?"&wallet="+encodeURIComponent(wallet):""),{cache:"no-store",credentials:"omit",redirect:"error",signal});
   if(!response.ok)throw Error("History unavailable");
   const raw=await response.text();if(raw.length>262144)throw Error("History too large");
   const data=JSON.parse(raw);
@@ -284,7 +284,7 @@ async function loadFirstPage(signal){
  appendPage(data,valid);
 }
 function appendPage(data,valid){
- for(const envelope of valid)$("worker-list").append(workerRow(envelope));
+ for(const envelope of valid)$("worker-list").append(workerRow(envelope,data.wallet_history===true));
  reportCursor=data.next_cursor;
  $("load-more").hidden=!reportCursor;
  const rows=[...$("worker-list").children];

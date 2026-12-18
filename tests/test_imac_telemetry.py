@@ -121,8 +121,8 @@ class PublicDiskTelemetryTests(unittest.TestCase):
             store=bridge.LocalPublicTelemetry(Path(directory),token)
             def call(op,now,body=b"",method="GET",query=""):
                 return store.handle(method,urlsplit("/telemetry/v1/"+op+query),body,now)
-            def envelope(now,rate=500000):
-                r=dict(schema=2,genesis=bridge.GENESIS,identity=identity,wallet=wallet,
+            def envelope(now,rate=500000,address=wallet):
+                r=dict(schema=2,genesis=bridge.GENESIS,identity=identity,wallet=address,
                        timestamp=now,rate_milli_hs=rate,device="iMac",source="miner-reported",ledger_authority=False)
                 return bridge.public_json(dict(report=r,signature=key.sign(b"MAXSAVE/public-telemetry/v1\x00"+bridge.public_json(r)).hex()))
             def submission(raw,now):
@@ -147,6 +147,17 @@ class PublicDiskTelemetryTests(unittest.TestCase):
             self.assertEqual(call("submit",base,payload,"POST")[0],429)
             self.assertEqual(call("challenge",base,raw.replace(b"500000",b"600000"),"POST")[0],400)
             self.assertEqual(call("submit",base+180,payload,"POST")[0],400)
+            other="c"*64
+            for delta,address,expected in [(60,other,200),(61,other,429),(62,wallet,429),(63,"d"*64,429)]:
+                stamp=base+delta
+                body=submission(envelope(stamp,address=address),stamp)
+                self.assertEqual(call("submit",stamp,body,"POST")[0],expected)
+            self.assertEqual(call("snapshot",base+64,query="?wallet="+wallet)[1]["reports"],[])
+            self.assertEqual(call("snapshot",base+64,query="?wallet="+other)[1]["active_identities"],1)
+            for address in (wallet,other):
+                query="?identity="+identity+"&wallet="+address
+                rows=call("history",base+64,query=query)[1]["samples"]
+                self.assertEqual([x["envelope"]["report"]["wallet"] for x in rows],[address])
             for i in range(1,75):
                 now=base+i*3600
                 self.assertEqual(call("submit",now,submission(envelope(now),now),"POST")[0],200)

@@ -113,16 +113,17 @@ test("wallet filter isolates signed reports, updates index on wallet switch and 
  const storage=new MemoryStorage(),relay=new PublicTelemetry({storage}),origin="https://mobile.example";
  await relay.ready;
  const key=await webcrypto.subtle.generateKey({name:"Ed25519"},false,["sign","verify"]);
- const original=Date.now,now=Math.floor(original()/1000),a="a".repeat(64),b="b".repeat(64);
+ const original=Date.now,now=Math.floor(original()/3600000)*3600+100,a="a".repeat(64),b="b".repeat(64);
  const page=async wallet=>(await (await relay.fetch(new Request(origin+"/telemetry/v1/reports?wallet="+wallet))).json());
  try{
+  Date.now=()=>now*1000;
   const first=await signReport(key,456000,now,webcrypto,"iMac",a);
   assert.equal((await submit(relay,first)).status,200);
   assert.equal((await page(a)).observed_identities,1);
   assert.equal((await page(b)).observed_identities,0);
   assert.equal((await page(a)).reports[0].report.wallet,a);
-  Date.now=()=>original()+3600000;
-  const second=await signReport(key,500000,now+3600,webcrypto,"iMac",b);
+  Date.now=()=>(now+60)*1000;
+  const second=await signReport(key,500000,now+60,webcrypto,"iMac",b);
   assert.equal((await submit(relay,second)).status,200);
   assert.equal((await page(a)).observed_identities,0);
   assert.equal((await page(b)).observed_identities,1);
@@ -130,6 +131,13 @@ test("wallet filter isolates signed reports, updates index on wallet switch and 
   assert.equal(history.samples.length,2);
   for(const sample of history.samples)assert.equal(await verifyReport(sample.envelope,sample.timestamp,webcrypto),true);
   assert.deepEqual(history.samples.map(x=>x.envelope.report.wallet),[a,b]);
+  for(const wallet of [a,b,"c".repeat(64)]){
+   const duplicate=await signReport(key,500000,now+61,webcrypto,"iMac",wallet);
+   assert.equal((await submit(relay,duplicate)).status,429);
+   const url=origin+"/telemetry/v1/history?identity="+first.report.identity+"&wallet="+wallet;
+   const scoped=await (await relay.fetch(new Request(url))).json();
+   assert.deepEqual(scoped.samples.map(x=>x.envelope.report.wallet),wallet===a||wallet===b?[wallet]:[]);
+  }
   const tampered={...second,report:{...second.report,wallet:a}};
   assert.equal((await submit(relay,tampered)).status,400);
   Date.now=()=>original()+4*86400000;
