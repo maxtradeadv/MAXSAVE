@@ -189,7 +189,7 @@ class BackgroundAudit:
         if self.last:
             height, ident = self.last
             if (height <= head.height < (height//INTERVAL+1)*INTERVAL and
-                    chain.ancestor(chain.tip, height).block_id == ident):
+                    chain.ancestor_header(chain.tip, height).block_id == ident):
                 return
         target = (chain.tip, head.height, sha256(encode(chain, chain.tip)).digest())
         self.thread = threading.Thread(target=self.run, args=(target,), daemon=True)

@@ -6,6 +6,27 @@ nonaktif secara default. Jalankan dari direktori repositori dengan Python
 yang sama seperti miner. Untuk audit sensor dan arsip gunakan
 `python -m pip install -r requirements-rolling.txt`.
 
+## Pertumbuhan jurnal
+
+Miner desktop dan daemon peer memakai indeks SQLite. Batas bawaan 10.000
+entri pada indeks ini sudah dilepas. Identitas database lama dipertahankan
+agar jurnal, cabang samping dan antrean publikasi tetap terbaca. Nomor
+10.000 dalam identitas lama tetap menjadi bagian input HMAC. Batas yang
+ditentukan secara eksplisit dan batas mode riset dalam memori tetap berlaku.
+Pembaruan kode bisa memicu verifikasi ulang sekali karena fingerprint aturan
+berubah. Sebelum kembali ke perangkat lunak lama, ingat bahwa versi lama
+tidak bisa memuat jurnal yang sudah melewati batasnya.
+
+Browser menyimpan indeks koin dengan struktur pohon yang berbagi bagian
+yang tidak berubah antarblok. Cache frame IndexedDB dibaca maksimal 128
+entri sekali baca. Cache proof terpisah tetap berotasi pada 10.000 bukti.
+Checkpoint HMAC lokal browser maksimal 32 MiB, sedangkan berkas rilis
+tetap dibatasi 4 MiB dan hash rilis tetap diperiksa. Jika checkpoint baru
+terlalu besar, checkpoint terakhir tetap tersedia dan blok tambahan harus
+diproses lagi saat restart. Batas ruang perangkat, kuota origin dan RAM
+tetap berlaku. Jurnal dan indeks header masih tumbuh mengikuti riwayat.
+Tidak ada pemangkasan otomatis data pengguna.
+
 ## Miner desktop
 
 Tambahkan `--background-verify` ke perintah mining yang biasa dipakai.
@@ -131,5 +152,5 @@ fetch. Selidiki perbedaan dengan operator sebelum melanjutkan.
 
 Kuorum tidak membuktikan kelengkapan riwayat atau bahwa peer sudah berada
 di tip global. Mode ini belum mengganti checkpoint rilis yang dipin pada
-miner. Belum ada penandatanganan otomatis, pruning jurnal utama, migrasi
-batas 10.000 entri jurnal lama, atau pemulihan fork lintas arsip otomatis.
+miner. Belum ada penandatanganan otomatis, pruning jurnal utama,
+atau pemulihan fork lintas arsip otomatis.

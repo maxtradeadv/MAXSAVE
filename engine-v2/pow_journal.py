@@ -12,6 +12,12 @@ class IndexedConsensusChain(ConsensusChain):
             return self.entries[self.entries.ancestor_id(parent,height)]
         return super().ancestor(parent,height)
 
+    def ancestor_header(self,parent,height):
+        from disk_entries import DiskEntries
+        if isinstance(self.entries,DiskEntries):
+            return self.entries.metadata(self.entries.ancestor_id(parent,height))
+        return super().ancestor_header(parent,height)
+
     def _header_entry(self,key):
         from disk_entries import DiskEntries
         if isinstance(self.entries,DiskEntries):return self.entries.metadata(key)
@@ -37,7 +43,12 @@ class IndexedConsensusChain(ConsensusChain):
         return max(0,times[(len(times)-1)//2]-self._header_entry(self.anchor_id).timestamp)
 
 class ResearchJournal:
-    def __init__(self,path,anchor_id,anchor_time,initial_target,backend,*,pow_limit,max_entries=10000,check_same_thread=True,disk_index=False,checkpoint=None,checkpoint_interval=0,replay_progress=None,chain_type=IndexedConsensusChain,release_resume=False):
+    def __init__(self,path,anchor_id,anchor_time,initial_target,backend,*,pow_limit,max_entries=None,check_same_thread=True,disk_index=False,checkpoint=None,checkpoint_interval=0,replay_progress=None,chain_type=IndexedConsensusChain,release_resume=False):
+        # Preserve the original identity and HMAC input for existing databases.
+        # Only the default disk index can grow up to SQLite's signed rowid limit.
+        identity_limit = 10000 if max_entries is None else max_entries
+        if max_entries is None:
+            max_entries = (1 << 63)-1 if disk_index else identity_limit
         self.chain=chain_type(anchor_id,anchor_time,initial_target,backend,
                                  pow_limit=pow_limit,max_entries=max_entries)
         self.db=sqlite3.connect(str(Path(path)),timeout=5,check_same_thread=check_same_thread)
@@ -45,7 +56,7 @@ class ResearchJournal:
             self.db.execute("PRAGMA synchronous=FULL")
             self.db.execute("CREATE TABLE IF NOT EXISTS lab_identity (id INTEGER PRIMARY KEY CHECK(id=1), config TEXT NOT NULL)")
             self.db.execute("CREATE TABLE IF NOT EXISTS lab_blocks (seq INTEGER PRIMARY KEY, block_id BLOB UNIQUE NOT NULL, raw BLOB NOT NULL, payload BLOB NOT NULL)")
-            config="maxsave-v2:"+":".join(map(str,(anchor_id.hex(),anchor_time,initial_target,pow_limit,max_entries)))
+            config="maxsave-v2:"+":".join(map(str,(anchor_id.hex(),anchor_time,initial_target,pow_limit,identity_limit)))
             with self.db:
                 self.db.execute("INSERT OR IGNORE INTO lab_identity VALUES (1,?)",(config,))
                 if self.db.execute("SELECT config FROM lab_identity WHERE id=1").fetchone()!=(config,):

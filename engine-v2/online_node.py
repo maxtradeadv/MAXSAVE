@@ -521,7 +521,7 @@ def _main(telemetry_resources):
             verify=stack.enter_context(Verifier(a.native,cache))
             log("net","loading local journal")
             last_replay_report=time.monotonic()
-            with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=not cloud or checkpoint is not None,checkpoint=checkpoint,checkpoint_interval=32 if checkpoint is not None else 0,replay_progress=report_replay,release_resume=cloud) as db, ExitStack() as services:
+            with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=True,checkpoint=checkpoint,checkpoint_interval=32 if checkpoint is not None else 0,replay_progress=report_replay,release_resume=cloud) as db, ExitStack() as services:
                 if db.release_sequence:
                     log("net","verified local release prefix sequence %d"%db.release_sequence)
                 elif db.restored_sequence or a.secure_resume:
