@@ -72,12 +72,12 @@ async function run(){
     res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"}).end(JSON.stringify({
      schema:1,genesis:GENESIS,source:"miner-reported",ledger_authority:false,retention_seconds:259200,
      observed_identities:selected.length,active_identities:selected.filter(x=>now-x.report.timestamp<=7200).length,rate_milli_hs:String(selected.filter(x=>now-x.report.timestamp<=7200).reduce((a,x)=>a+x.report.rate_milli_hs,0)),observed_at:now,...(filter?{wallet:filter}:{}),
-     reports:page,next_cursor:null
+     wallet_history:true,reports:page,next_cursor:null
     }));return;
    }
    if(url.pathname==="/telemetry/v1/history"){
     const identity=url.searchParams.get("identity");
-    const selected=history.filter(x=>x.envelope.report.identity===identity);
+    const selected=history.filter(x=>x.envelope.report.identity===identity&&x.envelope.report.wallet===url.searchParams.get("wallet"));
     res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({
      schema:1,genesis:GENESIS,identity,retention_seconds:259200,samples:selected
     }));return;
@@ -161,6 +161,7 @@ async function run(){
     assert.equal(await page.locator("#wallet-reward").textContent(),"1 MSV");
     const curve=page.locator(".worker-history svg path");
     await curve.waitFor();
+    assert.ok(requests.some(x=>x.startsWith("/telemetry/v1/history?identity=")&&x.endsWith("&wallet="+wallet)));
     assert.equal((await curve.getAttribute("d")).split(" C").length,72);
     assert.equal(await page.locator(".worker-info").isVisible(),false);
     await page.locator(".worker-top").click();

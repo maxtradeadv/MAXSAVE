@@ -143,8 +143,17 @@ class LocalPublicTelemetry:
             with self.lock:
                 with self.connection() as db:
                     self.prune(db,hour)
-                    old=db.execute("SELECT stamp,hour FROM latest WHERE identity=?",(identity,)).fetchone()
-                    if old and (stamp-old[0]<3300 or rh<=old[1]):return 429,{"error":"Report interval not reached"}
+                    old=db.execute("SELECT stamp,hour,wallet FROM latest WHERE identity=?",(identity,)).fetchone()
+                    if old:
+                        # Only a newer signed wallet report can move the active device.
+                        if stamp<=old[0]:return 429,{"error":"Outdated report"}
+                        prior=old
+                        if wallet and wallet!=old[2]:
+                            prior=db.execute("SELECT stamp,hour FROM samples WHERE identity=? AND wallet=? ORDER BY hour DESC LIMIT 1",(identity,wallet)).fetchone()
+                            if rh==old[1] and db.execute("SELECT count(*) FROM samples WHERE identity=? AND hour=?",(identity,rh)).fetchone()[0]>=2:
+                                return 429,{"error":"Wallet switch limit reached"}
+                        if prior and (stamp-prior[0]<3300 or rh<=prior[1]):
+                            return 429,{"error":"Report interval not reached"}
                     if not old and db.execute("SELECT COUNT(*) FROM latest").fetchone()[0]>=PUBLIC_CAPACITY:return 429,{"error":"Public telemetry capacity reached"}
                     row=(identity,wallet,rh,stamp,r["rate_milli_hs"],signed)
                     db.execute("INSERT INTO samples VALUES(?,?,?,?,?,?)",row)
@@ -181,15 +190,19 @@ class LocalPublicTelemetry:
                     self.snapshot=(hour,now,rows)
                 _,observed,rows=self.snapshot
                 selected=[e for e in rows if wallet is None or e["report"].get("wallet")==wallet]
-                active=[e for e in selected if observed-e["report"]["timestamp"]<=7200]
+                active=[e for e in selected if now-e["report"]["timestamp"]<=7200]
                 page=[e for e in selected if e["report"]["identity"]>after][:limit+1]
                 value={"schema":1,"genesis":GENESIS,"source":"miner-reported","ledger_authority":False,"retention_seconds":PUBLIC_TTL,"observed_identities":len(selected),"active_identities":len(active),"rate_milli_hs":str(sum(e["report"]["rate_milli_hs"] for e in active)),"observed_at":observed,"reports":page[:limit],"next_cursor":page[limit-1]["report"]["identity"] if len(page)>limit else None}
+                value["wallet_history"]=True
                 if wallet is not None:value["wallet"]=wallet
                 return 200,value
-        if op=="history" and set(q)=={"identity"} and TOKEN.fullmatch(q["identity"][0]):
+        if op=="history" and set(q) in ({"identity"},{"identity","wallet"}) and TOKEN.fullmatch(q["identity"][0]):
             identity=q["identity"][0]
+            wallet=q.get("wallet",[None])[0]
+            if wallet is not None and not TOKEN.fullmatch(wallet):return 400,{"error":"Invalid wallet"}
             with self.lock,self.connection() as db:
-                rows=db.execute("SELECT stamp,envelope FROM samples WHERE identity=? AND hour BETWEEN ? AND ? ORDER BY hour DESC LIMIT 72",(identity,hour-71,hour)).fetchall()
+                clause,args=(" AND wallet=?",(wallet,)) if wallet else ("",())
+                rows=db.execute("SELECT stamp,envelope FROM samples WHERE identity=?"+clause+" AND hour BETWEEN ? AND ? ORDER BY hour DESC,stamp DESC LIMIT 72",(identity,*args,hour-71,hour)).fetchall()
             return 200,{"schema":1,"genesis":GENESIS,"identity":identity,"retention_seconds":PUBLIC_TTL,"samples":[{"timestamp":s,"envelope":json.loads(e)} for s,e in reversed(rows)]}
         return 400,{"error":"Invalid query"}
 
