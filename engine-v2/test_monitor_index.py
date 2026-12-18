@@ -15,6 +15,20 @@ def entry(n,parent,height,issued,miner,stamp=None):
         state=SimpleNamespace(issued=issued,pending_miner=miner) if height else None)
 
 class MonitorIndexTest(unittest.TestCase):
+    def test_pow_windows(self):
+        self.chain._header_entry=self.chain.entries.__getitem__
+        for row in self.chain.entries.values():
+            row.cumulative_work=row.height*120
+        samples=self.index.pow_samples(340)
+        self.assertEqual(samples["all"]["hashrate_hs"],1.5)
+        samples=self.index.pow_samples(86400+160)
+        self.assertEqual(samples["24h"]["blocks"],2)
+        self.assertEqual(samples["24h"]["hashrate_hs"],240/86400)
+        self.assertEqual(samples["30d"]["blocks"],3)
+        samples=self.index.pow_samples(2592000+220)
+        self.assertIsNone(samples["30d"]["hashrate_hs"])
+        self.assertEqual(samples["all"]["blocks"],3)
+
     def setUp(self):
         rows=[entry(0,0,0,0,None),entry(1,0,1,0,A),
               entry(2,1,2,100,B),entry(3,2,3,150,A)]

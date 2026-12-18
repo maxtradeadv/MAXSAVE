@@ -136,6 +136,26 @@ class MonitorIndex:
         self.persist(h,pending)
         self.tip=chain.tip
 
+    def pow_samples(self,now=None):
+        """One global snapshot. Count work in (start, end], including idle time."""
+        self.sync()
+        chain=self.journal.chain
+        tip=chain._header_entry(self.tip)
+        end=max(tip.timestamp,int(time.time()) if now is None else now)
+        samples={}
+        for period in ("24h","30d","all"):
+            start=self.stamps[0]
+            if period!="all":
+                start=max(start,end-PERIODS[period])
+            i=max(0,bisect_right(self.stamps,start)-1)
+            base=chain._header_entry(self.rows[i][0])
+            blocks=tip.height-base.height
+            seconds=end-start
+            work=tip.cumulative_work-base.cumulative_work
+            samples[period]={"blocks":blocks,"seconds":seconds,
+                             "hashrate_hs":work/seconds if blocks>=2 and seconds>0 else None}
+        return samples
+
     def snapshot(self,wallet=None,period="all",now=None):
         if period not in PERIODS:raise ValueError("period")
         self.sync()

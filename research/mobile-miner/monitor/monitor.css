@@ -148,6 +148,6 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .rate-guide { stroke:var(--accent); stroke-width:1.5; stroke-dasharray:6 5; }
 .worker-heading { gap:0; }
 .worker-heading .worker-period { margin-left:auto; }
-#rate-info { width:44px; flex:none; padding:0; background:transparent; border:0; font-size:1.25rem; }
-#rate-info:focus-visible { outline:2px solid var(--accent); }
+button[aria-controls$="-help"] { width:44px; flex:none; padding:0; background:transparent; border:0; font-size:1.25rem; }
+button[aria-controls$="-help"]:focus-visible { outline:2px solid var(--accent); }
 #rate-help { margin:0 0 12px; }

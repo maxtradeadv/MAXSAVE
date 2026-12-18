@@ -1,13 +1,13 @@
 import {verifyReport} from "../public-telemetry-mobile.mjs";
 
 const GENESIS="c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389";
-const HOURS=72,RETENTION=HOURS*3600,ONLINE=2*3600,REFRESH_MS=3600000,PAGE_SIZE=20;
+const HOURS=72,RETENTION=HOURS*3600,ONLINE=2*3600,PAGE_SIZE=20;
 const $=id=>document.getElementById(id);
 const number=new Intl.NumberFormat("id-ID");
 const dateTime=new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Jakarta"});
-let statsEtag=null,statsData=null,statsAt=0,reportCursor=null,loading=false,updatedAt=0;
+let statsEtag=null,statsData=null,statsAt=0,reportCursor=null,loading=false;
 const seen=new Set();
-let walletFilter=null,loadedWallet=null,loadedHour=-1,networkRateHour=-1;
+let walletFilter=null;
 const base="/telemetry/v1";
 // Native Canvas only; no animation, external dependencies, or proof replay.
 function drawLines(canvas,series,labels=["Awal","Sekarang"]){
@@ -63,7 +63,25 @@ function validLegacy(v){
   ledger_authority:v.ledger_authority,local_tip:v.tip,local_height:v.height,local_issued_atoms:v.issued_atoms}).tip===v.tip;}
  catch{return false;}
 }
+function showPow(v,cached){
+ $("pow-period").textContent={"24h":"24 jam","30d":"30 hari",all:"ALL"}[period];
+ // Older nodes expose one bounded sample, independent of chart selection.
+ const fallback=v?.source==="node-reported"&&v.pow_samples===undefined;
+ if(fallback)$("pow-period").textContent="sampel node";
+ const sample=fallback?{blocks:v.sample_blocks,seconds:v.sample_seconds,hashrate_hs:v.hashrate_hs}:v?.pow_samples?.[period];
+ const valid=Number.isSafeInteger(sample?.blocks)&&sample.blocks>=0&&sample.blocks<=v.height&&
+  Number.isSafeInteger(sample.seconds)&&sample.seconds>=0;
+ const rate=valid&&sample.blocks>=2&&sample.seconds>0?sample.hashrate_hs:null;
+ $("global-hashrate").textContent=Number.isFinite(rate)&&rate>=0?
+  rate.toLocaleString("id-ID",{minimumFractionDigits:2,maximumFractionDigits:2})+" H/s":"—";
+ if(!v||v.source==="legacy-node-status")return;
+ $("network-source").textContent=(cached?"Cache lokal · ":"")+(valid?
+  "Snapshot node · "+number.format(sample.blocks)+" blok · "+number.format(Math.round(sample.seconds/60))+" menit.":"Data PoW per periode belum tersedia di node.")+(fallback?" Node ini belum menyediakan PoW per periode.":"")+" Bukan verifikasi independen oleh browser.";
+}
+let cachedStats=false;
 function showStats(v,cached=false){
+ cachedStats=cached;
+ showPow(v,cached);
  $("global-blocks").textContent=number.format(v.height+1);
  $("global-reward").textContent=formatAtoms(v.issued_atoms);
  if(v.source==="legacy-node-status"){
@@ -72,11 +90,7 @@ function showStats(v,cached=false){
   $("network-source").textContent=(cached?"Cache lokal · ":"")+"Node versi lama: waktu dan work blok tidak tersedia. Bukan verifikasi independen oleh browser.";
   return;
  }
- if(networkRateHour!==Math.floor(Date.now()/REFRESH_MS)||$("global-hashrate").textContent==="—"){
-  $("global-hashrate").textContent=v.hashrate_hs===null?"—":number.format(Math.round(v.hashrate_hs))+" H/s";networkRateHour=Math.floor(Date.now()/REFRESH_MS);
- }
  $("network-tip").textContent="Tinggi "+number.format(v.height)+" · tip "+v.tip.slice(0,12)+"… · "+dateTime.format(v.timestamp*1000)+" WIB";
- $("network-source").textContent=(cached?"Cache lokal · ":"")+"Snapshot node · "+number.format(v.sample_blocks)+" blok sampel · "+number.format(Math.round(v.sample_seconds/60))+" menit. Bukan verifikasi independen oleh browser.";
 }
 async function refreshStats(signal){
  const headers=statsEtag?{"If-None-Match":statsEtag}:{};
@@ -249,6 +263,7 @@ async function loadHistory(latest,container){
  if(!container.isConnected)return;
  const points=Array.from({length:HOURS},(_,i)=>(byHour.get(endHour-HOURS+1+i)?.report.rate_milli_hs??0)/1000);
  container.replaceChildren(sparkline(points));
+ container.closest("li").historyPoints=points;
  addHistory(points);
 }
 function clearWorkers(message){
@@ -288,13 +303,14 @@ function scheduleExpiry(){
  if(!Number.isFinite(expiry))return;
  expiryTimer=setTimeout(()=>{
   if(loading){expiryTimer=setTimeout(scheduleExpiry,250);return;}
-  clearWorkers("Perbarui untuk melihat perangkat aktif.");
-  if(!document.hidden)void refresh(true);
+  totals.fill(0);totalCount=0;$("rate-total").hidden=true;
+  for(const row of [...$("worker-list").children]){
+   if(Number(row.dataset.expires)<=Date.now())row.remove();
+   else if(row.historyPoints)addHistory(row.historyPoints);
+  }
+  appendPage({next_cursor:reportCursor},[]);
  },Math.max(0,expiry-Date.now()));
 }
-document.addEventListener("visibilitychange",()=>{
- if(!document.hidden&&walletFilter&&!$("worker-list").childElementCount&&!loading)void refresh(true);
-});
 async function loadMore(){
  if(!walletFilter||!reportCursor||loading)return;
  loading=true;$("load-more").disabled=true;
@@ -306,8 +322,9 @@ async function loadMore(){
  }catch{$("worker-status").hidden=false;$("worker-status").textContent="Gagal memuat perangkat berikutnya.";}
  finally{clearTimeout(timer);loading=false;$("load-more").disabled=false;$("wallet-search").disabled=false;}
 }
-const PERIODS=new Set(["1h","3h","24h","7d","30d","all"]);
-let period="all";
+const PERIODS=new Set(["24h","30d","all"]);
+let period="24h";
+const CACHE_MS=3600000;
 const walletKey="maxsave-monitor-wallet-v2";
 const historyCache=new Map();
 function validHistory(v,wallet,p){
@@ -338,68 +355,87 @@ function showHistory(v,cached=false){
  $(kind+"-chart-status").textContent=(cached?"Cache terakhir · ":"Snapshot node · ")+v.points.length+" titik · tip "+v.tip.slice(0,12)+"… · kumulatif.";
 }
 function historyKey(wallet,p){return "maxsave-monitor-history-v2:"+(wallet||"global")+":"+p;}
-async function refreshHistory(wallet,p,signal){
+async function refreshHistory(wallet,p,signal,force){
  const kind=wallet?"wallet":"network",key=historyKey(wallet,p);
  let saved=historyCache.get(key);
  if(!saved)try{const raw=localStorage.getItem(key);if(raw&&raw.length<=16384){const v=JSON.parse(raw);if(validHistory(v,wallet,p))saved=v;}}catch{}
- if(saved)showHistory(saved,true);else clearHistory(kind,"Memuat snapshot historis…");
+ const error=$(kind+"-chart-error");
+ error.hidden=true;
+ if(saved){
+  showHistory(saved,true);
+  if(!force&&Number.isSafeInteger(saved.cachedAt)&&saved.cachedAt<=Date.now()&&Date.now()-saved.cachedAt<CACHE_MS)return;
+ }else clearHistory(kind,"Memuat snapshot historis…");
  try{
   const q=new URLSearchParams({period:p});if(wallet)q.set("wallet",wallet);
   const response=await fetch("/backup/api/v2/monitor-history?"+q,{cache:"no-store",credentials:"omit",redirect:"error",signal});
   if(!response.ok)throw Error("History HTTP "+response.status);
   const raw=await response.text();if(raw.length>16384)throw Error("History response too large");
   const v=JSON.parse(raw);if(!validHistory(v,wallet,p))throw Error("Invalid monitoring snapshot");
-  historyCache.set(key,v);if(historyCache.size>14)historyCache.delete(historyCache.keys().next().value);
+  v.cachedAt=Date.now();historyCache.set(key,v);if(historyCache.size>14)historyCache.delete(historyCache.keys().next().value);
   showHistory(v);
   // Persist global and only the currently selected wallet; remove stale wallet keys.
   try{localStorage.setItem(key,JSON.stringify(v));}catch{}
  }catch{
+  error.hidden=false;error.textContent=saved?"Grafik dari cache.":"Grafik belum tersedia.";
   if(saved){showHistory(saved,true);$(kind+"-chart-status").textContent+=" · Pembaruan belum tersedia.";}
-  else clearHistory(kind,"Data historis node belum tersedia. Pilih Perbarui untuk mencoba lagi.");
+  else clearHistory(kind,"Data historis node belum tersedia.");
  }
 }
-async function refreshCharts(signal){
+async function refreshCharts(signal,force){
  const address=walletFilter,p=period;
- if(!address)clearHistory("wallet","Masukkan alamat wallet publik.");
- await Promise.all([refreshHistory(null,p,signal),address?refreshHistory(address,p,signal):Promise.resolve()]);
+ if(!address){$("wallet-chart-error").hidden=true;clearHistory("wallet","Masukkan alamat wallet publik.");}
+ await Promise.all([refreshHistory(null,p,signal,force),address?refreshHistory(address,p,signal,force):Promise.resolve()]);
 }
 async function refresh(force=false){
- if(loading||document.hidden||!navigator.onLine)return;
- loading=true;$("refresh").disabled=true;$("wallet-search").disabled=true;
+ if(loading)return;
+ loading=true;$("wallet-search").disabled=true;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
  try{
-  const hour=Math.floor(Date.now()/REFRESH_MS);
-  const needsHash=force||loadedHour!==hour||loadedWallet!==walletFilter;
-  const results=await Promise.allSettled([refreshStats(controller.signal),needsHash?loadFirstPage(controller.signal):Promise.resolve(),refreshCharts(controller.signal)]);
-  if(needsHash&&results[1].status==="fulfilled"){loadedHour=hour;loadedWallet=walletFilter;}
+  const cached=!force&&statsData&&Date.now()-statsAt<CACHE_MS;
+  const results=await Promise.allSettled([cached?Promise.resolve():refreshStats(controller.signal),loadFirstPage(controller.signal),refreshCharts(controller.signal,force)]);
   if(results[0].status==="rejected"){
    if(statsData)showStats(statsData,true);
    $("network-status").textContent="Statistik blockchain belum diperbarui; "+(statsData?"menampilkan cache terakhir.":"data node belum tersedia.");
-  }else $("network-status").textContent="Snapshot node diperbarui · "+dateTime.format(statsAt)+" WIB.";
+  }else $("network-status").textContent=(cached?"Cache lokal · ":"Snapshot node diperbarui · ")+dateTime.format(statsAt)+" WIB.";
   if(results[1].status==="rejected"){$("worker-status").hidden=false;$("worker-status").textContent="Data perangkat belum tersedia.";}
-  updatedAt=Date.now();
+
  }finally{
-  clearTimeout(timer);loading=false;$("refresh").disabled=false;$("wallet-search").disabled=false;
+  clearTimeout(timer);loading=false;$("wallet-search").disabled=false;
  }
 }
-$("rate-info").addEventListener("click",event=>{
- const help=$("rate-help");
- help.hidden=!help.hidden;
- event.currentTarget.setAttribute("aria-expanded",String(!help.hidden));
-});
+for(const button of document.querySelectorAll("button[aria-controls]")){
+ button.addEventListener("click",()=>{
+  const help=$(button.getAttribute("aria-controls"));
+  help.hidden=!help.hidden;
+  button.setAttribute("aria-expanded",String(!help.hidden));
+ });
+}
 restoreStats();
+let incoming=null;
 try{
- const saved=localStorage.getItem(walletKey);
+ incoming=sessionStorage.getItem("maxsave-monitor-open");
+ sessionStorage.removeItem("maxsave-monitor-open");
+}catch{}
+function saveWallet(){
+ try{
+  for(let i=localStorage.length-1;i>=0;i--){const key=localStorage.key(i);if(key?.startsWith("maxsave-monitor-history-v2:")&&!key.startsWith("maxsave-monitor-history-v2:global:")&&(!walletFilter||!key.startsWith("maxsave-monitor-history-v2:"+walletFilter+":")))localStorage.removeItem(key);}
+  if(walletFilter)localStorage.setItem(walletKey,walletFilter);else localStorage.removeItem(walletKey);
+ }catch{}
+}
+try{
+ const saved=incoming||localStorage.getItem(walletKey);
  if(saved&&/^[a-f0-9]{64}$/.test(saved)){$("mining-wallet").value=saved;walletFilter=saved;}
+ if(incoming)saveWallet();
 }catch{}
 for(const button of document.querySelectorAll("[data-period]")){
  button.addEventListener("click",async()=>{
   if(loading||!PERIODS.has(button.dataset.period))return;
   period=button.dataset.period;
+  showPow(statsData,cachedStats);
   for(const b of document.querySelectorAll("[data-period]"))b.setAttribute("aria-pressed",String(b===button));
-  loading=true;$("refresh").disabled=$("wallet-search").disabled=true;
+  loading=true;$("wallet-search").disabled=true;
   try{await refreshCharts(AbortSignal.timeout(15000));}
-  finally{loading=false;$("refresh").disabled=$("wallet-search").disabled=false;}
+  finally{loading=false;$("wallet-search").disabled=false;}
  });
 }
 $("wallet-filter").addEventListener("submit",event=>{
@@ -410,15 +446,10 @@ $("wallet-filter").addEventListener("submit",event=>{
  const selected=address||null;
  if(selected!==walletFilter){
   walletFilter=selected;
-  clearWorkers(walletFilter?"Memuat perangkat…":"Masukkan nomor wallet.");
-  clearHistory("wallet",walletFilter?"Memuat data wallet…":"Masukkan alamat wallet publik.");
+  historyCache.clear();
  }
- try{
-  for(let i=localStorage.length-1;i>=0;i--){const key=localStorage.key(i);if(key?.startsWith("maxsave-monitor-history-v2:")&&!key.startsWith("maxsave-monitor-history-v2:global:")&&(!walletFilter||!key.startsWith("maxsave-monitor-history-v2:"+walletFilter+":")))localStorage.removeItem(key);}
-  if(walletFilter)localStorage.setItem(walletKey,walletFilter);else localStorage.removeItem(walletKey);
- }catch{}
+ saveWallet();
  void refresh(true);
 });
-$("refresh").addEventListener("click",()=>void refresh(true));
 $("load-more").addEventListener("click",()=>void loadMore());
-void refresh(true);
+void refresh(Boolean(incoming));
