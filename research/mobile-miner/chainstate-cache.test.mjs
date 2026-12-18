@@ -120,3 +120,23 @@ test("release pin restores the exact journal boundary with no historical proof c
  assert.equal(await restoreRelease(chain,data,RELEASE_BACKUP,{...row,seq:3163}),3163);
  assert.equal(chain.entries.get(chain.tip),tip);
 });
+
+test("independent audit resumes at 60 and compares release ledger",async()=>{
+ const {readFile}=await import("node:fs/promises");
+ const {restoreRelease,RELEASE_COIN,auditCache,auditRelease,AuditMismatch}=await import("./chainstate-cache.mjs");
+ const data=new Uint8Array(await readFile(new URL("../../maxsave/mining-checkpoint-v1.json",import.meta.url)));
+ const snapshot=JSON.parse(new TextDecoder().decode(data));
+ const active=await HeaderChain.create(()=>assert.fail("foreground proof"),nextLedger);
+ const row={seq:RELEASE_COIN,id:snapshot.lastId,data:snapshot.frames[RELEASE_COIN-1]};
+ await restoreRelease(active,data,RELEASE_COIN,row);
+ const secret=await crypto.subtle.generateKey({name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
+ let saved,calls=0;
+ const slot=auditCache({saveCheckpoint:r=>{saved=r;},checkpoint:()=>saved},secret,active.id,"test");
+ const fresh=()=>HeaderChain.create(()=>{calls++;return new Uint8Array(32);},nextLedger);
+ await assert.rejects(auditRelease(data,active,await fresh(),slot,()=>{},h=>{if(h===60)throw Error("pause");}),/pause/);
+ assert.equal(await auditRelease(data,active,await fresh(),slot,()=>{},()=>{}),true);
+ assert.equal(calls,3017);
+ active.entries.get(active.tip).state.issued++;
+ await assert.rejects(auditRelease(data,active,await fresh(),slot,()=>{},()=>{}),AuditMismatch);
+ assert.equal(calls,3017);
+});

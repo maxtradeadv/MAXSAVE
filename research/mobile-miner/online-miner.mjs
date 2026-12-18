@@ -8,7 +8,7 @@ import {openCache,OUTBOX_LIMIT} from "./block-cache.mjs";
 import {dualAllowed,keepDual,proofPair} from "./worker-policy.mjs";
 import {replayPair} from "./parallel-replay.mjs";
 import {GATEWAY_BASES,compareBranch,createGatewayClient,readGatewayJSON,requestGateway} from "./gateways.mjs";
-import {chainstateCache,reuseVerifiedHistory,matchesBoundary,restoreRelease,RELEASE_COIN,RELEASE_BACKUP} from "./chainstate-cache.mjs";
+import {auditCache,auditRelease,AuditMismatch,RELEASE_SHA256,chainstateCache,reuseVerifiedHistory,matchesBoundary,restoreRelease,RELEASE_COIN,RELEASE_BACKUP} from "./chainstate-cache.mjs";
 import {cachedProofVerifier} from "./proof-cache.mjs";
 import {createProofWorker} from "./proof-worker-client.mjs";
 const verifyLedger = (chain,parent,payload,id) => nextLedger(chain,parent,payload,id,onlineWalletPolicy);
@@ -104,8 +104,7 @@ async function run(state,address){
  let checkpointFor=null,pendingPayload=null,storage=null,online=false;
  const outbox=new Map(),deferred=new Map(),echoed=new Set(),acknowledged=new Set();
  const pendingCount=()=>outbox.size+deferred.size;
- async function loadRelease(positionHint,row,signal){
-    display("Memeriksa checkpoint rilis MAXSAVE");
+ async function releaseBytes(signal){
     const response=await fetch("./mining-checkpoint-v1.json",{signal,redirect:"error",credentials:"omit"});
     if(!response.ok||!response.body)return null;
     const reader=response.body.getReader(),bytes=new Uint8Array(4*1024*1024);
@@ -117,7 +116,11 @@ async function run(state,address){
      bytes.set(value,size);size+=value.length;
     }
     check();
-    return restoreRelease(chain,bytes.subarray(0,size),positionHint,row);
+    return bytes.subarray(0,size);
+ }
+ async function loadRelease(positionHint,row,signal){
+    display("Memeriksa checkpoint rilis MAXSAVE");
+    return restoreRelease(chain,await releaseBytes(signal),positionHint,row);
  }
  const gateway=createGatewayClient(GATEWAY_BASES,{
   health:{getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value),removeItem:key=>localStorage.removeItem(key)},
@@ -203,7 +206,10 @@ async function run(state,address){
  state.extraClose=closeExtra;
  async function extraHash(key,raw){
   check();
-  if(!extra)extra=await openWorker();
+  if(!extra){
+   extra=await openWorker();
+   if(state.cancelled||document.hidden){closeExtra();check();}
+  }
   return new Promise((resolve,reject)=>{
    const id=++extraId;
    const timer=setTimeout(()=>fail(Error("Extra worker timeout")),30000);
@@ -214,6 +220,10 @@ async function run(state,address){
    try{extra.post({id,key,raw});}catch(e){fail(e);}
   });
  }
+ const quarantine="maxsave-audit-failed:"+RELEASE_SHA256;
+ let auditSlot=null;
+ try{if(localStorage.getItem(quarantine))throw new AuditMismatch("Checkpoint dikarantina");}
+ catch(error){if(error instanceof AuditMismatch)throw error;}
  let lookupProof=null,checkpoint=null,savedCursor=0;
  const verifyProof=(key,raw)=>lookupProof?lookupProof(key,raw,hash):hash(key,raw);
  const verifyExtra=(key,raw)=>lookupProof?lookupProof(key,raw,extraHash):extraHash(key,raw);
@@ -367,6 +377,9 @@ async function run(state,address){
    lookupProof=cachedProofVerifier(storage,key,chain.id,PROOF_REVISION);
    checkpointFor=base=>chainstateCache(storage,key,chain.id,PROOF_REVISION,base);
    checkpoint=checkpointFor(gateway.base());
+   if(!state.dual&&dualAllowed(true,navigator.deviceMemory,navigator.hardwareConcurrency)&&
+      localStorage.getItem("maxsave-background-verify")==="1")
+    auditSlot=auditCache(storage,key,chain.id,PROOF_REVISION);
    if(cursor===0){
     const restored=await checkpoint.restore(chain);
     if(restored!==null){
@@ -476,6 +489,28 @@ async function run(state,address){
  display("Sinkronisasi blok tambahan · cursor "+cursor);
  while(!await reconcile()&&(!storage||chain.tip===chain.id)){check();await sleep(Math.max(0,nextSync-performance.now()));}
  m.apiMs=performance.now()-m.started;m.syncMs=performance.now()-syncStart;m.readyMs=performance.now()-m.started;
+ async function backgroundAudit(){
+  const battery=await navigator.getBattery?.();
+  const guard=()=>{
+   check();
+   if(battery&&!battery.charging&&battery.level<0.3)throw Error("Low battery");
+  };
+  guard();
+  const audit=await HeaderChain.create(extraHash,verifyLedger);
+  const data=await releaseBytes(state.abort.signal);
+  if(await auditRelease(data,chain,audit,auditSlot,guard,async(height,ms)=>{
+   if(height%60===0)console.info("MAXSAVE audit",height);
+   await sleep(9*ms);
+  }))console.info("MAXSAVE audit OK",audit.tip);
+ }
+ if(auditSlot)void backgroundAudit().catch(error=>{
+  if(active!==state)return;
+  if(error instanceof AuditMismatch){
+   try{localStorage.setItem(quarantine,"1");}catch{}
+   warm=null;
+   stop("Audit gagal · "+error.message);
+  }else console.warn("MAXSAVE audit tertunda",error.message);
+ }).finally(closeExtra);
  async function paymentPayload(parent){
   if(pendingPayload?.parent===parent.id&&performance.now()-pendingPayload.at<10000)return pendingPayload.payload;
   const packages=[];let after=0;
