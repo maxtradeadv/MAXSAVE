@@ -89,6 +89,12 @@ class ReleaseTest(unittest.TestCase):
                     self.assertEqual(get.call_args_list[1].args[0],"blocks?after=3160")
                 self.assertEqual(calls,[header.encode()])
                 self.assertEqual(db.chain.tip,header.block_id)
+            with ResearchJournal(Path(d)/"journal.db",node.GENESIS,node.GENESIS_TIME,
+                    node.INITIAL_TARGET,proof,pow_limit=node.POW_LIMIT,disk_index=True,
+                    checkpoint=(bytes(32),bytes([1])*32),checkpoint_interval=32,release_resume=True) as db:
+                self.assertEqual(db.release_sequence,release.BACKUP_SEQUENCE)
+                self.assertEqual(db.chain.tip,header.block_id)
+                self.assertEqual(calls,[header.encode(),header.encode()])
 
     def test_backup_bootstraps_at_its_own_boundary(self):
         data=release.read_release(node.GENESIS)
@@ -112,6 +118,34 @@ class ReleaseTest(unittest.TestCase):
             self.assertEqual(db.chain.tip.hex(),data["tip"])
             self.assertEqual(client.cursors[node.URL],0)
             self.assertEqual(db.load_peer_progress(node.PUBLIC_BACKUP_URL)[0],3163)
+
+    def test_partial_local_journal_after_build_change(self):
+        import base64
+        snapshot=release.read_release(node.GENESIS)
+        for count in (52,release.COIN_SEQUENCE):
+            with self.subTest(count=count),tempfile.TemporaryDirectory() as d:
+                def open_db(version):
+                    return ResearchJournal(Path(d)/"journal.db",node.GENESIS,node.GENESIS_TIME,
+                        node.INITIAL_TARGET,lambda *_:self.fail("unexpected proof replay"),
+                        pow_limit=node.POW_LIMIT,disk_index=True,checkpoint=(bytes(32),bytes([version])*32),
+                        checkpoint_interval=32,release_resume=True)
+                with open_db(1) as db, db.db:
+                    for row,frame in zip(snapshot["entries"][:count],snapshot["frames"]):
+                        raw=base64.b64decode(frame)
+                        db.db.execute("INSERT INTO lab_blocks(block_id,raw,payload) VALUES(?,?,?)",
+                                      (bytes.fromhex(row[0]),raw[:120],raw[120:]))
+                with open_db(2) as db:
+                    self.assertEqual(db.release_sequence,count)
+                    expected=max(snapshot["entries"][:count],key=lambda row:int(row[6]))
+                    self.assertEqual(db.chain.tip.hex(),expected[0])
+                    self.assertEqual(len(db.chain.entries),count+1)
+                with open_db(2) as db:
+                    self.assertEqual(db.restored_sequence,count)
+                    self.assertEqual(db.release_sequence,0)
+                    with db.db:
+                        db.db.execute("UPDATE lab_blocks SET raw=zeroblob(120) WHERE seq=12")
+                with self.assertRaises(ValueError):
+                    open_db(3)
 
     def test_pin_and_boundary_reject_mismatch(self):
         value=release.read_release(node.GENESIS)

@@ -81,19 +81,38 @@ def install(journal, snapshot, url=None, *, local_only=False):
 
 def restore_local_prefix(journal):
     """After a validator build change, reuse only byte-exact local release history."""
-    size = journal.db.execute("SELECT COUNT(*) FROM lab_blocks").fetchone()[0]
-    if size < BACKUP_SEQUENCE:
+    if not journal.db.execute("SELECT 1 FROM lab_blocks LIMIT 1").fetchone():
         return 0
     snapshot = read_release(journal.chain.anchor_id)
     if snapshot is None:
         return 0
-    expected = {bytes.fromhex(r[0]): base64.b64decode(f) for r, f in
-                zip(snapshot["entries"],snapshot["frames"])}
+    expected = {bytes.fromhex(row[0]): (row, frame) for row, frame in
+                zip(snapshot["entries"], snapshot["frames"])}
     rows = journal.db.execute("SELECT seq,block_id,raw,payload FROM lab_blocks ORDER BY seq LIMIT ?",
                               (len(expected),))
-    for seq, ident, raw, payload in rows:
-        if expected.pop(ident, None) != raw + payload:
-            return 0
-    if expected or not install(journal, snapshot, local_only=True):
+    # Coin and backup can contain different side branches. Keep local order
+    # (including ties in cumulative work) and never skip an unknown row.
+    seen = {journal.chain.anchor_id}
+    entries, frames = [], []
+    boundary = best = 0
+    tip = journal.chain.anchor_id.hex()
+    try:
+        for seq, ident, raw, payload in rows:
+            if ident not in expected or seq <= boundary:
+                break
+            row, frame = expected[ident]
+            data = base64.b64decode(frame, validate=True)
+            if raw != data[:120] or payload != data[120:] or bytes.fromhex(row[1]) not in seen:
+                break
+            entries.append(row)
+            frames.append(frame)
+            seen.add(ident)
+            boundary = seq
+            if int(row[6]) > best:
+                best, tip = int(row[6]), row[0]
+    finally:
+        rows.close()
+    prefix = dict(entries=entries, frames=frames, tip=tip)
+    if not entries or not install(journal, prefix, local_only=True):
         return 0
-    return seq
+    return boundary
