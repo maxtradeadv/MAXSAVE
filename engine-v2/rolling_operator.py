@@ -2,6 +2,7 @@
 import argparse
 import base64
 from contextlib import closing
+from copy import copy
 from getpass import getpass
 import json
 import zlib
@@ -23,6 +24,10 @@ import rolling_archive as archive
 
 def page(client, url, chain):
     response = client.request(url,"branch?id="+chain.tip.hex())
+    yield from verify_page(response,chain)
+
+
+def verify_page(response,chain):
     rows = response["blocks"]
     if (response["genesis"] != GENESIS.hex() or response["common"] != chain.tip.hex()
             or not isinstance(rows,list) or len(rows)>MAX_PAGE):
@@ -110,27 +115,58 @@ def sync_suffix(client, base, path, secret, rules, pages):
             state = cached
     except (OSError,ValueError,KeyError,TypeError,zlib.error):
         pass
+    best = state
     for _ in range(pages):
-        # Retry transport failures only before processing a frame.
-        empty = False
+        # A locator is only a hint. Rebuild a competing branch from its
+        # authenticated base and retain the stronger tip on disk throughout.
+        locator = "branch?id="+state.tip.hex()
+        if state.tip != base.tip and state is best:
+            locator += "&id="+base.tip.hex()
+        alternative = None
+        empty = invalid = False
         for url in client.urls:
-            stream = page(client,url,state)
             try:
-                first = next(stream,None)
-            except OSError:
+                response = client.request(url,locator)
+            except (OSError,ValueError):
                 continue
-            if first is None:
+            try:
+                if not isinstance(response,dict):
+                    raise ValueError("invalid response")
+                origin = state
+                if response["common"]!=state.tip.hex():
+                    if state is not best or response["common"]!=base.tip.hex():
+                        raise ValueError("unknown fork point")
+                    origin = base
+                # Entries and ledger values are immutable. Isolate only the
+                # mutable index and epoch window until the entire page passes.
+                trial = copy(origin)
+                trial.entries = origin.entries.copy()
+                trial.window = origin.window.copy()
+                count = sum(1 for _ in verify_page(response,trial))
+            except (ValueError,KeyError,TypeError,OverflowError,RecursionError):
+                invalid = True
+                continue
+            if not count:
                 empty = True
                 continue
-            for _frame in stream:
-                pass
-            atomic(path,seal(state,secret,binding))
-            break
+            if origin is state:
+                state = trial
+                break
+            if alternative is None or trial.head.cumulative_work>alternative.head.cumulative_work:
+                alternative = trial
         else:
-            if empty:
-                return state
-            raise ValueError("no peer serves this suffix")
-    return state
+            if alternative is not None:
+                state = alternative
+            elif invalid:
+                raise ValueError("no valid suffix page")
+            elif empty:
+                return best
+            else:
+                raise ValueError("no peer serves this suffix")
+        if state.head.cumulative_work>best.head.cumulative_work:
+            atomic(path,seal(state,secret,binding))
+            best = state
+    return best
 
 
 def run(a,backend):

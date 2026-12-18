@@ -77,6 +77,16 @@ class Exchange(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.fetch_best(unavailable,policy,dest,oracle,now+600)
         original = dest.read_bytes()
+        conflict = dict(meta,digest="b"*64)
+        signatures = {keys[i]:k.sign(release.DOMAIN+release.canonical(conflict)).hex()
+                      for i,k in enumerate(private[:2])}
+        class ConflictingPeer:
+            urls = ["other"]
+            def request(self,url,route):
+                return dict(manifest=dict(meta=conflict,signatures=signatures),size=len(data))
+        with self.assertRaisesRegex(ValueError,"conflicting quorum"):
+            release.fetch_best(ConflictingPeer(),policy,dest,oracle,now)
+        self.assertEqual(dest.read_bytes(),original)
         for manifest,blob,at in [(*old,now),(signed,data,now+600),(signed,data+b"x",now),
                 (dict(meta=meta,signatures={keys[0]:votes[0]["signature"]}),data,now),
                 (dict(signed,meta=dict(meta,height=180)),data,now)]:
@@ -122,7 +132,7 @@ class Exchange(unittest.TestCase):
         class Source:
             def request(self,url,query):
                 self.assertion(query)
-                after = ids.index(query.split("=")[1])
+                after = ids.index(query.split("&")[0].split("=")[1])
                 return dict(genesis=ids[0],common=ids[after],blocks=[
                     dict(id=ids[i+1],data=base64.b64encode(rows[i]).decode())
                     for i in range(after,min(after+8,len(rows)))])
@@ -161,7 +171,7 @@ class Exchange(unittest.TestCase):
             urls = ["empty","peer"]
             bad = False
             def request(self,url,query):
-                after = ids.index(query.split("=")[1])
+                after = ids.index(query.split("&")[0].split("=")[1])
                 batch = [dict(id=ids[i+1],data=base64.b64encode(rows[i]).decode())
                          for i in range(after,min(after+8,len(rows)))]
                 if self.bad and batch:
@@ -227,7 +237,7 @@ class Exchange(unittest.TestCase):
                 urls = ["fixture"]
 
                 def request(self,url,query):
-                    pos = ids.index(query.split("=")[1])
+                    pos = ids.index(query.split("&")[0].split("=")[1])
                     return dict(genesis=ids[0],common=ids[pos],blocks=[
                         dict(id=key,data=by_id[key]) for key in ids[pos+1:pos+9]])
 
@@ -238,3 +248,58 @@ class Exchange(unittest.TestCase):
                 self.assertEqual(len(calls),expected)
                 self.assertEqual(result.head.height,boundary+expected)
             self.assertEqual(encode(result,result.tip),encode(chain,chain.tip))
+
+    def test_fork_recovery_and_invalid_peer_isolation(self):
+        import base64
+        from dataclasses import replace
+        from rolling_operator import sync_suffix
+        from rolling_state import encode
+        rows = frames()[:70]
+        base = LinearAudit(oracle)
+        for f in rows[:60]:
+            base.accept(f[:120],f[120:],local_time=2**32)
+        original = encode(base,base.tip)
+        path = self.root/"fork.bin"
+        def record(frame):
+            return dict(id=ResearchHeader.decode(frame[:120]).block_id.hex(),
+                        data=base64.b64encode(frame).decode())
+        old = [record(f) for f in rows[60:68]]
+        fork = []
+        parent = base.tip
+        for frame in rows[60:]:
+            header = ResearchHeader.decode(frame[:120])
+            other = replace(header,parent=parent,nonce=header.nonce^1)
+            fork.append(record(other.encode()+frame[120:]))
+            parent = other.block_id
+        requests = []
+        class Source:
+            urls = ["broken","good"]
+            branch = old
+            def request(self,url,query):
+                ids = [item.split("=")[1] for item in query.split("&")]
+                requests.append((url,ids))
+                keys = [base.tip.hex()]+[r["id"] for r in self.branch]
+                common = next(x for x in ids if x in keys)
+                start = keys.index(common)
+                batch = self.branch[start:start+8]
+                if url=="broken" and batch:
+                    batch[-1]=dict(batch[-1],id="0"*64)
+                return dict(genesis=keys_genesis,common=common,blocks=batch)
+        keys_genesis = ONLINE_ANCHOR.hex()
+        source = Source()
+        def sync(pages):
+            return sync_suffix(source,base,path,bytes(32),bytes(32),pages)
+        tip = sync(1)
+        self.assertEqual(tip.tip.hex(),old[-1]["id"])
+        self.assertEqual(requests[0][1],requests[1][1])
+        before = path.read_bytes()
+        source.branch = fork[:7]
+        self.assertEqual(sync(2).tip,tip.tip)
+        source.branch = fork[:8]
+        self.assertEqual(sync(2).tip,tip.tip)
+        self.assertEqual(path.read_bytes(),before)
+        source.branch = fork
+        self.assertEqual(sync(1).tip,tip.tip)
+        self.assertEqual(sync(2).tip.hex(),fork[-1]["id"])
+        self.assertEqual(sync(1).head.height,70)
+        self.assertEqual(encode(base,base.tip),original)
