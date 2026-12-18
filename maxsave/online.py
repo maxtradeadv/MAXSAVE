@@ -43,6 +43,7 @@ def main(argv=None):
     p.add_argument("--data-dir",type=Path,default=default_data_dir("discovery"))
     p.add_argument("--port",type=int,default=0)
     p.add_argument("--mine",metavar="ADDRESS")
+    p.add_argument("--checkpoint-policy",type=Path,help="Opt into isolated quorum mining using a locally trusted policy")
     p.add_argument("--background-verify",action="store_true",help="Audit the active history in a separate throttled RandomX light session")
     p.add_argument("--light",action="store_true",help="Mine with the smaller RandomX cache instead of the full dataset")
     p.add_argument("--threads",type=int,choices=range(1,5),help="Number of RandomX mining threads (default: 2)")
@@ -66,7 +67,7 @@ def main(argv=None):
     if a.prepare_pq_wallet and (a.mine or a.open or a.peer or a.peer_seeds or a.cloud_gateway or a.no_cloudflare):
         p.error("--prepare-pq-wallet harus dijalankan sendiri dengan --data-dir opsional")
     if a.cloud_gateway and a.no_cloudflare:p.error("conflicting gateway options")
-    if (a.background_verify or a.light or a.threads is not None or a.resume_offline or a.serve_peer is not None or a.miner_data_dir is not None) and not a.mine:p.error("miner options require --mine")
+    if (a.checkpoint_policy or a.background_verify or a.light or a.threads is not None or a.resume_offline or a.serve_peer is not None or a.miner_data_dir is not None) and not a.mine:p.error("miner options require --mine")
     if (a.resume_offline or a.serve_peer is not None) and not a.no_cloudflare:p.error("offline resume and integrated peer service require --no-cloudflare")
     try:
         if a.prepare_pq_wallet:
@@ -79,10 +80,11 @@ def main(argv=None):
         from .online_wallet import serve, native_path, ensure_native, node
         from peer_discovery import bootstrap_peers
         urls=bootstrap_peers(a.peer,a.peer_seeds,data_dir=a.data_dir,cloud_gateway=node.URL,include_gateway=a.cloud_gateway)
-        if a.no_cloudflare and not urls:p.error("--no-cloudflare requires configured peers")
+        if a.no_cloudflare and not urls and not a.checkpoint_policy:p.error("--no-cloudflare requires configured peers")
         if a.mine:
             ensure_native()
             flags=[flag for url in urls for flag in ("--peer",url)]
+            if a.checkpoint_policy:flags.extend(["--checkpoint-policy",str(a.checkpoint_policy)])
             if a.background_verify:flags.append("--background-verify")
             if a.light:flags.append("--light")
             if a.threads is not None:flags.extend(["--threads",str(a.threads)])

@@ -151,6 +151,64 @@ Dua checkpoint sah dengan tinggi sama dan digest berbeda menghentikan
 fetch. Selidiki perbedaan dengan operator sebelum melanjutkan.
 
 Kuorum tidak membuktikan kelengkapan riwayat atau bahwa peer sudah berada
-di tip global. Mode ini belum mengganti checkpoint rilis yang dipin pada
-miner. Belum ada penandatanganan otomatis, pruning jurnal utama,
-atau pemulihan fork lintas arsip otomatis.
+di tip global. Pruning jurnal utama dan pemulihan fork lintas arsip
+otomatis belum tersedia.
+
+## Koordinasi otomatis per 60 blok
+
+Mode ini untuk operator independen yang sudah menyepakati tiga kunci
+publik, epoch dan minimum_height melalui saluran tepercaya. Tidak ada
+kebijakan atau kunci produksi yang dipasang otomatis. Gunakan direktori
+operator dan proses terpisah dari daemon peer serta miner.
+
+```sh
+python engine-v2/rolling_operator.py watch --root "$ROOT" --native "$RX" --policy "$POLICY" --pem "$PEM" --peer "$PEER"
+```
+
+Dengan --pem, operator memberi izin untuk menandatangani kandidat terbaru
+secara otomatis selama proses berjalan. Kata sandi diminta sekali dan
+kunci tetap di memori proses. Jangan memakai kunci ini untuk penandatanganan
+manual paralel. Tanpa --pem, proses hanya mengumpulkan suara. Ulangi
+--peer untuk beberapa peer HTTPS publik atau hilangkan untuk discovery.
+Sediakan peer lain yang juga melayani rolling-vote melalui peer_daemon.py
+dengan --rolling-dir. Direktori publik hanya berisi vote.json, latest.bin
+dan arsip. Jangan arahkan ke direktori kunci atau data pribadi.
+
+Setiap putaran mengikuti cabang dengan verifikasi lokal penuh, memeriksa
+tip terhadap status peer, lalu memilih kelipatan 60 terakhir. Selama
+mengejar ketertinggalan, batas antara tidak diterbitkan. Waktu tunggu
+antarputaran 60 detik. Keputusan tanda tangan disimpan sebelum suara
+dibagikan. Proses menolak kemunduran tinggi dan perubahan digest pada
+tinggi sama dalam epoch tersebut. Jangan hapus database keputusan ini.
+Masa berlaku bersama berakhir pada tengah malam UTC delapan tanggal
+kalender setelah tanggal penandatanganan. Dua kunci berbeda harus
+menyetujui metadata yang persis sama. Konflik perlu investigasi operator.
+
+## Miner desktop dengan kuorum
+
+Miner biasa dan browser tetap memakai checkpoint rilis yang telah dipin
+dan cache lokal. Browser belum mengonsumsi snapshot kuorum. Hanya setelah
+kebijakan dan peer siap, jalankan miner desktop dengan opsi berikut.
+
+```sh
+python -m maxsave.online --mine "$WALLET" --light --threads 1 --checkpoint-policy "$POLICY" --miner-data-dir "$MINER"
+```
+
+Gunakan direktori baru untuk bootstrap cepat. Jurnal lama yang ada tetap
+dibuka dan diperiksa untuk melindungi progres dan antrean. Mode ini hanya
+menggunakan peer HTTPS publik. Tanpa seed eksplisit, sumber diambil dari
+discovery. Kuorum dipilih saat startup. Jika kredensial tidak valid,
+kuorum hilang tanpa snapshot lokal sah, atau masa berlaku berakhir, mode
+ini berhenti. Jalankan ulang untuk mengambil pembaruan. Untuk kembali ke
+mode rilis, hilangkan --checkpoint-policy setelah menyelesaikan pengiriman.
+
+Miner memverifikasi blok lanjutan secara lokal dan menunggu tip yang
+cocok di peer. Kerja kumulatif harus mencapai batas riwayat rilis,
+jurnal lokal dan tip sesi sebelumnya. State assumed terpisah dari
+v2.sqlite3 dan tidak menjadi kandidat tanda tangan. Blok lokal yang belum
+diakui disimpan di assumed/delivery.bin dan dicoba ulang sebelum mining
+berlanjut. Pertahankan kebijakan dan kunci lokal saat masih ada pengiriman.
+Mode ini memerlukan antrean pembayaran lokal kosong. Transaksi peer tetap
+melalui validasi lokal. Jalankan layanan arsip dan audit penuh secara
+terpisah. Mode ini tidak dapat digabungkan dengan --serve-peer,
+--background-verify, --resume-offline, --cloud-gateway atau --no-secure-resume.
