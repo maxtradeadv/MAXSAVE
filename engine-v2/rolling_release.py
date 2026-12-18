@@ -98,13 +98,17 @@ def authenticate(manifest, policy, now, previous=None):
         except InvalidSignature as error:
             raise ValueError("invalid checkpoint signature") from error
     if previous:
-        same = previous["digest"] == meta["digest"]
-        if (meta["epoch"] < previous["epoch"] or
-                (same and meta["expires"] < previous["expires"]) or
-                (not same and (meta["height"] <= previous["height"] or
-                               int(meta["work"]) <= int(previous["work"])))):
-            raise ValueError("checkpoint rollback or conflict")
+        check_progress(meta,previous)
     return meta
+
+
+def check_progress(meta,previous):
+    same = previous["digest"] == meta["digest"]
+    if (meta["epoch"] < previous["epoch"] or
+            (same and meta["expires"] < previous["expires"]) or
+            (not same and (meta["height"] <= previous["height"] or
+                           int(meta["work"]) <= int(previous["work"])))):
+        raise ValueError("checkpoint rollback or conflict")
 
 
 def restore(manifest, data, policy, backend, now, previous=None):
@@ -166,7 +170,16 @@ def fetch_best(client, policy, path, backend, now=None):
         try:
             reply = client.request(url,"rolling")
             manifest,size = reply["manifest"],reply["size"]
-            meta = authenticate(manifest,policy,now,previous)
+            meta = authenticate(manifest,policy,now)
+        except errors:
+            continue
+        # A valid conflicting quorum must not be treated as an offline peer.
+        if (previous and previous["height"]==meta["height"] and
+                previous["digest"]!=meta["digest"]):
+            raise ValueError("conflicting quorum at same height")
+        try:
+            if previous:
+                check_progress(meta,previous)
             if type(size) is int and 0<size<=LIMIT:
                 offers.append((int(meta["work"]),url,manifest,size))
         except errors:
@@ -194,6 +207,11 @@ def fetch_best(client, policy, path, backend, now=None):
             return publish(path,policy,manifest,b"".join(parts),backend,now)
         except errors:
             continue
+    if previous is not None:
+        # A branch peer need not host snapshots. Recheck expiry, quorum and digest
+        # before falling back to the last signed local file.
+        manifest,data = bundle(path)
+        return restore(manifest,data,policy,backend,now,previous)
     raise ValueError("no compatible signed snapshot")
 
 

@@ -2,8 +2,11 @@
 import argparse
 import base64
 from contextlib import closing
+from copy import copy
 from getpass import getpass
 import json
+import zlib
+from hashlib import sha256
 from pathlib import Path
 import sys
 import time
@@ -14,13 +17,17 @@ from chainstate_store import runtime_checkpoint
 from history_audit import AuditStore
 from maxsave.local import wallet_writer
 from peer_v2 import PeerClient, MAX_PAGE
-from rolling_state import LinearAudit, canonical, INTERVAL, block_id
-from rolling_release import describe, endorse, fetch_best, publish, read_small, policy_keys
+from rolling_state import LinearAudit, canonical, INTERVAL, block_id, encode, seal, resume, LIMIT
+from rolling_release import describe, endorse, fetch_best, publish, read_small, policy_keys, atomic
 import rolling_archive as archive
 
 
 def page(client, url, chain):
     response = client.request(url,"branch?id="+chain.tip.hex())
+    yield from verify_page(response,chain)
+
+
+def verify_page(response,chain):
     rows = response["blocks"]
     if (response["genesis"] != GENESIS.hex() or response["common"] != chain.tip.hex()
             or not isinstance(rows,list) or len(rows)>MAX_PAGE):
@@ -98,6 +105,70 @@ def clients(a):
     return client
 
 
+def sync_suffix(client, base, path, secret, rules, pages):
+    """Resume only after the caller has authenticated the current quorum base."""
+    binding = sha256(b"MAXSAVE/assumed-suffix/v1\0"+rules+sha256(encode(base,base.tip)).digest()).digest()
+    state = base
+    try:
+        cached = resume(read_small(path,LIMIT+32),secret,binding,base.backend)
+        if cached.head.height>base.head.height and cached.head.cumulative_work>base.head.cumulative_work:
+            state = cached
+    except (OSError,ValueError,KeyError,TypeError,zlib.error):
+        pass
+    best = state
+    for _ in range(pages):
+        # A locator is only a hint. Rebuild a competing branch from its
+        # authenticated base and retain the stronger tip on disk throughout.
+        locator = "branch?id="+state.tip.hex()
+        if state.tip != base.tip and state is best:
+            locator += "&id="+base.tip.hex()
+        alternative = None
+        empty = invalid = False
+        for url in client.urls:
+            try:
+                response = client.request(url,locator)
+            except (OSError,ValueError):
+                continue
+            try:
+                if not isinstance(response,dict):
+                    raise ValueError("invalid response")
+                origin = state
+                if response["common"]!=state.tip.hex():
+                    if state is not best or response["common"]!=base.tip.hex():
+                        raise ValueError("unknown fork point")
+                    origin = base
+                # Entries and ledger values are immutable. Isolate only the
+                # mutable index and epoch window until the entire page passes.
+                trial = copy(origin)
+                trial.entries = origin.entries.copy()
+                trial.window = origin.window.copy()
+                count = sum(1 for _ in verify_page(response,trial))
+            except (ValueError,KeyError,TypeError,OverflowError,RecursionError):
+                invalid = True
+                continue
+            if not count:
+                empty = True
+                continue
+            if origin is state:
+                state = trial
+                break
+            if alternative is None or trial.head.cumulative_work>alternative.head.cumulative_work:
+                alternative = trial
+        else:
+            if alternative is not None:
+                state = alternative
+            elif invalid:
+                raise ValueError("no valid suffix page")
+            elif empty:
+                return best
+            else:
+                raise ValueError("no peer serves this suffix")
+        if state.head.cumulative_work>best.head.cumulative_work:
+            atomic(path,seal(state,secret,binding))
+            best = state
+    return best
+
+
 def run(a,backend):
     public = a.root/"public-rolling"
     if a.action in ("follow","recover"):
@@ -121,19 +192,8 @@ def run(a,backend):
     if a.action=="fetch":
         client = clients(a)
         state = fetch_best(client,policy,a.root/"assumed"/"latest.bin",backend)
-        for _ in range(a.pages):
-            # Retry only transport failures. Never continue with an invalid page.
-            for url in client.urls:
-                try:
-                    batch = list(page(client,url,state))
-                    break
-                except OSError:
-                    continue
-            else:
-                raise ValueError("no peer serves this suffix")
-            if not batch:
-                break
-        return state
+        secret,rules = runtime_checkpoint(a.root/"chainstate",a.native,True)
+        return sync_suffix(client,state,a.root/"assumed"/"suffix.bin",secret,rules,a.pages)
     directory = a.root/("archive-audit" if a.follower else "historical-audit")
     if (directory/"mismatch").exists() or not (directory/"audit.sqlite3").is_file():
         raise ValueError("missing or quarantined audit")
