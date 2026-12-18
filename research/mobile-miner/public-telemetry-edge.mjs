@@ -60,6 +60,7 @@ function bytes64(value){
 }
 export class PublicTelemetry{
  constructor(state){
+  this.sortedReports=new WeakMap();
   this.state=state;this.storage=state.storage;this.ready=this.initialize();this.snapshot=null;this.building=null;
  }
  async initialize(){
@@ -127,12 +128,29 @@ export class PublicTelemetry{
   const signature=await crypto.subtle.sign("Ed25519",key,encoder.encode(DISCOVERY_DOMAIN+sorted(value)));
   return {descriptor:value,signature:hex(signature)};
  }
+ // Apply committed writes to both indexes without another storage scan.
+ updateSnapshot(snapshot,envelope,now){
+  const {identity,wallet}=envelope.report;
+  const oldWallet=snapshot.global.get(identity)?.report.wallet;
+  if(oldWallet&&oldWallet!==wallet){
+   const previous=snapshot.wallets.get(oldWallet);
+   previous.delete(identity);this.sortedReports.delete(previous);
+   if(!previous.size)snapshot.wallets.delete(oldWallet);
+  }
+  snapshot.global.set(identity,envelope);this.sortedReports.delete(snapshot.global);
+  if(wallet){
+   if(!snapshot.wallets.has(wallet))snapshot.wallets.set(wallet,new Map());
+   snapshot.wallets.get(wallet).set(identity,envelope);
+   this.sortedReports.delete(snapshot.wallets.get(wallet));
+  }
+  snapshot.observed_at=now;
+ }
  async hourlySnapshot(now){
   const hour=hourOf(now);
   if(this.snapshot?.hour===hour)return this.snapshot;
   if(this.building?.hour===hour)return this.building.promise;
   const promise=(async()=>{
-   const rows=[],wallets=new Map();let cursor;
+   const result={hour,observed_at:now,global:new Map(),wallets:new Map()};let cursor;
    for(;;){
     const page=await this.storage.list({prefix:"idx:",startAfter:cursor,limit:1000});
     if(!page.size)break;
@@ -141,19 +159,11 @@ export class PublicTelemetry{
      // Old index entries may lack the compact signed report during migration.
      const envelope=value.signature&&Number.isSafeInteger(value.timestamp)?envelopeFor(value.identity,value):await this.storage.get("report:"+value.identity);
      if(!envelope||!inWindow(envelope.report.timestamp,now))continue;
-     rows.push(envelope);
-     const wallet=envelope.report.wallet;
-     if(wallet){if(!wallets.has(wallet))wallets.set(wallet,[]);wallets.get(wallet).push(envelope);}
+     this.updateSnapshot(result,envelope,now);
     }
     cursor=[...page.keys()].at(-1);
     if(page.size<1000)break;
    }
-   const summarize=reports=>{
-    let active=0,rate=0n;
-    for(const e of reports)if(now-e.report.timestamp<=ONLINE){active++;rate+=BigInt(e.report.rate_milli_hs);}
-    return {reports,observed_identities:reports.length,active_identities:active,rate_milli_hs:rate.toString()};
-   };
-   const result={hour,observed_at:now,global:summarize(rows),wallets:new Map([...wallets].map(([wallet,reports])=>[wallet,summarize(reports)]))};
    if(!this.snapshot||this.snapshot.hour<=hour)this.snapshot=result;
    return result;
   })();
@@ -206,6 +216,11 @@ export class PublicTelemetry{
      await tx.put("count",count);
      return {status:200,ok:true};
     });
+    if(result.status===200){
+     const current=hourOf(now);
+     if(this.building?.hour===current)await this.building.promise.catch(()=>null);
+     if(this.snapshot?.hour===current)this.updateSnapshot(this.snapshot,envelope,now);
+    }
     return json(result.status===200?{accepted:true}:{error:result.error},result.status);
    }catch{return json({error:"Invalid submission"},400);}
   }
@@ -217,7 +232,16 @@ export class PublicTelemetry{
     const after=url.searchParams.get("after")||"",wallet=url.searchParams.get("wallet"),rawLimit=url.searchParams.get("limit")||"100";
     if((after&&!HEX.test(after))||(wallet!==null&&!HEX.test(wallet))||!/^[1-9][0-9]{0,2}$/.test(rawLimit)||Number(rawLimit)>PAGE_MAX)return json({error:"Invalid query"},400);
     const limit=Number(rawLimit),snapshot=await this.hourlySnapshot(now);
-    const {reports, ...summary}=wallet?snapshot.wallets.get(wallet)||{reports:[],observed_identities:0,active_identities:0,rate_milli_hs:"0"}:snapshot.global;
+    const index=wallet?snapshot.wallets.get(wallet):snapshot.global;
+    let reports=this.sortedReports.get(index);
+    if(!reports&&index){
+     reports=[...index.values()].sort((a,b)=>a.report.identity<b.report.identity?-1:1);
+     this.sortedReports.set(index,reports);
+    }
+    reports??=[];
+    let active=0,rate=0n;
+    for(const e of reports)if(now-e.report.timestamp<=ONLINE){active++;rate+=BigInt(e.report.rate_milli_hs);}
+    const summary={observed_identities:reports.length,active_identities:active,rate_milli_hs:rate.toString()};
     const page=reports.filter(e=>e.report.identity>after).slice(0,limit+1);
     return json({schema:1,genesis:GENESIS,source:"miner-reported",ledger_authority:false,retention_seconds:TTL,
      ...summary,...(wallet?{wallet}:{}),observed_at:snapshot.observed_at,reports:page.slice(0,limit),next_cursor:page.length>limit?page[limit-1].report.identity:null});

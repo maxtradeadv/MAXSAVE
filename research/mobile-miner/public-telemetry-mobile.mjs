@@ -57,7 +57,7 @@ const nonceBytes=value=>{
 const fromHex=value=>Uint8Array.from(value.match(/../g),part=>parseInt(part,16));
 export async function publishReport(identity,rate,device=detectDeviceLabel(),{
   crypto=globalThis.crypto,fetchImpl=globalThis.fetch,clock=()=>Date.now(),maxAttempts=8192,wallet=null,
-  relays=["/telemetry/v1","https://coin.maxsave.workers.dev/telemetry/v1"],isCurrent=()=>true
+  relays=["/telemetry/v1"],isCurrent=()=>true
 }={}){
   if(typeof fetchImpl!=="function"||!Number.isSafeInteger(maxAttempts)||maxAttempts<1||maxAttempts>65536||!Array.isArray(relays)||!relays.length||relays.length>4)throw new Error("Telemetry transport unavailable");
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);

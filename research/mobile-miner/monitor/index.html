@@ -59,7 +59,7 @@
         <button type="button" id="rate-info" aria-label="Tentang data hashrate" aria-controls="rate-help" aria-expanded="false">ⓘ</button>
         <span class="worker-period">72 jam</span>
       </div>
-      <p class="details" id="rate-help" hidden>Hashrate berasal dari laporan miner. Perangkat aktif jika melapor dalam 2 jam terakhir. Jam tanpa laporan ditampilkan nol. Laporan ini bukan bukti kepemilikan wallet. Relay dapat melihat IP koneksi.</p>
+      <p class="details" id="rate-help" hidden>Grafik hanya mencakup perangkat aktif. Perangkat aktif jika melapor dalam 2 jam terakhir. Jam tanpa laporan ditampilkan nol. Laporan ini bukan bukti kepemilikan wallet. Relay dapat melihat IP koneksi.</p>
       <div id="rate-total" hidden>
         <div class="rate-key"><strong id="rate-label">Total per jam</strong><span id="rate-average"></span></div>
         <div class="rate-chart">
@@ -69,9 +69,8 @@
         </div>
       </div>
       <div class="worker-summary">
-        <div>Perangkat<strong id="worker-count">—</strong></div>
-        <div>Aktif<strong id="worker-active">—</strong></div>
-        <div>Total aktif<strong id="worker-hashrate">—</strong></div>
+        <div>Perangkat aktif<strong id="worker-active">—</strong></div>
+        <div>Hashrate aktif<strong id="worker-hashrate">—</strong></div>
       </div>
       <ul id="worker-list" class="worker-list"></ul>
       <button id="load-more" type="button" hidden>Muat perangkat berikutnya</button>

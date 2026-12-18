@@ -154,12 +154,12 @@ test("hourly snapshots share one scan across visitors and wallet filters; 73rd o
   const empty=await snapshot("");assert.equal(empty.observed_identities,0);
   const first=await signReport(key,456000,start,webcrypto,"iMac",wallet);
   assert.equal((await submit(relay,first)).status,200);
-  assert.equal((await snapshot("?wallet="+wallet)).observed_identities,0);
+  assert.equal((await snapshot("?wallet="+wallet)).active_identities,1);
   // Legacy clients must not bypass the shared snapshot and rescan the index.
   for(let i=0;i<20;i++){
    const response=await relay.fetch(new Request(origin+"/telemetry/v1/reports?wallet="+wallet));
    assert.equal(response.status,200);
-   assert.equal((await response.json()).observed_identities,0);
+   assert.equal((await response.json()).observed_identities,1);
   }
   assert.equal((await relay.fetch(new Request(origin+"/telemetry/v1/reports?limit=1&limit=2"))).status,400);
   assert.equal(scans,1);

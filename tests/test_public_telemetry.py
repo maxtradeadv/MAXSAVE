@@ -466,6 +466,10 @@ class PublicTelemetryTests(unittest.TestCase):
             conn.connect()
             create.return_value.connect.assert_called_once_with(("93.184.216.34",443))
             context.return_value.wrap_socket.assert_called_once_with(create.return_value,server_hostname="relay.example")
+        for error in (socket.timeout(),socket.gaierror(11001,"lookup failed")):
+            with patch.object(client,"_request",side_effect=[error,b"{}"]) as request:
+                self.assertEqual(client.descriptor("https://relay.example"),b"{}")
+                self.assertEqual(request.call_count,2)
         with patch.object(https,"PinnedHTTPS") as factory:
             response=factory.return_value.getresponse.return_value.__enter__.return_value
             response.status=302
