@@ -50,6 +50,10 @@ class ResearchChain:
             entry=self.entries[entry.parent]
         return entry
 
+    def ancestor_header(self,parent,height):
+        """Only header fields are guaranteed. Never use for spending."""
+        return self.ancestor(parent,height)
+
     def context(self,parent):
         if parent not in self.entries:
             raise ValueError("unknown parent")
@@ -57,10 +61,10 @@ class ResearchChain:
         height=entry.height+1
         target=entry.target
         if entry.height and entry.height%WINDOW==0:
-            times=[self.ancestor(parent,i).timestamp
+            times=[self.ancestor_header(parent,i).timestamp
                    for i in range(entry.height-WINDOW,entry.height+1)]
             target=next_normal_target(times,target,self.pow_limit)
-        key=epoch_key(self.anchor_id,height,lambda i:self.ancestor(parent,i).block_id)
+        key=epoch_key(self.anchor_id,height,lambda i:self.ancestor_header(parent,i).block_id)
         return target,key
 
     def accept(self,raw,payload,*,local_time):
@@ -155,9 +159,9 @@ class ConsensusChain(ResearchChain):
                     # Round down whole seconds: median clock lag must not
                     # introduce a one-second penalty at the normal 60s pace.
                     desired=max(60,min(240,(end-elapsed)//slots))
-                times=[self.ancestor(parent,i).timestamp for i in range(entry.height-ADAPTIVE_WINDOW,entry.height+1)]
+                times=[self.ancestor_header(parent,i).timestamp for i in range(entry.height-ADAPTIVE_WINDOW,entry.height+1)]
                 target=adaptive_target(times,target,self.pow_limit,desired)
-            return target,epoch_key(self.anchor_id,entry.height+1,lambda i:self.ancestor(parent,i).block_id)
+            return target,epoch_key(self.anchor_id,entry.height+1,lambda i:self.ancestor_header(parent,i).block_id)
         target,key=super().context(parent)
         if self.calendar_active(entry) and entry.height and entry.height%WINDOW==0:
             elapsed=self.emission_elapsed(entry)

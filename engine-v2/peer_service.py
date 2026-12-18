@@ -162,7 +162,7 @@ class Handler(BaseHTTPRequestHandler):
             if not s.admit(self.client_address[0], write=False, discovery=u.path=="/api/v2/peers",
                            monitor=u.path in MONITOR_ROUTES):
                 return self.reply({"error":"rate limit"},429)
-            if u.path in ("/api/v2/rolling", "/api/v2/archive"):
+            if u.path in ("/api/v2/rolling", "/api/v2/archive", "/api/v2/rolling-vote"):
                 root = getattr(s, "rolling_dir", None)
                 if root is None:
                     return self.reply({"error":"not found"},404)
@@ -243,13 +243,13 @@ class Handler(BaseHTTPRequestHandler):
                 for ident in ids:
                     if ident not in chain.entries:continue
                     entry=chain._header_entry(ident)
-                    if entry.height<=tip.height and chain.ancestor(tip.block_id,entry.height).block_id==ident:
+                    if entry.height<=tip.height and chain.ancestor_header(tip.block_id,entry.height).block_id==ident:
                         common=entry
                         break
                 if common is None:return self.reply({"error":"no common ancestor"},404)
                 rows=[]
                 for height in range(common.height+1,min(common.height+8,tip.height)+1):
-                    ident=chain.ancestor(tip.block_id,height).block_id
+                    ident=chain.ancestor_header(tip.block_id,height).block_id
                     raw,payload=s.journal.db.execute("SELECT raw,payload FROM lab_blocks WHERE block_id=?",(ident,)).fetchone()
                     rows.append({"id":ident.hex(),"data":base64.b64encode(raw+payload).decode("ascii")})
                 return self.reply({"genesis":s.genesis.hex(),"common":common.block_id.hex(),"tip":tip.block_id.hex(),"blocks":rows})

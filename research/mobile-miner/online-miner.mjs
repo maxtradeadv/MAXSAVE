@@ -402,25 +402,38 @@ async function run(state,address){
  check();
  if(cache){
   try{
-   let rows=await cache.read(cursor);
-   if(!Array.isArray(rows)||rows.length>10000)throw Error("cache limit or read failure");
    // Older installations may have raw frames but no compatible local HMAC.
    // Bind the position to the pinned release, then recheck it online.
-   const boundary=cursor<RELEASE_COIN&&rows.find(row=>row.seq===RELEASE_COIN);
+   const boundary=cursor<RELEASE_COIN&&await cache.frame(RELEASE_COIN);
    if(boundary){
     try{
      const restored=await loadRelease(RELEASE_COIN,boundary,AbortSignal.timeout(15000));
      if(restored!==null){
-      cursor=restored;lastId=boundary.id;rows=rows.filter(row=>row.seq>cursor);
+      cursor=restored;lastId=boundary.id;
       m.checkpointStatus="Checkpoint rilis MAXSAVE · cursor "+cursor;
      }
     }catch(error){check();console.warn("Checkpoint rilis tidak tersedia",error.name);}
    }
    const relayCursor=cursor,relayId=lastId;
+   const total=await cache.countAfter(cursor);
    let count=0,lastPaint=-Infinity;
-   for(let i=0;i<rows.length;i+=4){
-    const frames=await Promise.all(rows.slice(i,i+4).map(prepareRow));
-    await acceptFrames(frames,async()=>{count++;m.replayed=count;const stamp=performance.now();if(count===rows.length||stamp-lastPaint>=250){el("online-height").textContent=chain.entries.get(chain.tip).height+" · lokal";display("Verifikasi cache lokal · "+count+"/"+rows.length);lastPaint=stamp;}});
+   while(count<total){
+    check();
+    const limit=Math.min(128,total-count);
+    const rows=await cache.read(cursor,limit);
+    if(!Array.isArray(rows)||rows.length>limit)throw Error("cache read failure");
+    if(!rows.length)break;
+    for(let i=0;i<rows.length;i+=4){
+     const frames=await Promise.all(rows.slice(i,i+4).map(prepareRow));
+     await acceptFrames(frames,async()=>{
+      count++;m.replayed=count;
+      const stamp=performance.now();
+      if(count===total||stamp-lastPaint>=250){
+       el("online-height").textContent=chain.entries.get(chain.tip).height+" · lokal";
+       display("Verifikasi cache lokal · "+count+"/"+total);lastPaint=stamp;
+      }
+     });
+    }
    }
    // Unsigned frames can restore validated blocks offline, never a remote offset.
    cursor=relayCursor;lastId=relayId;

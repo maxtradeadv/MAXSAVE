@@ -18,7 +18,8 @@ class LocatorTest(unittest.TestCase):
         chain._header_entry.return_value = SimpleNamespace(
             height=100_000, block_id=(100_000).to_bytes(32, "big"),
         )
-        chain.ancestor.side_effect = lambda tip, height: SimpleNamespace(
+        chain.ancestor.side_effect = AssertionError("locator should not reconstruct historical balances")
+        chain.ancestor_header.side_effect = lambda tip, height: SimpleNamespace(
             block_id=height.to_bytes(32, "big"),
         )
 
