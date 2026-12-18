@@ -194,3 +194,47 @@ class Exchange(unittest.TestCase):
         self.assertEqual(sync(second).head.height,130)
         path.write_bytes(b"bad")
         self.assertEqual(sync(second).head.height,128)
+
+    def test_pinned_release_suffix(self):
+        import os
+        from contextlib import ExitStack
+        from online_node import Verifier, ResearchJournal, GENESIS_TIME, INITIAL_TARGET, POW_LIMIT
+        from release_checkpoint import read_release, install
+        from rolling_operator import sync_suffix
+        from rolling_state import encode
+
+        snapshot = read_release(ONLINE_ANCHOR)
+        by_id = {row[0]:frame for row,frame in zip(snapshot["entries"],snapshot["frames"])}
+        with ExitStack() as stack:
+            native = os.environ.get("MAXSAVE_TEST_ROLLING_NATIVE")
+            backend = stack.enter_context(Verifier(Path(native))) if native else oracle
+            journal = stack.enter_context(ResearchJournal(
+                self.root/"release.db",ONLINE_ANCHOR,GENESIS_TIME,INITIAL_TARGET,
+                backend,pow_limit=POW_LIMIT,disk_index=True))
+            self.assertTrue(install(journal,snapshot))
+            chain = journal.chain
+            ids = [ONLINE_ANCHOR.hex()]+[key.hex() for key in chain.active_path()]
+            boundary = (len(ids)-2)//60*60
+            self.assertGreater(boundary,0)
+            base = encode(chain,bytes.fromhex(ids[boundary]))
+            calls = []
+
+            def proof(key,raw):
+                calls.append(raw)
+                return backend(key,raw)
+
+            class Source:
+                urls = ["fixture"]
+
+                def request(self,url,query):
+                    pos = ids.index(query.split("=")[1])
+                    return dict(genesis=ids[0],common=ids[pos],blocks=[
+                        dict(id=key,data=by_id[key]) for key in ids[pos+1:pos+9]])
+
+            suffix = len(ids)-1-boundary
+            for pages,expected in [(1,min(8,suffix)),(8,suffix),(8,suffix)]:
+                start = LinearAudit.from_verified(base,proof)
+                result = sync_suffix(Source(),start,self.root/"suffix.bin",bytes(32),bytes(32),pages)
+                self.assertEqual(len(calls),expected)
+                self.assertEqual(result.head.height,boundary+expected)
+            self.assertEqual(encode(result,result.tip),encode(chain,chain.tip))
