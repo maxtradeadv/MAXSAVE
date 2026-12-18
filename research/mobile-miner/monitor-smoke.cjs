@@ -180,6 +180,11 @@ async function run(){
     assert.equal(await page.locator("#rate-plot .rate-guide").count(),1);
     assert.equal(await page.locator("#worker-list li").count(),2);
     assert.doesNotMatch(await page.locator("#worker-list").textContent(),/Windows/);
+    for(const device of ["iMac","MacBook"]){
+     const header=page.locator(".worker-top").filter({hasText:device});
+     assert.ok(await header.isVisible());
+     assert.ok(await header.locator(".worker-history svg").isVisible());
+    }
     assert.equal(requests.some(x=>x.includes("/history?identity="+stale.report.identity)),false);
     legacyNode=true;
     const start=requests.length;
