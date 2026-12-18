@@ -30,11 +30,11 @@
         <div class="stat"><span>Blok pada chain aktif</span><strong id="global-blocks">—</strong></div>
         <div class="stat"><span>Total reward diterbitkan</span><strong id="global-reward" class="reward-key">—</strong></div>
       </div>
-      <div class="stat"><span>Estimasi hashrate dari sampel PoW</span><strong id="global-hashrate">—</strong></div>
+      <div class="stat"><span>Estimasi PoW global · <span id="pow-period">24 jam</span></span><strong id="global-hashrate">—</strong></div>
       <div id="network-help" hidden><p id="network-chart-status" class="details"></p>
       <p id="network-tip" class="details">Menunggu snapshot node.</p>
       <p id="network-source" class="details">Statistik node dilaporkan dari chainstate lokal.</p>
-      <p class="details">Estimasi PoW global memakai sampel node. Pilihan periode hanya mengubah grafik blok dan reward.</p></div>
+      <p class="details">Estimasi PoW mengikuti periode grafik, termasuk waktu tanpa blok. ALL dihitung sejak genesis. Tanda — berarti sampel kurang dari dua blok atau data periode belum tersedia.</p></div>
       <fieldset class="periods"><legend>Periode grafik (WIB)</legend><div class="period-options">
         <button type="button" data-period="24h" aria-pressed="true">24 jam</button>
         <button type="button" data-period="30d" aria-pressed="false">30 hari</button>

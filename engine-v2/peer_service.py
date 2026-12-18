@@ -207,6 +207,16 @@ class Handler(BaseHTTPRequestHandler):
                             "hashrate_hs":work/seconds if blocks>=2 and seconds>0 else None,
                             "source":"node-reported","ledger_authority":False}
                     s.monitor_stats=cached
+                # Refresh rolling windows only on a stats request, at most once
+                # per minute for an unchanged tip. No timer or block listener.
+                minute=int(time.time())//60
+                if "pow_samples" not in cached or getattr(s,"pow_minute",None)!=minute:
+                    from monitor_index import MonitorIndex
+                    index=getattr(s,"monitor_index",None)
+                    if index is None:
+                        index=s.monitor_index=MonitorIndex(s.journal)
+                    cached["pow_samples"]=index.pow_samples()
+                    s.pow_minute=minute
                 return self.reply(cached)
             if u.path=="/api/v2/branch":
                 # Hash-addressed active suffix; independent of journal sequence.

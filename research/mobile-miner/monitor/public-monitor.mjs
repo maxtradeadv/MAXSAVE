@@ -63,7 +63,22 @@ function validLegacy(v){
   ledger_authority:v.ledger_authority,local_tip:v.tip,local_height:v.height,local_issued_atoms:v.issued_atoms}).tip===v.tip;}
  catch{return false;}
 }
+function showPow(v,cached){
+ $("pow-period").textContent={"24h":"24 jam","30d":"30 hari",all:"ALL"}[period];
+ const sample=v?.pow_samples?.[period];
+ const valid=Number.isSafeInteger(sample?.blocks)&&sample.blocks>=0&&sample.blocks<=v.height&&
+  Number.isSafeInteger(sample.seconds)&&sample.seconds>=0;
+ const rate=valid&&sample.blocks>=2&&sample.seconds>0?sample.hashrate_hs:null;
+ $("global-hashrate").textContent=Number.isFinite(rate)&&rate>=0?
+  rate.toLocaleString("id-ID",{minimumFractionDigits:2,maximumFractionDigits:2})+" H/s":"—";
+ if(!v||v.source==="legacy-node-status")return;
+ $("network-source").textContent=(cached?"Cache lokal · ":"")+(valid?
+  "Snapshot node · "+number.format(sample.blocks)+" blok · "+number.format(Math.round(sample.seconds/60))+" menit.":"Data PoW per periode belum tersedia di node.")+" Bukan verifikasi independen oleh browser.";
+}
+let cachedStats=false;
 function showStats(v,cached=false){
+ cachedStats=cached;
+ showPow(v,cached);
  $("global-blocks").textContent=number.format(v.height+1);
  $("global-reward").textContent=formatAtoms(v.issued_atoms);
  if(v.source==="legacy-node-status"){
@@ -72,9 +87,7 @@ function showStats(v,cached=false){
   $("network-source").textContent=(cached?"Cache lokal · ":"")+"Node versi lama: waktu dan work blok tidak tersedia. Bukan verifikasi independen oleh browser.";
   return;
  }
- $("global-hashrate").textContent=v.hashrate_hs===null?"—":v.hashrate_hs.toLocaleString("id-ID",{minimumFractionDigits:2,maximumFractionDigits:2})+" H/s";
  $("network-tip").textContent="Tinggi "+number.format(v.height)+" · tip "+v.tip.slice(0,12)+"… · "+dateTime.format(v.timestamp*1000)+" WIB";
- $("network-source").textContent=(cached?"Cache lokal · ":"")+"Snapshot node · "+number.format(v.sample_blocks)+" blok sampel · "+number.format(Math.round(v.sample_seconds/60))+" menit. Bukan verifikasi independen oleh browser.";
 }
 async function refreshStats(signal){
  const headers=statsEtag?{"If-None-Match":statsEtag}:{};
@@ -415,6 +428,7 @@ for(const button of document.querySelectorAll("[data-period]")){
  button.addEventListener("click",async()=>{
   if(loading||!PERIODS.has(button.dataset.period))return;
   period=button.dataset.period;
+  showPow(statsData,cachedStats);
   for(const b of document.querySelectorAll("[data-period]"))b.setAttribute("aria-pressed",String(b===button));
   loading=true;$("wallet-search").disabled=true;
   try{await refreshCharts(AbortSignal.timeout(15000));}

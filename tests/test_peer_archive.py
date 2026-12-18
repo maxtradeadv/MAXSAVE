@@ -67,6 +67,8 @@ class ArchiveLookupTest(unittest.TestCase):
                         self.assertEqual(stats["source"],"node-reported")
                         self.assertFalse(stats["ledger_authority"])
                         self.assertIsNone(stats["hashrate_hs"])
+                        self.assertEqual(set(stats["pow_samples"]),{"24h","30d","all"})
+                        self.assertIsNone(stats["pow_samples"]["all"]["hashrate_hs"])
                         self.assertEqual(p.request(url,"monitor-stats"),stats)
 
                     finally:srv.shutdown();t.join()

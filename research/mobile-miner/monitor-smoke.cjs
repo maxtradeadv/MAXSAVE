@@ -50,6 +50,7 @@ async function run(){
     res.writeHead(200,{"Content-Type":"application/json",ETag:tag}).end(JSON.stringify({
      schema:1,genesis:GENESIS,tip:"f".repeat(64),height:1646,timestamp:now,
      issued_atoms:"301728856514",cumulative_work:"123456789",sample_blocks:256,
+     pow_samples:{"24h":{blocks:1,seconds:86400,hashrate_hs:null},"30d":{blocks:25,seconds:2592000,hashrate_hs:1.239},all:{blocks:1646,seconds:3000000,hashrate_hs:5}},
      sample_seconds:86400,sample_work:"123456789",hashrate_hs:1428.89,
      source:"node-reported",ledger_authority:false
     }));return;
@@ -129,6 +130,8 @@ async function run(){
      const count=requests.length;
      await page.locator('[data-period="'+p+'"]').click();
      await page.waitForFunction(()=>!document.getElementById("wallet-search").disabled);
+     assert.equal(await page.locator("#global-hashrate").textContent(),{"24h":"—","30d":"1,24 H/s",all:"5,00 H/s"}[p]);
+     assert.ok(!requests.slice(count).some(x=>x.includes("monitor-stats")));
      if(p==="24h")assert.equal(requests.length,count);
     }
     const beforeReload=requests.length;
