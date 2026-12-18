@@ -32,6 +32,7 @@ def build(downloads, output):
         for path, target in [(engine, "."), ("maxsave/wallet_web","maxsave/wallet_web"),
                              ("maxsave/native-release","maxsave/native-release"),
                              ("maxsave/online-wallet-upgrade.mjs","maxsave"),
+                             ("maxsave/mining-checkpoint-v1.json","maxsave"),
                              ("pwa/coin.png","pwa")]:
             cmd += ["--add-data", f"{ROOT/path}:{target}"]
         for module in ("public-telemetry","public-telemetry-history","public-telemetry-https"):

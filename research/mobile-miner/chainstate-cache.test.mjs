@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {HeaderChain,bytes,concat,sha,unhex} from "./header-chain.mjs";
 import {nextLedger} from "./ledger.mjs";
-import {chainstateCache,reuseVerifiedHistory} from "./chainstate-cache.mjs";
+import {chainstateCache,reuseVerifiedHistory,matchesBoundary} from "./chainstate-cache.mjs";
 
 test("authenticated checkpoint restores branches and ledger, and rejects invalid data",async()=>{
  const secret=await crypto.subtle.generateKey({name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
@@ -25,10 +25,19 @@ test("authenticated checkpoint restores branches and ledger, and rejects invalid
  let row;
  const storage={saveCheckpoint:async value=>{row=value;},checkpoint:async()=>row};
  const cache=chainstateCache(storage,secret,original.id,"revision","/api/v2/");
- await cache.save(original,4);
+ await cache.save(original,4,first.id);
+ const raw=concat(encoder.encode("MSVPOW02"),unhex(first.parent),payloadHash,
+  bytes(first.target,32),bytes(first.timestamp,8),bytes(first.nonce,8));
+ const boundary={seq:4,id:first.id,data:Buffer.from(concat(raw,payload)).toString("base64")};
  const restored=await HeaderChain.create(()=>{throw Error("Unexpected proof calculation");},nextLedger);
  assert.equal(await cache.restore(restored),4);
  assert.equal(restored.tip,original.tip);
+ assert.equal(cache.boundary(),first.id);
+ assert.equal(await matchesBoundary(restored,4,cache.boundary(),boundary),true);
+ assert.equal(await matchesBoundary(restored,5,first.id,boundary),false);
+ assert.equal(await matchesBoundary(restored,4,original.tip,boundary),false);
+ assert.equal(await matchesBoundary(restored,4,first.id,{...boundary,data:boundary.data.slice(0,-4)}),false);
+ assert.equal(await matchesBoundary(restored,4,first.id,null),false);
  assert.deepEqual(restored.entries,original.entries);
  const wrong=chainstateCache(storage,secret,original.id,"revision-2","/api/v2/");
  assert.equal(await wrong.restore(restored),null);
@@ -89,4 +98,25 @@ test("Coin restart reuses authenticated backup blocks without borrowing its curs
  const fresh=await HeaderChain.create(async()=>new Uint8Array(32),nextLedger);
  assert.equal(await reuseVerifiedHistory(fresh,store,coin,[coin,backup]),0);
  assert.equal(fresh.entries.size,1);
+});
+
+test("release pin restores the exact journal boundary with no historical proof calls",async()=>{
+ const {readFile}=await import("node:fs/promises");
+ const {restoreRelease,RELEASE_COIN,RELEASE_BACKUP}=await import("./chainstate-cache.mjs");
+ const data=new Uint8Array(await readFile(new URL("../../maxsave/mining-checkpoint-v1.json",import.meta.url)));
+ const snapshot=JSON.parse(new TextDecoder().decode(data));
+ const chain=await HeaderChain.create(()=>assert.fail("unexpected historical proof"),nextLedger);
+ const row={seq:RELEASE_COIN,id:snapshot.lastId,data:snapshot.frames[RELEASE_COIN-1]};
+ assert.equal(await restoreRelease(chain,data,RELEASE_COIN,{...row,id:"0".repeat(64)}),null);
+ const corrupt=data.slice();corrupt[50]^=1;
+ assert.equal(await restoreRelease(chain,corrupt,RELEASE_COIN,row),null);
+ assert.equal(chain.tip,chain.id);
+ assert.equal(await restoreRelease(chain,data,RELEASE_COIN,row),3160);
+ const tip=chain.entries.get(chain.tip);
+ assert.equal(tip.height,3017);
+ assert.equal(tip.state.issued,1325221237483n);
+ assert.equal(chain.entries.size,3164);
+ assert.equal(await restoreRelease(chain,data,RELEASE_BACKUP,row),null);
+ assert.equal(await restoreRelease(chain,data,RELEASE_BACKUP,{...row,seq:3163}),3163);
+ assert.equal(chain.entries.get(chain.tip),tip);
 });

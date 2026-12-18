@@ -37,7 +37,7 @@ class IndexedConsensusChain(ConsensusChain):
         return max(0,times[(len(times)-1)//2]-self._header_entry(self.anchor_id).timestamp)
 
 class ResearchJournal:
-    def __init__(self,path,anchor_id,anchor_time,initial_target,backend,*,pow_limit,max_entries=10000,check_same_thread=True,disk_index=False,checkpoint=None,checkpoint_interval=0,replay_progress=None,chain_type=IndexedConsensusChain):
+    def __init__(self,path,anchor_id,anchor_time,initial_target,backend,*,pow_limit,max_entries=10000,check_same_thread=True,disk_index=False,checkpoint=None,checkpoint_interval=0,replay_progress=None,chain_type=IndexedConsensusChain,release_resume=False):
         self.chain=chain_type(anchor_id,anchor_time,initial_target,backend,
                                  pow_limit=pow_limit,max_entries=max_entries)
         self.db=sqlite3.connect(str(Path(path)),timeout=5,check_same_thread=check_same_thread)
@@ -59,6 +59,8 @@ class ResearchJournal:
             self.db.execute("CREATE TABLE IF NOT EXISTS peer_outbox (block_id BLOB PRIMARY KEY, FOREIGN KEY(block_id) REFERENCES lab_blocks(block_id))")
             self.db.execute("CREATE TABLE IF NOT EXISTS peer_progress (url TEXT PRIMARY KEY, seq INTEGER NOT NULL, block_id BLOB NOT NULL)")
             self.db.execute("CREATE TABLE IF NOT EXISTS peer_delivery_ack (url TEXT NOT NULL, block_id BLOB NOT NULL, PRIMARY KEY(url,block_id))")
+            # Coin sequences belong to the relay, never to lab_blocks.seq.
+            self.db.execute("CREATE TABLE IF NOT EXISTS coin_prefix (url TEXT NOT NULL, seq INTEGER NOT NULL, block_id BLOB NOT NULL REFERENCES lab_blocks(block_id), PRIMARY KEY(url,seq))")
             self.checkpoint=None
             after=0
             if checkpoint is not None:
@@ -66,10 +68,15 @@ class ResearchJournal:
                 from branch_checkpoint import BranchCheckpoint
                 self.checkpoint=BranchCheckpoint(self.db,*checkpoint)
                 after=self.checkpoint.restore(self.chain)
+            self.release_sequence=0
+            if release_resume and checkpoint is not None and not after:
+                from release_checkpoint import restore_local_prefix
+                self.release_sequence=restore_local_prefix(self)
+                after=self.release_sequence
             self.restored_sequence=after
             self._replay(after,replay_progress)
             self.checkpoint_interval=checkpoint_interval
-            self.last_checkpoint_sequence=after
+            self.last_checkpoint_sequence=0 if self.release_sequence else after
             self.maybe_checkpoint()
         except BaseException:
             self.db.close()
@@ -107,6 +114,32 @@ class ResearchJournal:
             raise
         self.maybe_checkpoint()
         return entry
+
+    def coin_prefix(self, url):
+        # A transport hint only. Resolve IDs against the validated local journal.
+        rows = self.db.execute(
+            "SELECT c.seq,c.block_id FROM coin_prefix c JOIN lab_blocks b ON b.block_id=c.block_id "
+            "WHERE c.url=? ORDER BY c.seq", (url,))
+        known = set()
+        last = 0
+        for seq, ident in rows:
+            if seq != last + 1 or ident in known:
+                return None
+            known.add(ident)
+            last = seq
+        if not last or ident not in self.chain.entries:
+            return None
+        raw, payload = self.db.execute("SELECT raw,payload FROM lab_blocks WHERE block_id=?", (ident,)).fetchone()
+        return last, ident, raw + payload, known
+
+    def record_coin_page(self, url, page):
+        with self.db:
+            self.db.executemany("INSERT INTO coin_prefix VALUES (?,?,?)",
+                                ((url, seq, ident) for seq, ident in page))
+
+    def reset_coin_prefix(self, url):
+        with self.db:
+            self.db.execute("DELETE FROM coin_prefix WHERE url=?", (url,))
 
     def load_peer_progress(self,url):
         row=self.db.execute("SELECT seq,block_id FROM peer_progress WHERE url=?",(url,)).fetchone()

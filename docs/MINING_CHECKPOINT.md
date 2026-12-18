@@ -1,0 +1,63 @@
+# Mining resume and release checkpoint
+
+The default Online desktop miner and the mobile dashboard prefer a newer
+authenticated local checkpoint for each relay. They check the boundary at
+`blocks?after=N-1` before requesting the suffix. Sequence N counts relay
+records, including side branches. It is independent of the best chain height
+and of the local SQLite sequence.
+
+The bundled checkpoint covers the Online network through height 3,017.
+Coin sequence 3,160 and backup sequence 3,163 end at block
+`c8b00f2de8be8339d673670b0233979280dfc70b7c38539c013d54dbb3d7f7ed`.
+The backup includes three extra verified side-branch entries. Each gateway
+uses its own order and boundary. The pinned SHA-256 of the exact file is
+`9c981debc56f298242f968af6a024cb764f594194fb468184d93dd176e544314`.
+
+## Trust and recovery
+
+This is a release trust assumption for the covered history. A new miner
+checks the file hash against the installed code and checks the relay boundary.
+It loads the verified state and checks new proofs and transactions locally.
+The relay cannot supply a new pin. Protect distribution of the application
+itself. Anyone who replaces both the code and the pin can change the snapshot.
+Matching the final record alone cannot prove an entire relay archive.
+Alternate branches still compete by locally computed work.
+
+Desktop miners share one writer-locked data directory across sequential
+runs and mining addresses. Mobile sessions share IndexedDB in the same
+origin and browser profile. Private profiles, cleared storage and separate
+applications may have independent caches. The public release contains no
+wallet secrets. Local signing keys and authentication secrets are never
+copied from one application to another.
+
+A timeout does not establish a relay reset. An inconsistent cursor may
+require replay. Missing or corrupt release data cannot authorize a skip.
+An unavailable local checkpoint can require local replay of the journal.
+Desktop operators can request independent historical validation with
+`--no-secure-resume` and a fresh miner directory. Keep the existing data
+directory intact. The release optimization applies only to the default
+Online gateways.
+
+## Release audit
+
+Run this offline from the repository root with a verified native RandomX v2
+engine. Supply a new output path. The command recomputes proofs, branch
+work and ledger deltas from raw frames, ignoring the supplied state.
+
+```sh
+python scripts/build-mining-checkpoint.py --native ./maxsave-rx-light --secure-jit maxsave/mining-checkpoint-v1.json rebuilt.json
+cmp maxsave/mining-checkpoint-v1.json rebuilt.json
+```
+
+Omit `--secure-jit` for the portable verifier. Independently compare the
+published ordering to each public relay before updating release pins.
+For the next snapshot, use Coin frames in sequence order followed by any
+additional backup frames. Store zero-based frame indexes in backup order.
+Update both clients' pins, gateway sequences, tests and the packaged file
+together. Re-audit the checkpoint on consensus or validation changes.
+
+This is a bounded research snapshot. The current release transfers about
+2.59 MB uncompressed and reconstructs historical state in memory or SQLite.
+It does not implement pruning or constant-size sync. A new release is needed
+to move the trusted boundary. The 4,096-entry Coin archive, 10,000-entry
+chain and 4 MiB checkpoint limits need separate work before long-term use.

@@ -111,6 +111,8 @@ class CloudMinerRelay(PeerClient):
         super().__init__((url, PUBLIC_BACKUP_URL), GENESIS, timeout=3)
         self.url = self.urls[0]
         self.cached_blocks = set()
+        self.coin_checked = False
+        self.coin_contiguous = True
         self.backup_active = False
         self.backup_ready = False
         self.next_comparison = 0
@@ -199,6 +201,68 @@ class CloudMinerRelay(PeerClient):
             return self.community.packages(only=self.community_url)
         return super().packages(only=None if self.backup_ready else self.url)
 
+    def prepare_verified_gateway(self, journal, url, status):
+        if url != PUBLIC_BACKUP_URL or url in self.resumed or journal.checkpoint is None:
+            return
+        from release_checkpoint import BACKUP_SEQUENCE, read_release, matches, install
+        count = status.get("journal_sequence")
+        saved = journal.load_peer_progress(url)
+        if type(count) is not int or count < BACKUP_SEQUENCE or (saved and saved[0] >= BACKUP_SEQUENCE):
+            return
+        release = read_release(GENESIS)
+        if release is None:
+            return
+        rows = self.request(url, "blocks?after=" + str(BACKUP_SEQUENCE-1)).get("blocks")
+        index = release["backupOrder"][-1]
+        if (isinstance(rows, list) and rows and matches(release, rows[0], BACKUP_SEQUENCE, index)
+                and install(journal, release)):
+            ident = bytes.fromhex(release["entries"][index][0])
+            journal.save_peer_progress(url, BACKUP_SEQUENCE, ident)
+            self.cursors[url] = BACKUP_SEQUENCE
+            self.resumed.add(url)
+            print(f"[net] MAXSAVE release checkpoint · backup sequence {BACKUP_SEQUENCE:,}", flush=True)
+
+    def resume_coin(self, journal, count):
+        saved = journal.coin_prefix(self.url)
+        from release_checkpoint import COIN_SEQUENCE, read_release, matches, install
+        if (self.url == URL and journal.checkpoint is not None and type(count) is int
+                and count >= COIN_SEQUENCE and (saved is None or saved[0] < COIN_SEQUENCE)):
+            release = read_release(GENESIS)
+            if release is not None:
+                page = self.get("blocks?after=" + str(COIN_SEQUENCE - 1))
+                if page is None:
+                    return False
+                rows = page.get("blocks")
+                if (isinstance(rows, list) and rows and matches(release, rows[0], COIN_SEQUENCE, COIN_SEQUENCE-1)
+                        and install(journal, release, self.url)):
+                    self.cursors[self.url] = COIN_SEQUENCE
+                    self.cached_blocks = {bytes.fromhex(row[0]) for row in release["entries"][:COIN_SEQUENCE]}
+                    self.coin_checked = True
+                    print(f"[net] MAXSAVE release checkpoint · Coin sequence {COIN_SEQUENCE:,}", flush=True)
+                    return True
+        if saved is not None:
+            seq, ident, raw, known = saved
+            if type(count) is not int or count >= seq:
+                page = self.get("blocks?after=" + str(seq - 1))
+                if page is None:
+                    return False  # Temporary outage. Keep the last good prefix.
+                rows = page.get("blocks")
+                row = rows[0] if isinstance(rows, list) and rows else None
+                if (isinstance(row, dict) and type(row.get("seq")) is int and row["seq"] == seq
+                        and row.get("id") == ident.hex()
+                        and row.get("parent") == ResearchHeader.decode(raw[:120]).parent.hex()
+                        and row.get("data") == base64.b64encode(raw).decode("ascii")):
+                    self.cursors[self.url] = seq
+                    self.cached_blocks = known
+                    self.coin_checked = True
+                    print(f"[net] Coin relay resume · verified sequence {seq:,}", flush=True)
+                    return True
+        journal.reset_coin_prefix(self.url)
+        self.cursors[self.url] = 0
+        self.cached_blocks = set()
+        self.coin_contiguous = self.coin_checked = True
+        return True
+
     def sync_coin(self, journal):
         status = self.get("status")
         if status is None:
@@ -207,27 +271,47 @@ class CloudMinerRelay(PeerClient):
                 or status.get("token_required") is not False or status.get("emission_version") != 4):
             raise ValueError("MAXSAVE Online cloud unavailable or wrong network")
         self.coin_full = coin_at_capacity(status)
+        count = status.get("cached_blocks")
+        if not self.coin_checked or (type(count) is int and count < self.cursors[self.url]):
+            if not self.resume_coin(journal, count):
+                return False
         next_report = time.monotonic() + 5
         while True:
             page = self.get("blocks?after=" + str(self.cursors[self.url]))
             if page is None:
                 return False
             rows = page["blocks"]
+            if not isinstance(rows, list) or len(rows) > 8:
+                raise ValueError("invalid Coin relay page")
             if not rows:
                 break
+            verified = []
+            expected = self.cursors[self.url] + 1
             for row in rows:
-                if type(row["seq"]) is not int or row["seq"] <= self.cursors[self.url]:
+                if not isinstance(row, dict) or row.get("seq") != expected:
+                    raise ValueError("Coin relay sequence gap")
+                expected += 1
+                if type(row["seq"]) is not int or not 0 < row["seq"] < 1 << 63:
                     raise ValueError("invalid cloud cursor")
                 raw = base64.b64decode(row["data"], validate=True)
+                header = ResearchHeader.decode(raw[:120])
+                if row["id"] != header.block_id.hex() or row.get("parent", header.parent.hex()) != header.parent.hex():
+                    raise ValueError("Coin relay identity mismatch")
                 try:
                     entry = journal.accept(raw[:120], raw[120:], local_time=int(time.time()))
                 except ValueError:
                     # This relay can cache candidates that fail local consensus checks.
+                    # A future block might become valid on the next startup.
+                    self.coin_contiguous = False
                     print("Rejected cloud candidate", row["id"], flush=True)
                 else:
+                    if self.coin_contiguous:
+                        verified.append((row["seq"], entry.block_id))
                     if self.cached_blocks is not None:
                         self.cached_blocks.add(entry.block_id)
-                self.cursors[self.url] = row["seq"]
+            if verified:
+                journal.record_coin_page(self.url, verified)
+            self.cursors[self.url] = rows[-1]["seq"]
             now = time.monotonic()
             if self.cached_blocks is not None and now >= next_report:
                 print(f"[net] relay replay · processed sequence {self.cursors[self.url]:,}", flush=True)
@@ -424,8 +508,10 @@ def _main(telemetry_resources):
             verify=stack.enter_context(Verifier(a.native,cache))
             log("net","loading local journal")
             last_replay_report=time.monotonic()
-            with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=not cloud or checkpoint is not None,checkpoint=checkpoint,checkpoint_interval=32 if checkpoint is not None else 0,replay_progress=report_replay) as db, ExitStack() as services:
-                if db.restored_sequence or a.secure_resume:
+            with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=not cloud or checkpoint is not None,checkpoint=checkpoint,checkpoint_interval=32 if checkpoint is not None else 0,replay_progress=report_replay,release_resume=cloud) as db, ExitStack() as services:
+                if db.release_sequence:
+                    log("net","verified local release prefix sequence %d"%db.release_sequence)
+                elif db.restored_sequence or a.secure_resume:
                     log("net","authenticated checkpoint sequence %d"%db.restored_sequence)
                 local_height=db.chain.entries[db.chain.tip].height
                 log("net",f"local journal ready · height {local_height} · checking network")

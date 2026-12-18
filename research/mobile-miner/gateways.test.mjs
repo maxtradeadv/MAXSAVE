@@ -254,3 +254,18 @@ test("shorter branch with higher work wins across locator pages",async()=>{
  assert.ok(local.entries.get(local.tip).height<old.height);
  assert.ok(local.entries.get(local.tip).work>old.work);
 });
+
+test("release bootstrap selects the cursor before the first page and retains newer positions",async t=>{
+ const original=globalThis.fetch,paths=[];
+ t.after(()=>{globalThis.fetch=original;});
+ globalThis.fetch=async url=>{
+  paths.push(url);
+  return Response.json(url.endsWith("status")?{genesis:"network",emission_version:4,database_ok:true}:{blocks:[]});
+ };
+ for(let start of [0,3175]){
+  const client=createGatewayClient(["/api/v2/"],{genesis:()=>"network",cursor:()=>start,
+   signal:new AbortController().signal,check(){},prepareResume:async()=>{start=Math.max(start,3160);}});
+  await client.api("blocks");
+ }
+ assert.deepEqual(paths,["/api/v2/status","/api/v2/blocks?after=3160","/api/v2/status","/api/v2/blocks?after=3175"]);
+});

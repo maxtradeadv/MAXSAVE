@@ -1,5 +1,5 @@
 // The checkpoint is local replay state, authenticated only within this PWA origin.
-import {concat} from "./header-chain.mjs";
+import {concat,hex,sha} from "./header-chain.mjs";
 
 const encoder=new TextEncoder();
 const MAX_BYTES=4*1024*1024;
@@ -9,7 +9,9 @@ export function chainstateCache(storage,secret,genesis,revision,gateway){
  const slot=gateway==="/api/v2/"?"chainstate":"chainstate:"+gateway;
  const domain=encoder.encode(JSON.stringify(["maxsave-mobile-chainstate-v1",genesis,revision,gateway])+"\0");
 
- async function save(chain,cursor){
+ let boundary=null;
+ async function save(chain,cursor,lastId=null){
+  if(lastId!==null&&(!chain.entries.has(lastId)||lastId===genesis))return false;
   if(!Number.isSafeInteger(cursor)||cursor<1||chain.tip===genesis)return false;
   const entries=[];
   for(const [id,entry] of chain.entries){
@@ -24,7 +26,7 @@ export function chainstateCache(storage,secret,genesis,revision,gateway){
    entries.push([id,entry.parent,entry.payloadHash,String(entry.timestamp),String(entry.target),
     String(entry.nonce),String(entry.work),issued.toString(),pendingMiner,spent,added]);
   }
-  const data=encoder.encode(JSON.stringify({cursor,tip:chain.tip,entries}));
+  const data=encoder.encode(JSON.stringify({cursor,tip:chain.tip,entries,lastId}));
   if(data.byteLength>MAX_BYTES)return false;
   const tag=await crypto.subtle.sign("HMAC",secret,concat(domain,data));
   await storage.saveCheckpoint({data,tag},slot);
@@ -32,11 +34,60 @@ export function chainstateCache(storage,secret,genesis,revision,gateway){
  }
 
  async function restore(chain){
+  boundary=null;
   const row=await storage.checkpoint(slot);
   if(!(row?.data instanceof Uint8Array)||row.data.byteLength>MAX_BYTES||
      !(row.tag instanceof ArrayBuffer)||row.tag.byteLength!==32||
      !await crypto.subtle.verify("HMAC",secret,row.tag,concat(domain,row.data)))return null;
-  const {cursor,tip,entries}=JSON.parse(new TextDecoder().decode(row.data));
+  const value=JSON.parse(new TextDecoder().decode(row.data));
+  const result=restoreVerified(chain,genesis,value);
+  if(result!==null)boundary=value.lastId??null;
+  return result;
+ }
+ // A relay switch must retain verified local branches, including unsent work.
+ async function resume(chain){
+  const snapshot={entries:chain.entries};
+  const cursor=await restore(snapshot);
+  if(cursor===null)return null;
+  let size=chain.entries.size;
+  for(const id of snapshot.entries.keys())if(!chain.entries.has(id)&&++size>10000)return null;
+  for(const [id,entry] of snapshot.entries)if(!chain.entries.has(id))chain.entries.set(id,entry);
+  if(chain.entries.get(snapshot.tip).work>chain.entries.get(chain.tip).work)chain.tip=snapshot.tip;
+  return cursor;
+ }
+ return {save,restore,resume,boundary:()=>boundary};
+}
+
+// Import only authenticated entries. Other journals have independent sequences:
+// a shared block ID does not imply a shared prefix or cursor.
+export async function reuseVerifiedHistory(chain,checkpointFor,active,bases){
+ const initialSize=chain.entries.size;
+ for(const base of new Set(bases)){
+  if(base===active)continue;
+  try{await checkpointFor(base).resume(chain);}
+  catch{/* A missing or unreadable secondary snapshot cannot invalidate the primary. */}
+ }
+ return chain.entries.size-initialSize;
+}
+
+// The last relay row need not be the highest-work tip. Older authenticated
+// snapshots lack lastId, so also support a known, locally verified boundary.
+export async function matchesBoundary(chain,seq,lastId,row){
+ if(!row||row.seq!==seq||!chain.entries.has(row.id)||row.id===chain.id||
+    (lastId!==null&&row.id!==lastId)||typeof row.data!=="string"||row.data.length>100000)return false;
+ try{
+  const data=Uint8Array.from(atob(row.data),c=>c.charCodeAt(0));
+  const entry=chain.entries.get(row.id);
+  return data.length>=120&&hex(await sha(await sha(data.slice(0,120))))===row.id&&
+   hex(await sha(data.slice(120)))===entry.payloadHash&&
+   (row.parent===undefined||row.parent===entry.parent);
+ }catch{return false;}
+}
+
+
+// Invoked only after local HMAC verification or a byte-exact release pin check.
+function restoreVerified(chain,genesis,snapshot){
+  const {cursor,tip,entries,lastId=null}=snapshot;
   if(!Number.isSafeInteger(cursor)||cursor<1||!Array.isArray(entries)||entries.length>=10000)return null;
   const restored=new Map([[genesis,chain.entries.get(genesis)]]);
   let best=restored.get(genesis);
@@ -53,32 +104,27 @@ export function chainstateCache(storage,secret,genesis,revision,gateway){
   }
   // Equal-work tips are history-dependent. Restore the authenticated choice.
   if(tip===genesis||restored.get(tip)?.work!==best.work)return null;
+  if(lastId!==null&&(!restored.has(lastId)||lastId===genesis))return null;
   chain.entries=restored;
   chain.tip=tip;
   return cursor;
  }
- // A relay switch must retain verified local branches, including unsent work.
- async function resume(chain){
-  const snapshot={entries:chain.entries};
-  const cursor=await restore(snapshot);
-  if(cursor===null)return null;
-  let size=chain.entries.size;
-  for(const id of snapshot.entries.keys())if(!chain.entries.has(id)&&++size>10000)return null;
-  for(const [id,entry] of snapshot.entries)if(!chain.entries.has(id))chain.entries.set(id,entry);
-  if(chain.entries.get(snapshot.tip).work>chain.entries.get(chain.tip).work)chain.tip=snapshot.tip;
-  return cursor;
- }
- return {save,restore,resume};
-}
 
-// Import only authenticated entries. Other journals have independent sequences:
-// a shared block ID does not imply a shared prefix or cursor.
-export async function reuseVerifiedHistory(chain,checkpointFor,active,bases){
- const initialSize=chain.entries.size;
- for(const base of new Set(bases)){
-  if(base===active)continue;
-  try{await checkpointFor(base).resume(chain);}
-  catch{/* A missing or unreadable secondary snapshot cannot invalidate the primary. */}
- }
- return chain.entries.size-initialSize;
+export const RELEASE_SHA256="9c981debc56f298242f968af6a024cb764f594194fb468184d93dd176e544314";
+export const RELEASE_COIN=3160,RELEASE_BACKUP=3163;
+
+export async function restoreRelease(chain,bytes,seq,row){
+ if(!(bytes instanceof Uint8Array)||bytes.length>MAX_BYTES||hex(await sha(bytes))!==RELEASE_SHA256)return null;
+ const value=JSON.parse(new TextDecoder().decode(bytes));
+ if(value.genesis!==chain.id||value.schema!==1||![RELEASE_COIN,RELEASE_BACKUP].includes(seq))return null;
+ const index=seq===RELEASE_COIN?seq-1:value.backupOrder[seq-1];
+ if(row?.seq!==seq||row.id!==value.entries[index][0]||row.data!==value.frames[index])return null;
+ const snapshot={entries:chain.entries};
+ if(restoreVerified(snapshot,chain.id,value)===null)return null;
+ if(!await matchesBoundary(snapshot,seq,row.id,row))return null;
+ let size=chain.entries.size;
+ for(const id of snapshot.entries.keys())if(!chain.entries.has(id)&&++size>10000)return null;
+ for(const [id,e] of snapshot.entries)if(!chain.entries.has(id))chain.entries.set(id,e);
+ if(chain.entries.get(snapshot.tip).work>chain.entries.get(chain.tip).work)chain.tip=snapshot.tip;
+ return seq;
 }

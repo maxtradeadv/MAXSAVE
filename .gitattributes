@@ -4,3 +4,4 @@ maxsave/native-release/MAXSAVE-NATIVE-MANIFEST.json.sig binary
 maxsave/native-release/MAXSAVE-RELEASE-PUBLIC.pem text eol=lf
 
 pwa/MAXSAVE-relay-* text eol=lf
+maxsave/mining-checkpoint-v1.json binary

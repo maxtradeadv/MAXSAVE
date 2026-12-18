@@ -6,6 +6,8 @@ from pathlib import Path
 import sys
 
 directory = Path(sys.argv[1])
+snapshot = Path(__file__).resolve().parents[2] / "maxsave" / "mining-checkpoint-v1.json"
+(directory / snapshot.name).write_bytes(snapshot.read_bytes())
 worker_assets = ("proof-worker.js", "mobile-probe.js", "mobile-probe.wasm")
 proof_inputs = worker_assets + ("proof-worker-client.mjs", "header-chain.mjs", "ledger.mjs",
                                 "emission.mjs", "proof-cache.mjs", "online-wallet-policy.mjs")
