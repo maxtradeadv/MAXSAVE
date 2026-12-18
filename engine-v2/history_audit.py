@@ -86,6 +86,18 @@ def audit(db, store, backend, target, stop, emit, throttle=0):
         chain = LinearAudit(backend)
     pending = source_rows(db, tip, height, chain, stop)
     if pending is None:
+        # A short reorg can invalidate progress without crossing the last boundary.
+        try:
+            candidate = store.load(backend,"candidate")
+        except (ValueError, TypeError, KeyError, zlib.error):
+            candidate = None
+        if candidate and candidate.head.height < chain.head.height:
+            pending = source_rows(db,tip,height,candidate,stop)
+            if pending is not None:
+                emit("cabang berubah · lanjut dari blok %d" % candidate.head.height)
+                chain = candidate
+                store.save(chain)
+    if pending is None:
         # Even a deep reorg is recoverable if the raw archive is present.
         emit("cabang berubah · mulai audit cabang aktif")
         store.reset()
@@ -133,14 +145,18 @@ def resource_pause(directory):
         return None
     if psutil.virtual_memory().available < 768*1024**2:
         return "memory"
-    battery = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
+    def probe(name, fallback):
+        try:
+            return getattr(psutil, name)()
+        except (AttributeError, OSError, NotImplementedError, psutil.Error):
+            return fallback
+    battery = probe("sensors_battery", None)
     if battery and not battery.power_plugged and battery.percent < 25:
         return "battery"
-    if hasattr(psutil, "sensors_temperatures"):
-        for name, sensors in psutil.sensors_temperatures().items():
-            if name in ("coretemp", "k10temp", "cpu_thermal") and any(
+    for name, sensors in probe("sensors_temperatures", {}).items():
+        if name in ("coretemp", "k10temp", "cpu_thermal") and any(
                     s.current >= min(s.high or 85, 85) for s in sensors):
-                return "temperature"
+            return "temperature"
     return None
 
 

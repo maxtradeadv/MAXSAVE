@@ -81,3 +81,29 @@ class RollingTest(unittest.TestCase):
             self.assertEqual(store.db.execute("SELECT count(*) FROM slots").fetchone()[0],2)
             with self.assertRaises(Mismatch):
                 audit(db,store,proof,(chain.tip,125,bytes(32)),stop,lambda _:None)
+
+            # The last five blocks switch to an alternative child at height 121.
+            fork = store.load(oracle,"candidate")
+            raw = bytearray(self.frames[120][:120])
+            raw[-1] ^= 1
+            payload = self.frames[120][120:]
+            entry = fork.accept(bytes(raw),payload,local_time=2**32)
+            db.execute("INSERT INTO lab_blocks VALUES (?,?,?)",(entry.block_id,bytes(raw),payload))
+            target = (fork.tip,121,sha256(encode(fork,fork.tip)).digest())
+            audit(db,store,proof,target,stop,lambda _:None)
+            self.assertEqual(len(calls),126)
+            self.assertEqual(store.load(oracle).head,fork.head)
+
+    def test_absent_sensors_and_manual_pause(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from history_audit import resource_pause
+        def unavailable():
+            raise FileNotFoundError()
+        sensors = SimpleNamespace(sensors_battery=unavailable,sensors_temperatures=unavailable,
+            virtual_memory=lambda:SimpleNamespace(available=2**31),Error=RuntimeError)
+        with tempfile.TemporaryDirectory() as root, patch.dict(sys.modules,psutil=sensors):
+            directory=Path(root)
+            self.assertIsNone(resource_pause(directory))
+            (directory/"pause").touch()
+            self.assertEqual(resource_pause(directory),"manual")
