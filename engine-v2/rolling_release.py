@@ -216,6 +216,8 @@ def fetch_best(client, policy, path, backend, now=None):
 
 
 def serve(root, route, query):
+    if route=="rolling-vote" and not query:
+        return json.loads(read_small(root/"vote.json"))
     from urllib.parse import parse_qs
     args = parse_qs(query, strict_parsing=True, keep_blank_values=True, max_num_fields=3)
     if any(len(v)!=1 for v in args.values()):

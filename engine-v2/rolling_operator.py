@@ -105,16 +105,19 @@ def clients(a):
     return client
 
 
-def sync_suffix(client, base, path, secret, rules, pages):
+def sync_suffix(client, base, path, secret, rules, pages, *, initial=None):
     """Resume only after the caller has authenticated the current quorum base."""
-    binding = sha256(b"MAXSAVE/assumed-suffix/v1\0"+rules+sha256(encode(base,base.tip)).digest()).digest()
-    state = base
-    try:
-        cached = resume(read_small(path,LIMIT+32),secret,binding,base.backend)
-        if cached.head.height>base.head.height and cached.head.cumulative_work>base.head.cumulative_work:
-            state = cached
-    except (OSError,ValueError,KeyError,TypeError,zlib.error):
-        pass
+    def binding():
+        return sha256(b"MAXSAVE/assumed-suffix/v1\0"+rules+sha256(encode(base,base.tip)).digest()).digest()
+    state = initial
+    if state is None:
+        state = base
+        try:
+            cached = resume(read_small(path,LIMIT+32),secret,binding(),base.backend)
+            if cached.head.height>base.head.height and cached.head.cumulative_work>base.head.cumulative_work:
+                state = cached
+        except (OSError,ValueError,KeyError,TypeError,zlib.error):
+            pass
     best = state
     for _ in range(pages):
         # A locator is only a hint. Rebuild a competing branch from its
@@ -164,7 +167,7 @@ def sync_suffix(client, base, path, secret, rules, pages):
             else:
                 raise ValueError("no peer serves this suffix")
         if state.head.cumulative_work>best.head.cumulative_work:
-            atomic(path,seal(state,secret,binding))
+            atomic(path,seal(state,secret,binding()))
             best = state
     return best
 
@@ -189,6 +192,20 @@ def run(a,backend):
         raise ValueError("supply a locally pinned --policy")
     policy = json.loads(read_small(a.policy))
     policy_keys(policy)
+    if a.action=="watch":
+        from checkpoint_coordinator import watch
+        from cryptography.hazmat.primitives.serialization import load_pem_private_key
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        private = None
+        if a.pem:
+            private = load_pem_private_key(read_small(a.pem),getpass("Encrypted PEM password: ").encode())
+            if not isinstance(private,Ed25519PrivateKey):
+                raise ValueError("expected Ed25519")
+        directory = a.root/"archive-audit"
+        directory.mkdir(exist_ok=True,mode=0o700)
+        auth = runtime_checkpoint(a.root/"chainstate",a.native,True)
+        with closing(AuditStore(directory,*auth)) as store:
+            return watch(a,backend,clients(a),store,private,policy)
     if a.action=="fetch":
         client = clients(a)
         state = fetch_best(client,policy,a.root/"assumed"/"latest.bin",backend)
@@ -228,7 +245,7 @@ def run(a,backend):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=["follow","recover","fetch","endorse","publish"])
+    p.add_argument("action",choices=["watch","follow","recover","fetch","endorse","publish"])
     p.add_argument("--root",type=Path,required=True)
     p.add_argument("--native",type=Path,required=True)
     p.add_argument("--peer",action="append")
