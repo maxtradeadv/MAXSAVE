@@ -387,6 +387,8 @@ async function refreshCharts(signal,force){
  await Promise.all([refreshHistory(null,p,signal,force),address?refreshHistory(address,p,signal,force):Promise.resolve()]);
 }
 async function refresh(force=false){
+ $("wallet-results").hidden=!walletFilter;
+ $("worker-panel").hidden=!walletFilter;
  if(loading)return;
  loading=true;$("wallet-search").disabled=true;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);

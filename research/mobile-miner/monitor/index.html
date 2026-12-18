@@ -26,11 +26,11 @@
         <h2 id="network-title">Jaringan MAXSAVE</h2>
         <button type="button" id="network-info" aria-label="Tentang jaringan" aria-controls="network-help" aria-expanded="false">ⓘ</button>
       </div>
-      <div class="stat-grid">
+      <div class="stat-grid network-stats">
         <div class="stat"><span>Blok pada chain aktif</span><strong id="global-blocks">—</strong></div>
         <div class="stat"><span>Total reward diterbitkan</span><strong id="global-reward" class="reward-key">—</strong></div>
+        <div class="stat"><span>Estimasi PoW global · <span id="pow-period">24 jam</span></span><strong id="global-hashrate">—</strong></div>
       </div>
-      <div class="stat"><span>Estimasi PoW global · <span id="pow-period">24 jam</span></span><strong id="global-hashrate">—</strong></div>
       <div id="network-help" hidden><p id="network-chart-status" class="details"></p>
       <p id="network-tip" class="details">Menunggu snapshot node.</p>
       <p id="network-source" class="details">Statistik node dilaporkan dari chainstate lokal.</p>
@@ -50,10 +50,12 @@
         <input id="mining-wallet" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Alamat wallet publik" pattern="[a-f0-9]{64}">
         <button id="wallet-search" class="primary" type="submit">Monitor</button>
       </form>
+      <div id="wallet-results" hidden>
       <div class="stat-grid"><div class="stat"><span>Total blok wallet</span><strong id="wallet-blocks">—</strong></div><div class="stat"><span>Total reward wallet</span><strong id="wallet-reward" class="reward-key">—</strong></div></div>
       <figure class="timeline"><figcaption class="chart-legend"><span class="blocks-key">Blok wallet</span><span class="reward-key">Reward wallet (MSV)</span></figcaption><canvas id="wallet-chart" aria-label="Grafik blok dan reward wallet"></canvas><p class="details" role="status" id="wallet-chart-error" hidden></p></figure>
+      </div>
     </section>
-    <section class="panel" aria-labelledby="workers-title">
+    <section id="worker-panel" hidden class="panel" aria-labelledby="workers-title">
       <div class="section-head worker-heading">
         <h2 id="workers-title">Hashrate per perangkat</h2>
         <button type="button" id="rate-info" aria-label="Tentang data hashrate" aria-controls="rate-help" aria-expanded="false">ⓘ</button>

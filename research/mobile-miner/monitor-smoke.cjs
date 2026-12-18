@@ -101,14 +101,17 @@ async function run(){
     const errors=[];page.on("pageerror",e=>errors.push(e.message));
     const initialRequests=requests.length;
     await page.goto(origin+"/monitor/");
-    const info=page.getByRole("button",{name:"Tentang data hashrate"});
-    assert.equal(await page.locator("#rate-help").isVisible(),false);
-    await info.click();
-    assert.equal(await info.getAttribute("aria-expanded"),"true");
-    assert.equal(await page.locator("#rate-help").isVisible(),true);
-    await info.press("Enter");
-    assert.equal(await page.locator("#rate-help").isVisible(),false);
+    const results=page.locator("#wallet-results"),devices=page.locator("#worker-panel");
+    assert.equal(await results.isVisible(),false);
+    assert.equal(await devices.isVisible(),false);
+    assert.ok(await page.locator("#wallet-filter").isVisible());
     await page.getByText("Snapshot node diperbarui",{exact:false}).waitFor();
+    for(const width of [320,860,390]){
+     await page.setViewportSize({width,height:844});
+     assert.ok(await page.locator(".network-stats").evaluate(grid=>
+      grid.children.length===3&&grid.scrollWidth<=grid.clientWidth&&
+      [...grid.children].every(card=>card.offsetTop===grid.firstElementChild.offsetTop)));
+    }
     assert.equal(await page.locator("#global-blocks").textContent(),"1.647");
     assert.match(await page.locator("#global-reward").textContent(),/3\.017,28856514 MSV/);
     assert.equal(await page.locator("#worker-active").textContent(),"—");
@@ -143,6 +146,15 @@ async function run(){
     await page.locator("#mining-wallet").fill(wallet);
     await page.getByRole("button",{name:"Monitor"}).click();
     await page.waitForFunction(()=>!document.getElementById("wallet-search").disabled);
+    assert.ok(await results.isVisible());
+    assert.ok(await devices.isVisible());
+    const info=page.getByRole("button",{name:"Tentang data hashrate"});
+    assert.equal(await page.locator("#rate-help").isVisible(),false);
+    await info.click();
+    assert.equal(await info.getAttribute("aria-expanded"),"true");
+    assert.equal(await page.locator("#rate-help").isVisible(),true);
+    await info.press("Enter");
+    assert.equal(await page.locator("#rate-help").isVisible(),false);
     assert.equal(await page.locator("#worker-list li").count(),1);
     assert.match(await page.locator("#worker-list").textContent(),/iMac/);
     assert.equal(await page.locator("#wallet-blocks").textContent(),"2");
@@ -177,6 +189,8 @@ async function run(){
     await page.getByRole("button",{name:"Monitor"}).click();
     await page.waitForFunction(()=>!document.getElementById("wallet-search").disabled);
     assert.equal(await page.locator("#worker-list li").count(),0);
+    assert.equal(await results.isVisible(),false);
+    assert.equal(await devices.isVisible(),false);
     assert.equal(await page.locator("#wallet-blocks").textContent(),"—");
     assert.equal(requests.slice(blankRequests).some(x=>x.startsWith("/telemetry/v1/snapshot")),false);
     await page.locator("#mining-wallet").fill(wallet);
