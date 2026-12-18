@@ -1,0 +1,3 @@
+-r requirements-online.txt
+zstandard>=0.23,<1
+psutil>=5.9,<8

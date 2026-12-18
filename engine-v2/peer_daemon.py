@@ -18,6 +18,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--native",required=True,type=Path)
     p.add_argument("--data-dir",required=True,type=Path,help="Separate staging directory; never share with running miner")
+    p.add_argument("--rolling-dir",type=Path,help="Serve public checkpoint and archive files only")
     p.add_argument("--port",type=int,default=18444)
     p.add_argument("--peer",action="append",default=[],help="Explicit independent peer endpoint; repeat for failover")
     p.add_argument("--peer-seeds",type=Path,help="Operator-managed JSON endpoint list; reload during polling")
@@ -66,6 +67,7 @@ def main():
                     if public_url:
                         discovery.publication = online
                     server.discovery = discovery
+                    server.rolling_dir = a.rolling_dir
                     print("Research peer listening on %s:%d; allowed client %s"%(a.lan_bind or "127.0.0.1",a.port,a.lan_client or "loopback"),flush=True)
                     if public_url:
                         print(f"Community relay · {public_url}", flush=True)
