@@ -580,3 +580,11 @@ if(el("online-start"))el("online-start").onclick=()=>{
 if(el("online-stop"))el("online-stop").onclick=stop;
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stop("Dihentikan karena halaman tersembunyi");else if(secureMining&&!active&&el("online-start"))el("online-start").disabled=false;});
 window.addEventListener("pagehide",()=>stop("Halaman ditutup"));
+
+// Pass only the public address to the monitor in this tab.
+document.querySelector('a[href="monitor/"]')?.addEventListener("click",()=>{
+ const address=el("online-address").value.trim();
+ try{
+  if(/^[a-f0-9]{64}$/.test(address))sessionStorage.setItem("maxsave-monitor-open",address);
+ }catch{}
+});

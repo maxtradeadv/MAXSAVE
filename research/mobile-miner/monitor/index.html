@@ -24,34 +24,34 @@
     <section class="panel" aria-labelledby="network-title">
       <div class="section-head">
         <h2 id="network-title">Jaringan MAXSAVE</h2>
-        <button id="refresh" type="button">Perbarui</button>
+        <button type="button" id="network-info" aria-label="Tentang jaringan" aria-controls="network-help" aria-expanded="false">ⓘ</button>
       </div>
       <div class="stat-grid">
         <div class="stat"><span>Blok pada chain aktif</span><strong id="global-blocks">—</strong></div>
         <div class="stat"><span>Total reward diterbitkan</span><strong id="global-reward" class="reward-key">—</strong></div>
       </div>
       <div class="stat"><span>Estimasi hashrate dari sampel PoW</span><strong id="global-hashrate">—</strong></div>
+      <div id="network-help" hidden><p id="network-chart-status" class="details"></p>
       <p id="network-tip" class="details">Menunggu snapshot node.</p>
       <p id="network-source" class="details">Statistik node dilaporkan dari chainstate lokal.</p>
+      <p class="details">Estimasi PoW global memakai sampel node. Pilihan periode hanya mengubah grafik blok dan reward.</p></div>
       <fieldset class="periods"><legend>Periode grafik (WIB)</legend><div class="period-options">
-        <button type="button" data-period="1h" aria-pressed="false">1H</button>
-        <button type="button" data-period="3h" aria-pressed="false">3H</button>
-        <button type="button" data-period="24h" aria-pressed="false">24H</button>
-        <button type="button" data-period="7d" aria-pressed="false">7D</button>
-        <button type="button" data-period="30d" aria-pressed="false">30D</button>
-        <button type="button" data-period="all" aria-pressed="true">ALL</button>
+        <button type="button" data-period="24h" aria-pressed="true">24 jam</button>
+        <button type="button" data-period="30d" aria-pressed="false">30 hari</button>
+        <button type="button" data-period="all" aria-pressed="false">ALL</button>
       </div></fieldset>
-      <figure class="timeline"><figcaption class="chart-legend"><span class="blocks-key">Blok kumulatif</span><span class="reward-key">Reward (MSV)</span></figcaption><canvas id="network-chart" aria-label="Grafik blok dan reward global"></canvas><p id="network-chart-status" class="details">Menunggu data historis node.</p></figure>
+      <figure class="timeline"><figcaption class="chart-legend"><span class="blocks-key">Blok kumulatif</span><span class="reward-key">Reward (MSV)</span></figcaption><canvas id="network-chart" aria-label="Grafik blok dan reward global"></canvas><p class="details" role="status" id="network-chart-error" hidden></p></figure>
     </section>
     <section class="panel" aria-labelledby="wallet-title">
-      <h2 id="wallet-title">Wallet monitor</h2>
+      <div class="section-head"><h2 id="wallet-title">Wallet monitor</h2><button type="button" id="wallet-info" aria-label="Tentang wallet" aria-controls="wallet-help" aria-expanded="false">ⓘ</button></div>
+      <div id="wallet-help" hidden><p id="wallet-chart-status" class="details"></p><p class="details">Monitor mengambil data jaringan dan perangkat untuk alamat publik yang dipilih. Browser menyimpan alamat dan grafik terakhir. Kosongkan alamat lalu tekan Monitor untuk menghapus pilihan.</p></div>
       <form id="wallet-filter">
         <label for="mining-wallet">Nomor wallet</label>
         <input id="mining-wallet" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Alamat wallet publik" pattern="[a-f0-9]{64}">
         <button id="wallet-search" class="primary" type="submit">Monitor</button>
       </form>
       <div class="stat-grid"><div class="stat"><span>Total blok wallet</span><strong id="wallet-blocks">—</strong></div><div class="stat"><span>Total reward wallet</span><strong id="wallet-reward" class="reward-key">—</strong></div></div>
-      <figure class="timeline"><figcaption class="chart-legend"><span class="blocks-key">Blok wallet</span><span class="reward-key">Reward wallet (MSV)</span></figcaption><canvas id="wallet-chart" aria-label="Grafik blok dan reward wallet"></canvas><p id="wallet-chart-status" class="details">Masukkan alamat wallet publik.</p></figure>
+      <figure class="timeline"><figcaption class="chart-legend"><span class="blocks-key">Blok wallet</span><span class="reward-key">Reward wallet (MSV)</span></figcaption><canvas id="wallet-chart" aria-label="Grafik blok dan reward wallet"></canvas><p class="details" role="status" id="wallet-chart-error" hidden></p></figure>
     </section>
     <section class="panel" aria-labelledby="workers-title">
       <div class="section-head worker-heading">
