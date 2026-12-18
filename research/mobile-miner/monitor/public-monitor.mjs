@@ -8,20 +8,7 @@ const dateTime=new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"sh
 let statsEtag=null,statsData=null,statsAt=0,reportCursor=null,loading=false,updatedAt=0;
 const seen=new Set();
 let walletFilter=null,loadedWallet=null,loadedHour=-1,networkRateHour=-1;
-const TELEMETRY_RELAYS=["/telemetry/v1",...(location.hostname==="127.0.0.1"||location.hostname==="localhost"?[]:["https://coin.maxsave.workers.dev/telemetry/v1"])];
-async function fetchTelemetry(path,signal){
- let failure=null;
- for(const base of TELEMETRY_RELAYS){
-  try{
-   const response=await fetch(base+path,{cache:"no-store",credentials:"omit",redirect:"error",signal});
-   if(response.ok)return response;
-   failure=Error("Telemetry HTTP "+response.status);
-  }catch(error){failure=error;}
-  if(signal?.aborted)break;
- }
- throw failure||Error("Public telemetry unavailable");
-}
-
+const base="/telemetry/v1";
 // Native Canvas only; no animation, external dependencies, or proof replay.
 function drawLines(canvas,series,labels=["Awal","Sekarang"]){
  const width=Math.max(240,Math.min(860,canvas.clientWidth||320)),height=220;
@@ -127,7 +114,6 @@ async function readReports(cursor,signal){
  if(!wallet)throw Error("Wallet required");
  params.set("wallet",wallet);
  const now=Math.floor(Date.now()/1000);
- const results=await Promise.allSettled(TELEMETRY_RELAYS.map(async base=>{
   const response=await fetch(base+"/snapshot?"+params.toString(),{cache:"no-store",credentials:"omit",redirect:"error",signal});
   if(!response.ok)throw Error("Public telemetry HTTP "+response.status);
   const raw=await response.text();if(raw.length>262144)throw Error("Public telemetry page too large");
@@ -141,40 +127,27 @@ async function readReports(cursor,signal){
   const valid=[];
   for(const envelope of data.reports){
    const stamp=envelope?.report?.timestamp;
-   if(!Number.isSafeInteger(stamp)||stamp>now+300||now-stamp>RETENTION||(wallet&&envelope?.report?.wallet!==wallet)||!await verifyReport(envelope,stamp))continue;
+   if(!Number.isSafeInteger(stamp)||stamp>now+300||now-stamp>ONLINE||(wallet&&envelope?.report?.wallet!==wallet)||!await verifyReport(envelope,stamp))continue;
    valid.push(envelope);
   }
-  return {data,valid};
- }));
- const sources=results.filter(x=>x.status==="fulfilled").map(x=>x.value);
- if(!sources.length)throw Error("No public telemetry relay available");
- const byIdentity=new Map(),conflicts=new Set();
- for(const source of sources)for(const envelope of source.valid){
-  const r=envelope.report,old=byIdentity.get(r.identity);
-  if(!old||r.timestamp>old.report.timestamp)byIdentity.set(r.identity,envelope);
-  else if(r.timestamp===old.report.timestamp&&JSON.stringify(r,Object.keys(r).sort())!==JSON.stringify(old.report,Object.keys(old.report).sort()))conflicts.add(r.identity);
- }
- for(const identity of conflicts)byIdentity.delete(identity);
- const sorted=[...byIdentity.values()].sort((a,b)=>a.report.identity.localeCompare(b.report.identity));
- const page=sorted.slice(0,PAGE_SIZE);
- const valid=page.filter(envelope=>!seen.has(envelope.report.identity));
- for(const envelope of page)seen.add(envelope.report.identity);
- const observed=Math.max(...sources.map(x=>x.data.observed_identities));
- const active=Math.max(...sources.map(x=>x.data.active_identities));
- const rate=sources.map(x=>BigInt(x.data.rate_milli_hs)).reduce((a,b)=>a>b?a:b,0n);
- const more=sorted.length>PAGE_SIZE||sources.some(x=>x.data.next_cursor!==null);
- return {data:{observed_identities:observed,active_identities:active,rate_milli_hs:rate.toString(),
-   next_cursor:more&&page.length?page.at(-1).report.identity:null},valid};
+  if(data.next_cursor!==null&&data.next_cursor<=(cursor||""))throw Error("Invalid cursor");
+  return {data,valid:valid.filter(({report:r})=>{
+   if(seen.has(r.identity))return false;
+   seen.add(r.identity);
+   return true;
+  })};
 }
 function workerRow(envelope){
- const r=envelope.report,active=Math.floor(Date.now()/1000)-r.timestamp<=ONLINE;
- const li=document.createElement("li");li.className="worker-row";li.dataset.active=String(active);
+ const r=envelope.report;
+ const li=document.createElement("li");li.className="worker-row";
+ li.dataset.expires=String((r.timestamp+ONLINE+1)*1000);
+ li.dataset.rate=String(r.rate_milli_hs);
  const details=document.createElement("details"),top=document.createElement("summary");top.className="worker-top";
  const name=document.createElement("strong");name.textContent=r.device;
- const state=document.createElement("span");state.className="worker-state";state.textContent=active?"Aktif":"Riwayat";
+ const state=document.createElement("span");state.className="worker-state";state.textContent="Aktif";
  const rate=document.createElement("span");rate.className="worker-rate";rate.textContent=formatRateMilli(String(r.rate_milli_hs));
- const history=document.createElement("span");history.className="worker-history";history.hidden=!active;
- if(active)history.textContent="Memuat…";
+ const history=document.createElement("span");history.className="worker-history";
+ history.textContent="Memuat…";
  top.append(name,state,rate,history);
  const info=document.createElement("p");info.className="worker-info";
  info.textContent=r.identity.slice(0,12)+"… · "+dateTime.format(r.timestamp*1000)+" WIB";
@@ -209,7 +182,7 @@ function sparkline(points){
  return svg;
 }
 // One shared hour window per wallet refresh, even across pagination.
-let endHour,totalCount,observedCount;
+let endHour,totalCount;
 const totals=new Float64Array(HOURS);
 function addHistory(points){
  for(let i=0;i<HOURS;i++)totals[i]+=points[i];
@@ -221,7 +194,7 @@ function renderTotal(){
  const peak=Math.max(0.001,...totals);
  const average=(totals[69]+totals[70]+totals[71])/3;
  const rate=v=>formatRateMilli(String(Math.round(v*1000)));
- const partial=reportCursor||totalCount<Math.max(observedCount,$("worker-list").childElementCount);
+ const partial=reportCursor||totalCount<$("worker-list").childElementCount;
  $("rate-label").textContent=partial?"Total parsial":"Total per jam";
  $("rate-average").textContent="Rata-rata 3 jam · "+rate(average);
  $("rate-high").textContent=rate(peak);
@@ -253,17 +226,13 @@ async function loadHistory(latest,container){
  const {identity,wallet,timestamp}=latest.report;
  const signal=AbortSignal.timeout(15000);
  const now=Math.floor(Date.now()/1000);
- const results=await Promise.allSettled(TELEMETRY_RELAYS.map(async base=>{
   const response=await fetch(base+"/history?identity="+encodeURIComponent(identity),{cache:"no-store",credentials:"omit",redirect:"error",signal});
   if(!response.ok)throw Error("History unavailable");
   const raw=await response.text();if(raw.length>262144)throw Error("History too large");
   const data=JSON.parse(raw);
   if(data?.schema!==1||data.genesis!==GENESIS||data.identity!==identity||data.retention_seconds!==RETENTION||
    !Array.isArray(data.samples)||data.samples.length>72)throw Error("Invalid history");
-  return data.samples;
- }));
- const samplesFrom=results.filter(x=>x.status==="fulfilled").flatMap(x=>x.value);
- if(!results.some(x=>x.status==="fulfilled"))throw Error("History unavailable");
+ const samplesFrom=data.samples;
  const byHour=new Map(),conflicts=new Set();
  for(const item of samplesFrom){
   const stamp=item?.timestamp,envelope=item?.envelope;
@@ -279,17 +248,17 @@ async function loadHistory(latest,container){
  for(const hour of conflicts)byHour.delete(hour);
  if(!container.isConnected)return;
  const points=Array.from({length:HOURS},(_,i)=>(byHour.get(endHour-HOURS+1+i)?.report.rate_milli_hs??0)/1000);
- // Keep inactive samples in the 72-hour total without drawing a device chart.
- if(!container.hidden)container.replaceChildren(sparkline(points));
+ container.replaceChildren(sparkline(points));
  addHistory(points);
 }
 function clearWorkers(message){
+ clearTimeout(expiryTimer);
  endHour=Math.floor(Date.now()/3600000);
- totals.fill(0);totalCount=observedCount=0;
+ totals.fill(0);totalCount=0;
  $("rate-total").hidden=true;$("rate-plot").replaceChildren();
  historyQueue.length=0;seen.clear();reportCursor=null;$("worker-list").replaceChildren();
  $("load-more").hidden=true;
- for(const id of ["worker-count","worker-active","worker-hashrate"])$(id).textContent="—";
+ for(const id of ["worker-active","worker-hashrate"])$(id).textContent="—";
  $("worker-status").hidden=false;
  $("worker-status").textContent=message;
 }
@@ -297,16 +266,35 @@ async function loadFirstPage(signal){
  clearWorkers(walletFilter?"Memuat perangkat…":"Masukkan nomor wallet.");
  if(!walletFilter)return;
  const {data,valid}=await readReports(null,signal);
- observedCount=data.observed_identities;
- $("worker-count").textContent=number.format(data.observed_identities);
- $("worker-active").textContent=number.format(data.active_identities);
- $("worker-hashrate").textContent=formatRateMilli(data.rate_milli_hs);
+ appendPage(data,valid);
+}
+function appendPage(data,valid){
  for(const envelope of valid)$("worker-list").append(workerRow(envelope));
  reportCursor=data.next_cursor;
  $("load-more").hidden=!reportCursor;
- $("worker-status").textContent=valid.length?"":data.observed_identities>0?"Laporan perangkat belum dapat diverifikasi. Coba perbarui.":walletFilter?"Belum ada data untuk wallet ini.":"Belum ada data perangkat.";
- $("worker-status").hidden=valid.length>0;
+ const rows=[...$("worker-list").children];
+ const partial=reportCursor?" (parsial)":"";
+ $("worker-active").textContent=number.format(rows.length)+partial;
+ $("worker-hashrate").textContent=formatRateMilli(String(rows.reduce((sum,row)=>sum+BigInt(row.dataset.rate),0n)))+partial;
+ $("worker-status").hidden=rows.length>0;
+ $("worker-status").textContent=rows.length?"":reportCursor?"Lihat halaman berikutnya.":"Belum ada perangkat aktif terverifikasi.";
+ renderTotal();
+ scheduleExpiry();
 }
+let expiryTimer;
+function scheduleExpiry(){
+ clearTimeout(expiryTimer);
+ const expiry=[...$("worker-list").children].reduce((min,row)=>Math.min(min,Number(row.dataset.expires)),Infinity);
+ if(!Number.isFinite(expiry))return;
+ expiryTimer=setTimeout(()=>{
+  if(loading){expiryTimer=setTimeout(scheduleExpiry,250);return;}
+  clearWorkers("Perbarui untuk melihat perangkat aktif.");
+  if(!document.hidden)void refresh(true);
+ },Math.max(0,expiry-Date.now()));
+}
+document.addEventListener("visibilitychange",()=>{
+ if(!document.hidden&&walletFilter&&!$("worker-list").childElementCount&&!loading)void refresh(true);
+});
 async function loadMore(){
  if(!walletFilter||!reportCursor||loading)return;
  loading=true;$("load-more").disabled=true;
@@ -314,10 +302,7 @@ async function loadMore(){
  $("wallet-search").disabled=true;
  try{
   const {data,valid}=await readReports(reportCursor,controller.signal);
-  for(const envelope of valid)$("worker-list").append(workerRow(envelope));
-  reportCursor=data.next_cursor;$("load-more").hidden=!reportCursor;renderTotal();
-  $("worker-status").textContent="";
-  $("worker-status").hidden=true;
+  appendPage(data,valid);
  }catch{$("worker-status").hidden=false;$("worker-status").textContent="Gagal memuat perangkat berikutnya.";}
  finally{clearTimeout(timer);loading=false;$("load-more").disabled=false;$("wallet-search").disabled=false;}
 }

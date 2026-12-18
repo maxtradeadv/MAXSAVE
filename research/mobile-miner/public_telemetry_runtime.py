@@ -5,7 +5,7 @@ import platform
 import subprocess
 from pathlib import Path
 
-PUBLIC_RELAYS = ["https://mobile.maxsave.workers.dev", "https://coin.maxsave.workers.dev"]
+PUBLIC_RELAYS = ["https://mobile.maxsave.workers.dev"]
 HERE = Path(__file__).resolve().parent
 
 def _load(name, path):

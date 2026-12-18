@@ -32,7 +32,7 @@ def public_addresses(host,port,resolver=socket.getaddrinfo):
     return addresses
 
 class PinnedHTTPS(http.client.HTTPSConnection):
-    def __init__(self,host,port,addresses,timeout=5):
+    def __init__(self,host,port,addresses,timeout=10):
         super().__init__(host,port,timeout=timeout,context=ssl.create_default_context())
         self.addresses=addresses
     def connect(self):
@@ -93,7 +93,11 @@ class PublicHTTPS:
             conn.close()
 
     def descriptor(self,origin):
-        return self._request(origin,"/telemetry/v1/descriptor")
+        # Only retry this idempotent read. Never replay signed submissions.
+        try:
+            return self._request(origin,"/telemetry/v1/descriptor")
+        except (socket.timeout, socket.gaierror):
+            return self._request(origin,"/telemetry/v1/descriptor")
     def challenge(self,origin,raw):
         if not isinstance(raw,bytes) or len(raw)>2048:
             raise ValueError("invalid envelope")
