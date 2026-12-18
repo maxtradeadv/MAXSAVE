@@ -194,6 +194,11 @@ def fetch_best(client, policy, path, backend, now=None):
             return publish(path,policy,manifest,b"".join(parts),backend,now)
         except errors:
             continue
+    if previous is not None:
+        # A branch peer need not host snapshots. Recheck expiry, quorum and digest
+        # before falling back to the last signed local file.
+        manifest,data = bundle(path)
+        return restore(manifest,data,policy,backend,now,previous)
     raise ValueError("no compatible signed snapshot")
 
 

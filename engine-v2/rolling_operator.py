@@ -4,6 +4,8 @@ import base64
 from contextlib import closing
 from getpass import getpass
 import json
+import zlib
+from hashlib import sha256
 from pathlib import Path
 import sys
 import time
@@ -14,8 +16,8 @@ from chainstate_store import runtime_checkpoint
 from history_audit import AuditStore
 from maxsave.local import wallet_writer
 from peer_v2 import PeerClient, MAX_PAGE
-from rolling_state import LinearAudit, canonical, INTERVAL, block_id
-from rolling_release import describe, endorse, fetch_best, publish, read_small, policy_keys
+from rolling_state import LinearAudit, canonical, INTERVAL, block_id, encode, seal, resume, LIMIT
+from rolling_release import describe, endorse, fetch_best, publish, read_small, policy_keys, atomic
 import rolling_archive as archive
 
 
@@ -98,6 +100,39 @@ def clients(a):
     return client
 
 
+def sync_suffix(client, base, path, secret, rules, pages):
+    """Resume only after the caller has authenticated the current quorum base."""
+    binding = sha256(b"MAXSAVE/assumed-suffix/v1\0"+rules+sha256(encode(base,base.tip)).digest()).digest()
+    state = base
+    try:
+        cached = resume(read_small(path,LIMIT+32),secret,binding,base.backend)
+        if cached.head.height>base.head.height and cached.head.cumulative_work>base.head.cumulative_work:
+            state = cached
+    except (OSError,ValueError,KeyError,TypeError,zlib.error):
+        pass
+    for _ in range(pages):
+        # Retry transport failures only before processing a frame.
+        empty = False
+        for url in client.urls:
+            stream = page(client,url,state)
+            try:
+                first = next(stream,None)
+            except OSError:
+                continue
+            if first is None:
+                empty = True
+                continue
+            for _frame in stream:
+                pass
+            atomic(path,seal(state,secret,binding))
+            break
+        else:
+            if empty:
+                return state
+            raise ValueError("no peer serves this suffix")
+    return state
+
+
 def run(a,backend):
     public = a.root/"public-rolling"
     if a.action in ("follow","recover"):
@@ -121,19 +156,8 @@ def run(a,backend):
     if a.action=="fetch":
         client = clients(a)
         state = fetch_best(client,policy,a.root/"assumed"/"latest.bin",backend)
-        for _ in range(a.pages):
-            # Retry only transport failures. Never continue with an invalid page.
-            for url in client.urls:
-                try:
-                    batch = list(page(client,url,state))
-                    break
-                except OSError:
-                    continue
-            else:
-                raise ValueError("no peer serves this suffix")
-            if not batch:
-                break
-        return state
+        secret,rules = runtime_checkpoint(a.root/"chainstate",a.native,True)
+        return sync_suffix(client,state,a.root/"assumed"/"suffix.bin",secret,rules,a.pages)
     directory = a.root/("archive-audit" if a.follower else "historical-audit")
     if (directory/"mismatch").exists() or not (directory/"audit.sqlite3").is_file():
         raise ValueError("missing or quarantined audit")

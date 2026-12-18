@@ -113,7 +113,12 @@ python engine-v2/rolling_operator.py fetch --root "$ROOT" --native "$RX" --polic
 
 Fetch memeriksa kuorum, masa berlaku, batas rollback, digest, ledger dan
 suffix lokal. Snapshot kuorum disimpan terpisah di assumed/latest.bin.
-Suffix diperiksa dalam memori sampai batas halaman atau akhir respons.
+Setelah tiap halaman lengkap, progres disimpan atomik di assumed/suffix.bin.
+HMAC progres terikat pada kunci lokal, versi aturan dan isi checkpoint.
+Jika peer hanya menyediakan blok, alat memeriksa kembali tanda tangan
+dan masa berlaku checkpoint lokal. Jika checkpoint berubah atau cache
+rusak, sinkronisasi dimulai dari checkpoint sah yang dipilih. Peer yang
+mengembalikan halaman kosong tidak menghentikan pemeriksaan peer lain.
 Kuorum tidak membuktikan kelengkapan riwayat atau bahwa peer sudah berada
 di tip global. Mode ini belum mengganti checkpoint rilis yang dipin pada
 miner. Belum ada penandatanganan otomatis, pruning jurnal utama, migrasi

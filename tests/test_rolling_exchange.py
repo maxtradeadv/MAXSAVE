@@ -72,6 +72,10 @@ class Exchange(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join()
+        unavailable = Peer(self.root/"offline")
+        self.assertEqual(release.fetch_best(unavailable,policy,dest,oracle,now).head,chain.head)
+        with self.assertRaises(ValueError):
+            release.fetch_best(unavailable,policy,dest,oracle,now+600)
         original = dest.read_bytes()
         for manifest,blob,at in [(*old,now),(signed,data,now+600),(signed,data+b"x",now),
                 (dict(meta=meta,signatures={keys[0]:votes[0]["signature"]}),data,now),
@@ -145,3 +149,48 @@ class Exchange(unittest.TestCase):
                 self.assertEqual(restored.tip.hex(),ids[730])
                 self.assertEqual(len(calls),650)
                 self.assertEqual(ingest(Source(),"peer",dest,verify,self.root/"recovered",1).head,chain.head)
+
+    def test_suffix_resume_rotating_base_and_partial_page(self):
+        import base64
+        from rolling_operator import sync_suffix
+        from rolling_state import encode
+        rows = frames()[:130]
+        ids = [ONLINE_ANCHOR.hex()]+[ResearchHeader.decode(f[:120]).block_id.hex() for f in rows]
+        calls = []
+        class Source:
+            urls = ["empty","peer"]
+            bad = False
+            def request(self,url,query):
+                after = ids.index(query.split("=")[1])
+                batch = [dict(id=ids[i+1],data=base64.b64encode(rows[i]).decode())
+                         for i in range(after,min(after+8,len(rows)))]
+                if self.bad and batch:
+                    batch[-1]["id"]="0"*64
+                return dict(genesis=ids[0],common=ids[after],blocks=batch if url=="peer" else [])
+        chain = LinearAudit(oracle)
+        for i,f in enumerate(rows[:120],1):
+            chain.accept(f[:120],f[120:],local_time=2**32)
+            if i==60:
+                first = encode(chain,chain.tip)
+        second = encode(chain,chain.tip)
+        def proof(*args):
+            calls.append(1)
+            return oracle()
+        client = Source()
+        path = self.root/"suffix.bin"
+        def sync(raw):
+            return sync_suffix(client,LinearAudit.from_verified(raw,proof),path,bytes(32),bytes(32),1)
+        self.assertEqual(sync(first).head.height,68)
+        self.assertEqual(sync(first).head.height,76)
+        self.assertEqual(len(calls),16)
+        self.assertEqual(sync(second).head.height,128)
+        self.assertEqual(len(calls),24)
+        before = path.read_bytes()
+        client.bad=True
+        with self.assertRaises(ValueError):
+            sync(second)
+        self.assertEqual(path.read_bytes(),before)
+        client.bad=False
+        self.assertEqual(sync(second).head.height,130)
+        path.write_bytes(b"bad")
+        self.assertEqual(sync(second).head.height,128)
