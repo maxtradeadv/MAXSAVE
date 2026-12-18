@@ -134,9 +134,16 @@ test("independent audit resumes at 60 and compares release ledger",async()=>{
  const slot=auditCache({saveCheckpoint:r=>{saved=r;},checkpoint:()=>saved},secret,active.id,"test");
  const fresh=()=>HeaderChain.create(()=>{calls++;return new Uint8Array(32);},nextLedger);
  await assert.rejects(auditRelease(data,active,await fresh(),slot,()=>{},h=>{if(h===60)throw Error("pause");}),/pause/);
+ await assert.rejects(auditRelease(data,active,await fresh(),slot,()=>{},h=>{if(h===2160)throw Error("reopen");}),/reopen/);
+ const restored=await fresh();
+ assert.equal(await slot.restore(restored),2160);
+ assert.equal(restored.entries.size,2114);
+ assert.equal([...restored.entries.values()].filter(e=>e.state).length,1);
  assert.equal(await auditRelease(data,active,await fresh(),slot,()=>{},()=>{}),true);
  assert.equal(calls,3017);
  active.entries.get(active.tip).state.issued++;
  await assert.rejects(auditRelease(data,active,await fresh(),slot,()=>{},()=>{}),AuditMismatch);
  assert.equal(calls,3017);
+ saved.data[0]^=1;
+ assert.equal(await slot.restore(await fresh()),null);
 });
