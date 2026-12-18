@@ -21,24 +21,34 @@ def _tag(secret,context,raw):
     if type(secret) is not bytes or len(secret)!=32:raise ValueError("invalid local secret")
     return hmac.digest(secret,context+raw,"sha256")
 
-def encode_snapshot(entry,genesis,rules,secret):
+def ledger_bytes(entry):
     if entry.state is None:raise ValueError("no ledger state")
     state=entry.state
     raw=json.dumps([entry.height,str(state.issued),state.pending_miner,[
         [k,c.owner,str(c.atoms),c.unlock_height] for k,c in sorted(state.coins.items())
     ]],separators=(",",":"),ensure_ascii=True).encode("ascii")
     if len(raw)>MAX_SNAPSHOT_BYTES:raise ValueError("snapshot capacity")
+    return raw
+
+def encode_snapshot(entry,genesis,rules,secret):
+    raw=ledger_bytes(entry)
     return raw,_tag(secret,_context(genesis,entry.block_id,rules),raw)
 
 def decode_snapshot(raw,mac,*,genesis,tip,rules,secret,height):
-    from maxsave.annual_emission import CAP
-    from maxsave.signing import decode_hex
-    from maxsave.versioned_spend import validate_owner
-    from pow_chain_candidate import ONLINE_ANCHOR, ONLINE_WALLET_ACTIVATION_HEIGHT
     if type(raw) is not bytes or not 1<=len(raw)<=MAX_SNAPSHOT_BYTES or type(mac) is not bytes or len(mac)!=32:
         raise ValueError("invalid snapshot frame")
     if not hmac.compare_digest(mac,_tag(secret,_context(genesis,tip,rules),raw)):
         raise ValueError("snapshot authentication failed")
+    return parse_verified_ledger(raw,genesis,height)
+
+def parse_verified_ledger(raw,genesis,height):
+    """Structural checks only. Caller must authenticate the entire container first."""
+    if type(raw) is not bytes or not 1<=len(raw)<=MAX_SNAPSHOT_BYTES:
+        raise ValueError("invalid ledger size")
+    from maxsave.annual_emission import CAP
+    from maxsave.signing import decode_hex
+    from maxsave.versioned_spend import validate_owner
+    from pow_chain_candidate import ONLINE_ANCHOR, ONLINE_WALLET_ACTIVATION_HEIGHT
     saved_height,issued,miner,rows=json.loads(raw)
     if type(saved_height) is not int or saved_height!=height or height<1:
         raise ValueError("snapshot height mismatch")
