@@ -363,6 +363,9 @@ class PeerClient:
         # A valid peer can be behind or on another validated branch.
         return journal.chain._header_entry(block_id).height == height
 
+    def prepare_verified_gateway(self, journal, url, status):
+        """Optional local bootstrap after checking network identity, before branch lookup."""
+
     def sync(self,journal,now,max_pages=8,*,only=None):
         """Independent cursors; only advance after validation. Other peers survive failure."""
         reachable=0
@@ -373,6 +376,7 @@ class PeerClient:
                 status=self.request(url,"status")
                 if status.get("genesis")!=self.genesis or status.get("emission_version")!=4 or status.get("database_ok") is not True:
                     raise ValueError("wrong peer network")
+                self.prepare_verified_gateway(journal,url,status)
                 if status.get("branch_locator") is True:
                     self.sync_branch(journal,url,now)
                 self._resume(journal,url)

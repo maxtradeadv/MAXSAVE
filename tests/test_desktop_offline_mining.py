@@ -45,6 +45,47 @@ class DesktopOfflineMiningTest(unittest.TestCase):
         discovery.start()
         self.addCleanup(discovery.stop)
 
+    def test_coin_resume_across_restarts_and_replacement(self):
+        first = first_block()
+        second = ResearchHeader(first.block_id, sha256(PAYLOAD).digest(), first.target, START + 60, 1)
+        third = ResearchHeader(second.block_id, sha256(PAYLOAD).digest(), first.target, START + 120, 2)
+        rows = [dict(frame(h, PAYLOAD, i), parent=h.parent.hex())
+                for i,h in enumerate([first,second,third],1)]
+        with TemporaryDirectory() as folder:
+            def open_db():
+                return ResearchJournal(Path(folder)/"test.sqlite",online_node.GENESIS,online_node.GENESIS_TIME,
+                                       online_node.INITIAL_TARGET,digest,pow_limit=online_node.POW_LIMIT)
+            def run(journal, available, offline=False):
+                client=online_node.CloudMinerRelay(online_node.URL)
+                offsets=[]
+                def request(url,path,body=None):
+                    if path=="status":
+                        return dict(STATUS,cached_blocks=len(available))
+                    offset=int(path.split("=")[1])
+                    offsets.append(offset)
+                    if offline:raise TimeoutError
+                    return {"blocks":available[offset:offset+8]}
+                with patch.object(client,"request",side_effect=request):
+                    self.assertEqual(client.sync_coin(journal),not offline)
+                return offsets
+            with open_db() as journal:
+                self.assertEqual(run(journal,rows[:2]),[0,2])
+            with open_db() as journal:
+                self.assertEqual(run(journal,rows,offline=True),[1])
+                self.assertEqual(run(journal,rows),[1,2,3])
+                self.assertFalse(journal.pending_delivery())
+                self.assertEqual(journal.chain.tip,third.block_id)
+            with open_db() as journal:
+                replacement=ResearchHeader(second.block_id,sha256(PAYLOAD).digest(),first.target,START+120,9)
+                changed=rows[:2]+[dict(frame(replacement,PAYLOAD,3),parent=second.block_id.hex())]
+                self.assertEqual(run(journal,changed),[2,0,3])
+                self.assertEqual([row[0] for row in journal.pending_delivery()],[third.block_id])
+                self.assertEqual(run(journal,rows[:1]),[0,1])
+                self.assertEqual(journal.coin_prefix(online_node.URL)[0],1)
+                with self.assertRaises(ValueError):
+                    run(journal,[rows[0],rows[2]])
+                self.assertEqual(journal.coin_prefix(online_node.URL)[0],1)
+
     def test_healthy_coin_still_checks_competing_backup(self):
         a = first_block()
         b = ResearchHeader(online_node.GENESIS, sha256(PAYLOAD).digest(), a.target, START, 1)

@@ -1,0 +1,121 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"engine-v2"))
+import online_node as node
+import release_checkpoint as release
+from pow_journal import ResearchJournal
+
+
+class ReleaseTest(unittest.TestCase):
+    def test_release_resume_and_newer_local_progress(self):
+        data=release.read_release(node.GENESIS)
+        seq=release.COIN_SEQUENCE
+        last=data["entries"][seq-1]
+        row=dict(seq=seq,id=last[0],parent=last[1],data=data["frames"][seq-1])
+        calls=[]
+        def read(path):
+            calls.append(path)
+            if path=="status":
+                return dict(genesis=node.GENESIS.hex(),database_ok=True,token_required=False,
+                            emission_version=4,cached_blocks=seq)
+            if path=="blocks?after="+str(seq-1):return {"blocks":[row]}
+            if path=="blocks?after="+str(seq):return {"blocks":[]}
+            self.fail("unexpected relay replay "+path)
+
+        def no_hash(*args):
+            self.fail("unexpected RandomX replay")
+        with tempfile.TemporaryDirectory() as d:
+            for attempt in range(3):
+                with ResearchJournal(Path(d)/"journal.db",node.GENESIS,node.GENESIS_TIME,
+                                     node.INITIAL_TARGET,no_hash,pow_limit=node.POW_LIMIT,
+                                     disk_index=True,checkpoint=(bytes(32),bytes([attempt//2])*32),
+                                     checkpoint_interval=32,release_resume=True) as journal:
+                    client=node.CloudMinerRelay(node.URL)
+                    with patch.object(client,"get",side_effect=read):
+                        self.assertTrue(client.sync_coin(journal))
+                    self.assertEqual(journal.chain.tip.hex(),data["tip"])
+                    tip=journal.chain.entries[journal.chain.tip]
+                    self.assertEqual(tip.height,3017)
+                    self.assertEqual(tip.state.issued,1325221237483)
+                    self.assertEqual(journal.chain.ancestor(journal.chain.tip,0).block_id,node.GENESIS)
+                    self.assertFalse(journal.pending_delivery())
+                    self.assertEqual(len(calls),3)
+                    calls.clear()
+                    if attempt:self.assertGreater(journal.restored_sequence,0)
+                    if attempt==2:self.assertEqual(journal.release_sequence,3163)
+
+    def test_post_release_validation_and_newer_local_boundary(self):
+        import base64
+        from hashlib import sha256
+        snapshot=release.read_release(node.GENESIS)
+        calls=[]
+        def proof(key,raw):
+            calls.append(raw)
+            return bytes(32)
+        with tempfile.TemporaryDirectory() as d:
+            def open_db():
+                return ResearchJournal(Path(d)/"journal.db",node.GENESIS,node.GENESIS_TIME,
+                    node.INITIAL_TARGET,proof,pow_limit=node.POW_LIMIT,disk_index=True,
+                    checkpoint=(bytes(32),bytes(32)),checkpoint_interval=32,release_resume=True)
+            with open_db() as db:
+                release.install(db,snapshot,node.URL)
+                tip=db.chain.entries[db.chain.tip]
+                target,_=db.chain.context(tip.block_id)
+                payload=node.encode_payload("a"*64,0,[])
+                header=node.ResearchHeader(tip.block_id,sha256(payload).digest(),target,tip.timestamp+60,0)
+                new=dict(seq=3161,id=header.block_id.hex(),parent=tip.block_id.hex(),
+                         data=base64.b64encode(header.encode()+payload).decode("ascii"))
+                prev=dict(seq=3160,id=snapshot["lastId"],parent=snapshot["entries"][3159][1],
+                          data=snapshot["frames"][3159])
+                def read(path):
+                    if path=="status":
+                        return dict(genesis=node.GENESIS.hex(),database_ok=True,token_required=False,
+                                    emission_version=4,cached_blocks=3161)
+                    return {"blocks":{"blocks?after=3159":[prev,new],"blocks?after=3160":[new],
+                                      "blocks?after=3161":[]}[path]}
+                miner=node.CloudMinerRelay(node.URL)
+                with patch.object(miner,"get",side_effect=read):
+                    self.assertTrue(miner.sync_coin(db))
+                self.assertEqual(calls,[header.encode()])
+                self.assertEqual(db.chain.tip,header.block_id)
+            with open_db() as db:
+                miner=node.CloudMinerRelay(node.URL)
+                with patch.object(miner,"get",side_effect=read) as get:
+                    self.assertTrue(miner.sync_coin(db))
+                    self.assertEqual(get.call_args_list[1].args[0],"blocks?after=3160")
+                self.assertEqual(calls,[header.encode()])
+                self.assertEqual(db.chain.tip,header.block_id)
+
+    def test_backup_bootstraps_at_its_own_boundary(self):
+        data=release.read_release(node.GENESIS)
+        idx=data["backupOrder"][-1]
+        row=dict(seq=3163,id=data["tip"],parent=data["entries"][idx][1],data=data["frames"][idx])
+        def request(url,path):
+            self.assertEqual(url,node.PUBLIC_BACKUP_URL)
+            if path=="status":
+                return dict(genesis=node.GENESIS.hex(),database_ok=True,emission_version=4,
+                            journal_sequence=3163,local_tip=data["tip"],local_height=3017)
+            if path=="blocks?after=3162":return {"blocks":[row]}
+            if path=="blocks?after=3163":return {"blocks":[]}
+            self.fail(path)
+        with tempfile.TemporaryDirectory() as d, ResearchJournal(
+                Path(d)/"journal.db",node.GENESIS,node.GENESIS_TIME,node.INITIAL_TARGET,
+                lambda *_:self.fail("historical proof"),pow_limit=node.POW_LIMIT,
+                disk_index=True,checkpoint=(bytes(32),bytes(32)),checkpoint_interval=32) as db:
+            client=node.CloudMinerRelay(node.URL)
+            with patch.object(client,"request",side_effect=request):
+                self.assertEqual(node.PeerClient.sync(client,db,0,only=node.PUBLIC_BACKUP_URL),1)
+            self.assertEqual(db.chain.tip.hex(),data["tip"])
+            self.assertEqual(client.cursors[node.URL],0)
+            self.assertEqual(db.load_peer_progress(node.PUBLIC_BACKUP_URL)[0],3163)
+
+    def test_pin_and_boundary_reject_mismatch(self):
+        value=release.read_release(node.GENESIS)
+        self.assertFalse(release.matches(value,{},release.COIN_SEQUENCE,release.COIN_SEQUENCE-1))
+        self.assertIsNone(release.read_release(bytes(32)))
+        with patch.object(release,"PIN","0"*64):
+            self.assertIsNone(release.read_release(node.GENESIS))

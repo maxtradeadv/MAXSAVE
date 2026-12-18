@@ -7,8 +7,8 @@ import {onlineWalletPolicy} from "./online-wallet-policy.mjs";
 import {openCache,OUTBOX_LIMIT} from "./block-cache.mjs";
 import {dualAllowed,keepDual,proofPair} from "./worker-policy.mjs";
 import {replayPair} from "./parallel-replay.mjs";
-import {GATEWAY_BASES,compareBranch,createGatewayClient,readGatewayJSON} from "./gateways.mjs";
-import {chainstateCache,reuseVerifiedHistory} from "./chainstate-cache.mjs";
+import {GATEWAY_BASES,compareBranch,createGatewayClient,readGatewayJSON,requestGateway} from "./gateways.mjs";
+import {chainstateCache,reuseVerifiedHistory,matchesBoundary,restoreRelease,RELEASE_COIN,RELEASE_BACKUP} from "./chainstate-cache.mjs";
 import {cachedProofVerifier} from "./proof-cache.mjs";
 import {createProofWorker} from "./proof-worker-client.mjs";
 const verifyLedger = (chain,parent,payload,id) => nextLedger(chain,parent,payload,id,onlineWalletPolicy);
@@ -100,17 +100,53 @@ async function run(state,address){
  let seq=0,worker=null,chain,cursor=0,cache=null,nextSync=0,retryDelay=SYNC_INTERVAL_MS;
  const m=state.metrics,ownBlocks=new Set();
  let nextComparison=0,branchAnchor=null;
+ let lastId=null,checkBoundary=false;
  let checkpointFor=null,pendingPayload=null,storage=null,online=false;
  const outbox=new Map(),deferred=new Map(),echoed=new Set(),acknowledged=new Set();
  const pendingCount=()=>outbox.size+deferred.size;
+ async function loadRelease(positionHint,row,signal){
+    display("Memeriksa checkpoint rilis MAXSAVE");
+    const response=await fetch("./mining-checkpoint-v1.json",{signal,redirect:"error",credentials:"omit"});
+    if(!response.ok||!response.body)return null;
+    const reader=response.body.getReader(),bytes=new Uint8Array(4*1024*1024);
+    let size=0;
+    for(;;){
+     const {value,done}=await reader.read();
+     if(done)break;
+     if(size+value.length>bytes.length){await reader.cancel();return null;}
+     bytes.set(value,size);size+=value.length;
+    }
+    check();
+    return restoreRelease(chain,bytes.subarray(0,size),positionHint,row);
+ }
  const gateway=createGatewayClient(GATEWAY_BASES,{
   health:{getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value),removeItem:key=>localStorage.removeItem(key)},
   onFailover(from,to,error){m.switches++;m.switchReason=error.message;},
-  genesis:()=>chain.id, cursor:()=>cursor, signal:state.abort.signal, check, sleep,
+  genesis:()=>chain.id, cursor:()=>checkBoundary?cursor-1:cursor, signal:state.abort.signal, check, sleep,
+  async prepareResume(base,status){
+   const backup=base==="/backup/api/v2/";
+   const positionHint=backup?RELEASE_BACKUP:RELEASE_COIN;
+   const count=backup?status.journal_sequence:status.cached_blocks;
+   if((!backup&&base!=="/api/v2/")||cursor>=positionHint||!Number.isSafeInteger(count)||count<positionHint)return;
+   try{
+    const signal=AbortSignal.timeout(15000);
+    const page=await requestGateway(base,"blocks?after="+(positionHint-1),{
+     genesis:chain.id,verified:true,signal
+    });
+    check();
+    if(page?.blocks?.[0]?.seq!==positionHint)return;
+    const position=await loadRelease(positionHint,page.blocks[0],signal);
+    if(position===null)return;
+    check();cursor=position;lastId=page.blocks[0].id;checkBoundary=false;
+    m.checkpointStatus="Checkpoint rilis MAXSAVE · cursor "+position;
+    report();
+    await persistVerifiedProgress(true);
+   }catch(error){check();console.warn("Checkpoint rilis tidak tersedia",error.name);}
+  },
   async onSwitch(){
    // Sequence numbers and cached frames belong to one gateway's journal.
    if(gateway.base()==="/backup/api/v2/")nextComparison=performance.now()+30000;
-   cursor=0;savedCursor=0;warm=null;pendingPayload=null;
+   cursor=0;savedCursor=0;lastId=null;checkBoundary=false;warm=null;pendingPayload=null;
    // Raw frames and outbox acknowledgements remain primary-only.
    cache=gateway.base()===GATEWAY_BASES[0]?storage:null;
    checkpoint=checkpointFor?.(gateway.base());
@@ -118,7 +154,7 @@ async function run(state,address){
    try{
     const restored=await checkpoint.resume(chain);
     if(restored===null){m.checkpointStatus="Checkpoint relay belum ada atau tidak cocok";return;}
-    cursor=savedCursor=restored;
+    cursor=savedCursor=restored;lastId=checkpoint.boundary();checkBoundary=true;
     m.checkpointStatus="Dipulihkan · blok "+chain.entries.get(chain.tip).height+" · cursor "+cursor;
     report();
    }catch(error){m.checkpointStatus="Pemulihan gagal · "+(error.name||"Error");}
@@ -184,7 +220,7 @@ async function run(state,address){
  let dual=dualAllowed(state.dual,navigator.deviceMemory,navigator.hardwareConcurrency);
  const fresh=await HeaderChain.create(verifyProof,verifyLedger);
  chain=fresh;
- if(warm&&warm.chain.id===fresh.id&&warm.gateway===gateway.base()){chain=warm.chain;cursor=warm.cursor;chain.hash=verifyProof;}
+ if(warm&&warm.chain.id===fresh.id&&warm.gateway===gateway.base()){chain=warm.chain;cursor=warm.cursor;lastId=warm.lastId;chain.hash=verifyProof;}
  warm=null;
  const cacheOpening=openCache(chain.id).catch(()=>null);
  function report(){
@@ -206,7 +242,7 @@ async function run(state,address){
  }
  async function acceptPrepared(frame){
     check();if(frame.seq<=cursor)throw Error("Invalid relay sequence");
-    await chain.accept(frame.raw,frame.payload,now());check();cursor=frame.seq;
+    await chain.accept(frame.raw,frame.payload,now());check();cursor=frame.seq;lastId=frame.id;
  }
  async function acceptFrames(frames,onAccepted){
   for(let i=0;i<frames.length;){
@@ -216,7 +252,7 @@ async function run(state,address){
     const pair=frames.slice(i,i+2);
     if(pair[0].seq<=cursor||pair[1].seq<=pair[0].seq)throw Error("Invalid relay sequence");
     await replayPair(chain,pair,verifyProof,verifyExtra,now,check,()=>{dual=false;closeExtra();m.workerMode="1 (replay worker fallback)";});
-    for(const frame of pair){cursor=frame.seq;await onAccepted(frame);}
+    for(const frame of pair){cursor=frame.seq;lastId=frame.id;await onAccepted(frame);}
     i+=2;
    }else{const frame=frames[i++];await acceptPrepared(frame);await onAccepted(frame);}
   }
@@ -225,7 +261,7 @@ async function run(state,address){
   if(!checkpoint||pendingCount()||cursor<=savedCursor)return;
   if(!force&&savedCursor>0&&cursor-savedCursor<16)return;
   try{
-   if(await checkpoint.save(chain,cursor)){
+   if(await checkpoint.save(chain,cursor,lastId)){
     savedCursor=cursor;
     m.checkpointStatus="Tersimpan · blok "+chain.entries.get(chain.tip).height;
    }else m.checkpointStatus="Belum tersimpan · checkpoint kosong atau melebihi batas";
@@ -277,7 +313,23 @@ async function run(state,address){
    const result=await api("blocks",undefined,{retry:false});
    if(result===null){finishSync(false);return false;}
    if(!Array.isArray(result.blocks)||result.blocks.length>8)throw Error("Invalid relay page");
+   if(checkBoundary){
+    const matches=await matchesBoundary(chain,cursor,lastId,result.blocks[0]);
+    check();checkBoundary=false;
+    if(!matches){
+     // Keep verified branches and the outbox, discard only the relay position.
+     cursor=savedCursor=0;lastId=null;
+     m.checkpointStatus="Urutan relay berubah · periksa ulang dari awal";
+     if(cache)try{await cache.clearFrames();}catch{cache=null;}
+     continue;
+    }
+    lastId=result.blocks[0].id;
+    m.checkpointStatus="Batas relay terverifikasi · cursor "+cursor;
+    result.blocks.shift();
+    if(!result.blocks.length)continue;
+   }
    if(!result.blocks.length)break;
+   if(result.blocks.some((row,i)=>row.seq!==cursor+i+1))throw Error("Relay sequence gap");
    const frames=await Promise.all(result.blocks.map(prepareRow));
    const bySeq=new Map(result.blocks.map(row=>[row.seq,row]));
    await acceptFrames(frames,async frame=>{
@@ -300,7 +352,7 @@ async function run(state,address){
   await compareRelays();
   check();finishSync(true);
   await persistVerifiedProgress(true);
-  const retained=new HeaderChain(chain.id,verifyProof,verifyLedger);retained.entries=new Map(chain.entries);retained.tip=chain.tip;warm={chain:retained,cursor,gateway:gateway.base()};
+  const retained=new HeaderChain(chain.id,verifyProof,verifyLedger);retained.entries=new Map(chain.entries);retained.tip=chain.tip;warm={chain:retained,cursor,lastId,gateway:gateway.base()};
   return true;
  }
  storage=await cacheOpening;
@@ -318,7 +370,7 @@ async function run(state,address){
    if(cursor===0){
     const restored=await checkpoint.restore(chain);
     if(restored!==null){
-     cursor=restored;savedCursor=restored;
+     cursor=restored;savedCursor=restored;lastId=checkpoint.boundary();
      m.checkpointStatus="Dipulihkan · blok "+chain.entries.get(chain.tip).height;
      report();
     }else m.checkpointStatus="Checkpoint belum ada atau tidak cocok";
@@ -337,21 +389,34 @@ async function run(state,address){
  check();
  if(cache){
   try{
-   const rows=await cache.read(cursor);
+   let rows=await cache.read(cursor);
    if(!Array.isArray(rows)||rows.length>10000)throw Error("cache limit or read failure");
+   // Older installations may have raw frames but no compatible local HMAC.
+   // Bind the position to the pinned release, then recheck it online.
+   const boundary=cursor<RELEASE_COIN&&rows.find(row=>row.seq===RELEASE_COIN);
+   if(boundary){
+    try{
+     const restored=await loadRelease(RELEASE_COIN,boundary,AbortSignal.timeout(15000));
+     if(restored!==null){
+      cursor=restored;lastId=boundary.id;rows=rows.filter(row=>row.seq>cursor);
+      m.checkpointStatus="Checkpoint rilis MAXSAVE · cursor "+cursor;
+     }
+    }catch(error){check();console.warn("Checkpoint rilis tidak tersedia",error.name);}
+   }
+   const relayCursor=cursor,relayId=lastId;
    let count=0,lastPaint=-Infinity;
    for(let i=0;i<rows.length;i+=4){
     const frames=await Promise.all(rows.slice(i,i+4).map(prepareRow));
     await acceptFrames(frames,async()=>{count++;m.replayed=count;const stamp=performance.now();if(count===rows.length||stamp-lastPaint>=250){el("online-height").textContent=chain.entries.get(chain.tip).height+" · lokal";display("Verifikasi cache lokal · "+count+"/"+rows.length);lastPaint=stamp;}});
-    await persistVerifiedProgress();
    }
-   await persistVerifiedProgress(true);
+   // Unsigned frames can restore validated blocks offline, never a remote offset.
+   cursor=relayCursor;lastId=relayId;
   }catch(e){
    check();m.checkpointStatus="Replay cache gagal · "+(e.name||"Error");try{await cache.clearFrames();}catch{cache=null;}
-   chain=await HeaderChain.create(verifyProof,verifyLedger);cursor=0;savedCursor=0;
+   chain=await HeaderChain.create(verifyProof,verifyLedger);cursor=0;savedCursor=0;lastId=null;
    // Corrupt raw frames must not discard the independently authenticated checkpoint.
    if(checkpoint){
-    try{cursor=savedCursor=(await checkpoint.restore(chain))??0;}catch{/* Request fresh frames. */}
+    try{cursor=savedCursor=(await checkpoint.restore(chain))??0;lastId=checkpoint.boundary();}catch{/* Request fresh frames. */}
    }
    if(checkpointFor)await reuseVerifiedHistory(chain,checkpointFor,gateway.base(),[...GATEWAY_BASES,"/backup/api/v2/"]);
    check();
@@ -359,6 +424,7 @@ async function run(state,address){
    else{el("online-height").textContent="—";el("online-balance").textContent="—";restoreBalance(address);}
   }
  }
+ checkBoundary=cursor>0;
  await gateway.resumeRelay();
  check();
  async function restorePending(){

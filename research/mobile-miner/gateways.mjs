@@ -73,7 +73,7 @@ export async function requestGateway(base, path, {body, signal, genesis, verifie
 
 // A health hint can only select a configured route or the fixed same-origin bridge.
 // Never load arbitrary peer URLs from browser storage.
-export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,onSwitch,onRetry,onFailover,health}) {
+export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,onSwitch,onRetry,onFailover,health,prepareResume}) {
  const gateways=gatewayBases(values);
  let index=0, verified=false;
  const base=()=>gateways[index];
@@ -114,8 +114,19 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
    const controller=new AbortController(), abort=()=>controller.abort();
    signal.addEventListener("abort",abort,{once:true});
    if(signal.aborted)abort();
-   const timer=setTimeout(abort,retry?15000:base()==="/backup/api/v2/"?10000:4000);
+   const timeout=retry?15000:base()==="/backup/api/v2/"?10000:4000;
+   let timer=setTimeout(abort,timeout);
    try{
+    if(!verified&&prepareResume&&path==="blocks"&&!body){
+     const status=await requestGateway(base(),"status",{
+      signal:controller.signal,genesis:genesis(),verified:false,markVerified:()=>{verified=true;},
+      announceBackup:()=>{if(gateways.length===1)gateways.push("/backup/api/v2/");}
+     });
+     clearTimeout(timer);
+     await prepareResume(base(),status);
+     check();
+     timer=setTimeout(abort,timeout);
+    }
     const route=path==="blocks"&&!body?path+"?after="+cursor():path;
     return await requestGateway(base(),route,{
      body,signal:controller.signal,genesis:genesis(),verified,
