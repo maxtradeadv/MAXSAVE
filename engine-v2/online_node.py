@@ -338,6 +338,7 @@ def _main(telemetry_resources):
     p.add_argument("--address",required=True)
     p.add_argument("--data-dir",type=Path,default=Path.home()/".maxsave-online")
     p.add_argument("--threads",type=int,choices=range(1,5),default=2)
+    p.add_argument("--background-verify",action="store_true",help="Audit the active history in a separate throttled RandomX light session")
     p.add_argument("--light",action="store_true")
     p.add_argument("--wallet-data-dir",type=Path,default=default_data_dir("discovery"))
     p.add_argument("--peer",action="append",default=[],help="Configured independent peer API URL; repeat for failover")
@@ -369,10 +370,12 @@ def _main(telemetry_resources):
     offline=False
     next_peer_poll=0.0
     listener=None
+    audit=None
     def service_peer():
         if listener is not None:listener.handle_request()
     def sync_network(db):
         nonlocal synchronized_once,offline,next_peer_poll,remote_packages
+        if audit:audit.check()
         service_peer()
         if synchronized_once and time.monotonic()<next_peer_poll:return
         # Initial bootstrap must complete. After that, keep mining the validated
@@ -392,10 +395,12 @@ def _main(telemetry_resources):
         synchronized_once=True
         offline=False
         next_peer_poll=time.monotonic()+5
+        if audit:audit.check()
         peers.flush_deliveries(db)
     def publish_network(db):
         if offline:return
         # Oldest pending ancestor first; durable journal preserves unacknowledged blocks.
+        if audit:audit.check()
         peers.flush_deliveries(db)
         if db.pending_delivery(limit=1):
             print("[net] block durable locally; awaiting remaining peer delivery",flush=True)
@@ -504,6 +509,14 @@ def _main(telemetry_resources):
                     raise
                 # An unusable automatic cache must not prevent a full local replay.
         with ExitStack() as stack:
+            from history_audit import BackgroundAudit
+            if (a.data_dir/"historical-audit"/"mismatch").exists():
+                raise SystemExit("Mining paused: unresolved historical audit mismatch")
+            if a.background_verify:
+                if checkpoint is None:
+                    raise SystemExit("Background verification requires secure resume")
+                audit=BackgroundAudit(a.data_dir,a.native,checkpoint,lambda msg:log("bg",msg))
+                stack.callback(audit.close)
             cache=VerifiedProofCache(a.data_dir/"verified-proof-cache",a.native) if a.verified_proof_cache else None
             verify=stack.enter_context(Verifier(a.native,cache))
             log("net","loading local journal")
@@ -542,6 +555,7 @@ def _main(telemetry_resources):
                 with MiningScheduler(a.native,fast=not a.light,secure_jit=not a.light,threads=a.threads) as miner:
                     while True:
                         sync_network(db)
+                        if audit:audit.schedule(db)
                         parent=db.chain.entries[db.chain.tip]
                         now=int(time.time())
                         if now<=parent.timestamp:time.sleep(1);continue
@@ -558,16 +572,18 @@ def _main(telemetry_resources):
                             continue
                         log("net",paint("new job","35")+f" · height {parent.height+1} · diff {(1<<256)//(target+1):,} · {parent.block_id.hex()[:12]}")
                         while True:
+                            if audit:audit.check()
                             slice_start=time.monotonic()
                             slice_nonce=miner.next_nonce
                             try:
-                                result=miner.run_slice(32 if listener is not None else 256)
+                                result=miner.run_slice(8 if audit else (32 if listener is not None else 256))
                             except RECOVERABLE_NATIVE_ERRORS as exc:
                                 # Keep completed batches. The interrupted batch returned no usable digests.
                                 if miner.next_nonce>slice_nonce:
                                     speed_report(miner.next_nonce-slice_nonce,time.monotonic()-slice_start)
                                 retry_mining(exc)
                                 break
+                            if audit:audit.check()
                             mining_retry_delay=2
                             speed_report(result.attempts,time.monotonic()-slice_start)
                             if result.header is not None:

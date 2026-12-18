@@ -162,6 +162,16 @@ class Handler(BaseHTTPRequestHandler):
             if not s.admit(self.client_address[0], write=False, discovery=u.path=="/api/v2/peers",
                            monitor=u.path in MONITOR_ROUTES):
                 return self.reply({"error":"rate limit"},429)
+            if u.path in ("/api/v2/rolling", "/api/v2/archive"):
+                root = getattr(s, "rolling_dir", None)
+                if root is None:
+                    return self.reply({"error":"not found"},404)
+                from rolling_release import serve
+                try:
+                    result = serve(root, u.path.rsplit("/",1)[1], u.query)
+                except (OSError, ValueError, KeyError, TypeError):
+                    return self.reply({"error":"unavailable"},404)
+                return self.reply(result)
             if u.path=="/api/v2/status":
                 tip=s.journal.chain.entries[s.journal.chain.tip]
                 return self.reply({"genesis":s.genesis.hex(),"emission_version":4,"database_ok":True,"ledger_authority":False,"archive_complete":False,"branch_locator":True,"local_tip":tip.block_id.hex(),"local_height":tip.height,"journal_sequence":s.journal.db.execute("SELECT COALESCE(MAX(seq),0) FROM lab_blocks").fetchone()[0],"local_issued_atoms":str(tip.state.issued if tip.state else 0)})

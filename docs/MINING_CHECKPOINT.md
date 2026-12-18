@@ -32,7 +32,12 @@ copied from one application to another.
 
 A timeout does not establish a relay reset. An inconsistent cursor may
 require replay. Missing or corrupt release data cannot authorize a skip.
-An unavailable local checkpoint can require local replay of the journal.
+When the local checkpoint cannot be authenticated, the Online desktop miner
+checks the journal in local order against the pinned release. It reuses the
+longest contiguous prefix with matching block IDs, header bytes, payloads
+and previously matched parents. At the first mismatch it resumes normal
+validation for that record and all later records. This also works for
+partial journals and journals missing backup-only side branches.
 Desktop operators can request independent historical validation with
 `--no-secure-resume` and a fresh miner directory. Keep the existing data
 directory intact. The release optimization applies only to the default

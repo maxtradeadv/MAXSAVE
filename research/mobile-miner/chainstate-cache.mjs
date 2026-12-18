@@ -128,3 +128,87 @@ export async function restoreRelease(chain,bytes,seq,row){
  if(chain.entries.get(snapshot.tip).work>chain.entries.get(chain.tip).work)chain.tip=snapshot.tip;
  return seq;
 }
+
+// One authenticated ledger and the header window needed for the next epoch.
+const AUDIT_WINDOW=2113;
+export function auditCache(storage,secret,genesis,revision){
+ const domain=encoder.encode(JSON.stringify(["audit-v1",genesis,revision,RELEASE_SHA256]));
+ const slot="chainstate:audit";
+ return {
+  async save(chain){
+   const head=chain.entries.get(chain.tip);
+   const {coins,issued,pendingMiner}=head.state;
+   const recent=[];
+   for(let e=head;recent.length<AUDIT_WINDOW&&e.height;e=chain.entries.get(e.parent))
+    recent.push([e.id,e.parent,String(e.timestamp)]);
+   const data=encoder.encode(JSON.stringify({height:head.height,work:String(head.work),target:String(head.target),
+    recent,issued:String(issued),pendingMiner,coins:Array.from(coins,([id,c])=>[id,c.owner,String(c.atoms),c.unlock])}));
+   if(data.length>MAX_BYTES)return false;
+   const tag=await crypto.subtle.sign("HMAC",secret,concat(domain,data));
+   await storage.saveCheckpoint({data,tag},slot);
+   return true;
+  },
+  async restore(chain){
+   const row=await storage.checkpoint(slot);
+   if(!(row?.data instanceof Uint8Array)||row.data.length>MAX_BYTES||
+      !(row.tag instanceof ArrayBuffer)||row.tag.byteLength!==32||
+      !await crypto.subtle.verify("HMAC",secret,row.tag,concat(domain,row.data)))return null;
+   const s=JSON.parse(new TextDecoder().decode(row.data));
+   if(s.recent.length!==Math.min(s.height,AUDIT_WINDOW))return null;
+   for(const [i,[id,parent,time]] of s.recent.entries())
+    chain.entries.set(id,{id,parent,timestamp:BigInt(time),height:s.height-i});
+   chain.tip=s.recent[0][0];
+   const head=chain.entries.get(chain.tip);
+   head.target=BigInt(s.target);head.work=BigInt(s.work);
+   head.state={issued:BigInt(s.issued),pendingMiner:s.pendingMiner,
+    coins:new Map(s.coins.map(([id,owner,atoms,unlock])=>[id,{owner,atoms:BigInt(atoms),unlock}]))};
+   return s.height;
+  }
+ };
+}
+
+// Independent active-path verification. Never consume the foreground proof cache.
+export class AuditMismatch extends Error {}
+export async function auditRelease(bytes,active,audit,slot,before,after){
+ if(!(bytes instanceof Uint8Array)||bytes.length>MAX_BYTES||hex(await sha(bytes))!==RELEASE_SHA256)
+  throw Error("Release unavailable");
+ const snapshot=JSON.parse(new TextDecoder().decode(bytes));
+ const expected=active.entries.get(snapshot.tip);
+ if(!expected||active.ancestor(active.tip,expected.height).id!==snapshot.tip)return false;
+ const rows=new Map(snapshot.entries.map(([id,parent],i)=>[id,{parent,frame:snapshot.frames[i]}]));
+ const path=[];
+ for(let id=snapshot.tip;id!==active.id;id=rows.get(id).parent)path.push(id);
+ path.reverse();
+ const cursor=await slot.restore(audit)??0;
+ if(cursor&&(cursor>path.length||audit.tip!==path[cursor-1]))throw Error("Audit cursor");
+ for(let i=cursor;i<path.length;i++){
+  await before();
+  const frame=Uint8Array.from(atob(rows.get(path[i]).frame),c=>c.charCodeAt(0));
+  const begin=performance.now();
+  let entry;
+  try{
+   entry=await audit.accept(frame.slice(0,120),frame.slice(120),BigInt(Math.floor(Date.now()/1000)));
+  }catch(error){
+   if(error.message==="invalid proof")throw new AuditMismatch("RandomX");
+   throw error;
+  }
+  if(entry.id!==path[i])throw new AuditMismatch("Block ID");
+  if(i)delete audit.entries.get(entry.parent).state;
+  if(i>=AUDIT_WINDOW)audit.entries.delete(path[i-AUDIT_WINDOW]);
+  if(entry.height%60===0&&i+1<path.length&&!await slot.save(audit,entry.height,entry.id))
+   throw Error("Audit storage");
+  await after(entry.height,performance.now()-begin);
+ }
+ const actual=audit.entries.get(audit.tip);
+ const a=actual.state,b=expected.state;
+ if(actual.id!==expected.id||actual.work!==expected.work||actual.target!==expected.target||
+    a.issued!==b.issued||a.pendingMiner!==b.pendingMiner||a.coins.size!==b.coins.size)
+  throw new AuditMismatch("Checkpoint");
+ for(const [id,coin] of a.coins){
+  const other=b.coins.get(id);
+  if(!other||coin.owner!==other.owner||coin.atoms!==other.atoms||coin.unlock!==other.unlock)
+   throw new AuditMismatch("Ledger");
+ }
+ if(cursor!==path.length)await slot.save(audit,path.length,audit.tip);
+ return true;
+}
