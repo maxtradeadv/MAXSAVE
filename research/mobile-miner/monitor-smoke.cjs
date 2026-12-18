@@ -33,7 +33,7 @@ async function run(){
    history.push({timestamp:stamp,envelope:i===71?iMac:await signReport(mac,450000+i*1000,stamp,webcrypto,"iMac",wallet)});
   }
   const requests=[];
-  let etagHits=0,legacyNode=false,invalidLegacy=false;
+  let singleSample=false,etagHits=0,legacyNode=false,invalidLegacy=false;
   server=http.createServer(async(req,res)=>{
    const url=new URL(req.url,"http://127.0.0.1");
    requests.push(url.pathname+url.search);
@@ -50,7 +50,7 @@ async function run(){
     res.writeHead(200,{"Content-Type":"application/json",ETag:tag}).end(JSON.stringify({
      schema:1,genesis:GENESIS,tip:"f".repeat(64),height:1646,timestamp:now,
      issued_atoms:"301728856514",cumulative_work:"123456789",sample_blocks:256,
-     pow_samples:{"24h":{blocks:1,seconds:86400,hashrate_hs:null},"30d":{blocks:25,seconds:2592000,hashrate_hs:1.239},all:{blocks:1646,seconds:3000000,hashrate_hs:5}},
+     pow_samples:singleSample?undefined:{"24h":{blocks:1,seconds:86400,hashrate_hs:null},"30d":{blocks:25,seconds:2592000,hashrate_hs:1.239},all:{blocks:1646,seconds:3000000,hashrate_hs:5}},
      sample_seconds:86400,sample_work:"123456789",hashrate_hs:1428.89,
      source:"node-reported",ledger_authority:false
     }));return;
@@ -205,6 +205,12 @@ async function run(){
      assert.ok(await header.locator(".worker-history svg").isVisible());
     }
     assert.equal(requests.some(x=>x.includes("/history?identity="+stale.report.identity)),false);
+    singleSample=true;
+    await page.evaluate(()=>localStorage.removeItem("maxsave-public-monitor-stats-v1"));
+    await page.reload();
+    await page.waitForFunction(()=>document.getElementById("pow-period").textContent==="sampel node");
+    assert.equal(await page.locator("#global-hashrate").textContent(),"1.428,89 H/s");
+    singleSample=false;
     legacyNode=true;
     const start=requests.length;
     await page.getByRole("button",{name:"Monitor"}).click();

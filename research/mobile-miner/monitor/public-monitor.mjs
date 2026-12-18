@@ -65,7 +65,10 @@ function validLegacy(v){
 }
 function showPow(v,cached){
  $("pow-period").textContent={"24h":"24 jam","30d":"30 hari",all:"ALL"}[period];
- const sample=v?.pow_samples?.[period];
+ // Older nodes expose one bounded sample, independent of chart selection.
+ const fallback=v?.source==="node-reported"&&v.pow_samples===undefined;
+ if(fallback)$("pow-period").textContent="sampel node";
+ const sample=fallback?{blocks:v.sample_blocks,seconds:v.sample_seconds,hashrate_hs:v.hashrate_hs}:v?.pow_samples?.[period];
  const valid=Number.isSafeInteger(sample?.blocks)&&sample.blocks>=0&&sample.blocks<=v.height&&
   Number.isSafeInteger(sample.seconds)&&sample.seconds>=0;
  const rate=valid&&sample.blocks>=2&&sample.seconds>0?sample.hashrate_hs:null;
@@ -73,7 +76,7 @@ function showPow(v,cached){
   rate.toLocaleString("id-ID",{minimumFractionDigits:2,maximumFractionDigits:2})+" H/s":"—";
  if(!v||v.source==="legacy-node-status")return;
  $("network-source").textContent=(cached?"Cache lokal · ":"")+(valid?
-  "Snapshot node · "+number.format(sample.blocks)+" blok · "+number.format(Math.round(sample.seconds/60))+" menit.":"Data PoW per periode belum tersedia di node.")+" Bukan verifikasi independen oleh browser.";
+  "Snapshot node · "+number.format(sample.blocks)+" blok · "+number.format(Math.round(sample.seconds/60))+" menit.":"Data PoW per periode belum tersedia di node.")+(fallback?" Node ini belum menyediakan PoW per periode.":"")+" Bukan verifikasi independen oleh browser.";
 }
 let cachedStats=false;
 function showStats(v,cached=false){
