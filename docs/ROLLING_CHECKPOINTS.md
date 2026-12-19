@@ -50,11 +50,15 @@ yang sudah dipin. Audit membaca jurnal lewat koneksi SQLite read-only. Audit
 pertama memverifikasi jalur aktif dari genesis secara terpisah. Setelah itu
 progres lokal dilindungi HMAC dan terikat versi kode serta engine. Jika
 cabang berubah, audit mencoba kandidat 60 blok terakhir yang masih cocok.
-Bila kandidat itu juga terlewati, audit kembali ke genesis.
+Jika tidak ada batas lokal yang cocok, audit kembali ke genesis.
 Perubahan fingerprint kode juga dapat memicu audit ulang.
 
-Di direktori data miner, `historical-audit/audit.sqlite3` menyimpan dua slot
-untuk progres dan kandidat kelipatan 60 blok terbaru. Nomor urut relay dapat
+Di direktori data miner, `historical-audit/audit.sqlite3` menyimpan tiga slot
+untuk progres, kandidat kelipatan 60 blok terbaru, dan status lokal pada
+batas arsip 10.000 blok terakhir. Jika progres rusak atau cabang berubah,
+audit mencoba slot yang masih terautentikasi dan terhubung ke tip tujuan.
+Slot arsip menyimpan kondisi hasil verifikasi lokal, tanpa menyalin semua
+frame arsip. Jurnal mentah tetap diperlukan untuk memeriksa blok sesudahnya. Nomor urut relay dapat
 mencakup cabang samping sehingga berbeda dari tinggi blok. Jurnal utama menyimpan checkpoint saat melewati kelipatan 60 blok,
 setelah 60 entri jurnal, atau saat berhenti dengan normal jika ada perubahan. Verifikasi akhir membandingkan
 komitmen ledger, konteks header, target, tip, dan kerja kumulatif.
