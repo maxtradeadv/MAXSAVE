@@ -318,3 +318,31 @@ test("catch-up negotiates only bounded pages, downgrades old bridges and never j
   assert.deepEqual((await client.api("blocks")).blocks,[]);
  }
 });
+
+test("release tail is single-use and bound to the matching relay and cursor",async t=>{
+ const original=globalThis.fetch;
+ t.after(()=>{globalThis.fetch=original;});
+ const base="/api/v2/";
+ const blocks=[{seq:3161}];
+ for(const tail of [{base,after:3160,blocks},{base,after:3159,blocks},
+  {base:"/backup/api/v2/",after:3160,blocks},{base,after:3160,blocks:[]},
+  {base,after:3160,blocks:Array(8).fill({})}]){
+  const paths=[];
+  let cursor=0;
+  globalThis.fetch=async url=>{
+   paths.push(url);
+   return Response.json(url.endsWith("status")?
+    {genesis:"network",emission_version:4,database_ok:true}:{blocks:[]});
+  };
+  const client=createGatewayClient([base],{genesis:()=>"network",cursor:()=>cursor,
+   signal:new AbortController().signal,check(){},prepareResume:async()=>{cursor=3160;return tail;}});
+  const page=await client.api("blocks");
+  if(tail.base===base&&tail.after===3160&&tail.blocks===blocks){
+   assert.deepEqual(page.blocks,blocks);
+   assert.deepEqual(paths,[base+"status"]);
+   cursor++;
+   await client.api("blocks");
+   assert.equal(paths.at(-1),base+"blocks?after=3161");
+  }else assert.deepEqual(paths,[base+"status",base+"blocks?after=3160"]);
+ }
+});
