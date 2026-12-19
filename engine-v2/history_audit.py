@@ -11,6 +11,7 @@ import zlib
 
 from rolling_state import INTERVAL, LIMIT, LinearAudit, encode, seal, resume
 from pow_header_candidate import ResearchHeader
+from rolling_archive import SEGMENT
 
 
 class Mismatch(ValueError):
@@ -41,7 +42,7 @@ def source_rows(db, tip, height, start, stop):
 
 
 class AuditStore:
-    """Private, local-only MACs. One resume slot and one 60-block candidate."""
+    """Private, local-only MACs. One resume slot, one 60-block candidate and one archive boundary."""
     def __init__(self, directory, secret, rules):
         self.secret, self.rules = secret, rules
         self.db = sqlite3.connect(str(directory / "audit.sqlite3"))
@@ -60,14 +61,17 @@ class AuditStore:
 
     def save(self, chain, *, candidate=False):
         blob = seal(chain, self.secret, self.rules)
-        if candidate:
-            if chain.head.height % INTERVAL:
-                raise ValueError("wrong checkpoint boundary")
+        boundary = chain.head.height > 0 and chain.head.height % SEGMENT == 0
+        if candidate and chain.head.height % INTERVAL:
+            raise ValueError("wrong checkpoint boundary")
+        if candidate or boundary:
             restored = resume(blob, self.secret, self.rules, chain.backend)
             if restored.head != chain.head or restored.context(restored.tip) != chain.context(chain.tip):
                 raise Mismatch("checkpoint restore failed")
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO slots VALUES('progress',?)", (blob,))
+            if boundary:
+                self.db.execute("INSERT OR REPLACE INTO slots VALUES('archive',?)", (blob,))
             if candidate:
                 self.db.execute("INSERT OR REPLACE INTO slots VALUES('candidate',?)", (blob,))
 
@@ -78,29 +82,22 @@ class AuditStore:
 
 def audit(db, store, backend, target, stop, emit, throttle=0):
     tip, height, expected = target
-    try:
-        chain = store.load(backend) or LinearAudit(backend)
-    except (ValueError, TypeError, KeyError, zlib.error):
-        emit("cache audit tidak valid · verifikasi ulang")
-        store.reset()
-        chain = LinearAudit(backend)
-    pending = source_rows(db, tip, height, chain, stop)
-    if pending is None:
-        # A short reorg can invalidate progress without crossing the last boundary.
+    # Each slot is independent. A broken progress record must not erase
+    # a still-authenticated archive boundary. Check ancestry before reuse.
+    for slot, interval in (("progress",1), ("candidate",INTERVAL), ("archive",SEGMENT)):
         try:
-            candidate = store.load(backend,"candidate")
+            chain = store.load(backend,slot)
         except (ValueError, TypeError, KeyError, zlib.error):
-            candidate = None
-        if candidate and candidate.head.height < chain.head.height:
-            pending = source_rows(db,tip,height,candidate,stop)
-            if pending is not None:
-                emit("cabang berubah · lanjut dari blok %d" % candidate.head.height)
-                chain = candidate
-                store.save(chain)
-    if pending is None:
-        # Even a deep reorg is recoverable if the raw archive is present.
-        emit("cabang berubah · mulai audit cabang aktif")
-        store.reset()
+            emit("cache audit tidak valid · " + slot)
+            continue
+        if not chain or chain.head.height > height or chain.head.height % interval:
+            continue
+        pending = source_rows(db, tip, height, chain, stop)
+        if pending is not None:
+            if slot != "progress":
+                emit("audit lokal · %s · lanjut dari blok %d" % (slot,chain.head.height))
+            break
+    else:
         chain = LinearAudit(backend)
         pending = source_rows(db, tip, height, chain, stop)
         if pending is None:
@@ -118,8 +115,8 @@ def audit(db, store, backend, target, stop, emit, throttle=0):
             entry = chain.accept(*row, local_time=int(time.time()))
             if entry.block_id != ident:
                 raise Mismatch("historical frame changed")
-            if entry.height % INTERVAL == 0 and entry.height < height:
-                store.save(chain, candidate=True)
+            if entry.height < height and (entry.height % INTERVAL == 0 or entry.height % SEGMENT == 0):
+                store.save(chain, candidate=entry.height % INTERVAL == 0)
                 saved = entry.height
                 emit("checkpoint audit · %d/%d" % (saved, height))
             if throttle and stop.wait((time.monotonic()-before)*throttle):

@@ -107,3 +107,40 @@ class RollingTest(unittest.TestCase):
             self.assertIsNone(resource_pause(directory))
             (directory/"pause").touch()
             self.assertEqual(resource_pause(directory),"manual")
+
+    def test_archive_recovery_checks_authentication_and_ancestry(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d, closing(sqlite3.connect(":memory:")) as db, \
+                closing(AuditStore(Path(d),bytes(32),bytes(32))) as store, \
+                patch("history_audit.SEGMENT",100):
+            db.execute("CREATE TABLE lab_blocks(block_id BLOB PRIMARY KEY,raw BLOB,payload BLOB)")
+            chain = LinearAudit(oracle)
+            fork = LinearAudit(oracle)
+            for i,frame in enumerate(self.frames[:225],1):
+                entry = chain.accept(frame[:120],frame[120:],local_time=2**32)
+                db.execute("INSERT INTO lab_blocks VALUES (?,?,?)",(entry.block_id,frame[:120],frame[120:]))
+                if i<200:
+                    fork.accept(frame[:120],frame[120:],local_time=2**32)
+            calls = []
+            def proof(*args):
+                calls.append(1)
+                return oracle()
+            def run(view):
+                calls.clear()
+                target = (view.tip,view.head.height,sha256(encode(view,view.tip)).digest())
+                audit(db,store,proof,target,threading.Event(),lambda _:None)
+                return len(calls)
+            self.assertEqual(run(chain),225)
+            self.assertEqual(store.load(oracle,"archive").head.height,200)
+            self.assertEqual(store.db.execute("SELECT count(*) FROM slots").fetchone()[0],3)
+            store.db.execute("UPDATE slots SET data=zeroblob(99) WHERE name!='archive'")
+            self.assertEqual(run(chain),25)
+            raw = bytearray(self.frames[199][:120])
+            raw[-1] ^= 1
+            payload = self.frames[199][120:]
+            alt = fork.accept(bytes(raw),payload,local_time=2**32)
+            db.execute("INSERT INTO lab_blocks VALUES (?,?,?)",(alt.block_id,bytes(raw),payload))
+            store.db.execute("DELETE FROM slots WHERE name!='archive'")
+            self.assertEqual(run(fork),200)
+            store.db.execute("UPDATE slots SET data=zeroblob(99)")
+            self.assertEqual(run(fork),200)

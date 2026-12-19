@@ -86,6 +86,42 @@ class DesktopOfflineMiningTest(unittest.TestCase):
                     run(journal,[rows[0],rows[2]])
                 self.assertEqual(journal.coin_prefix(online_node.URL)[0],1)
 
+    def test_full_coin_verified_backup_alone_can_ack_outbox(self):
+        a = first_block()
+        b = ResearchHeader(a.block_id,sha256(PAYLOAD).digest(),a.target,START+60,1)
+        posts = []
+        def request(url,path,body=None):
+            if body is not None:
+                if url==online_node.URL:raise OSError("HTTP 507")
+                posts.append(url)
+                return {"cached":True,"id":a.block_id.hex() if len(posts)==1 else b.block_id.hex()}
+            if url==online_node.URL:
+                if path=="status":
+                    return dict(STATUS,cache_limit=4096,cached_blocks=4096)
+                self.assertEqual(path,"blocks?after=4096")
+                return {"blocks":[]}
+            self.assertEqual(url,online_node.PUBLIC_BACKUP_URL)
+            if path=="status":
+                return dict(STATUS,local_tip=a.block_id.hex(),local_height=1,journal_sequence=1)
+            return {"blocks":[dict(frame(a,PAYLOAD,1),parent=a.parent.hex())] if path=="blocks?after=0" else []}
+        with TemporaryDirectory() as folder, ResearchJournal(
+                Path(folder)/"v2.sqlite3",online_node.GENESIS,online_node.GENESIS_TIME,
+                online_node.INITIAL_TARGET,digest,pow_limit=online_node.POW_LIMIT) as journal:
+            journal.accept(a.encode(),PAYLOAD,local_time=START+120)
+            miner=online_node.CloudMinerRelay(online_node.URL)
+            miner.coin_checked=True
+            miner.cursors[miner.url]=4096
+            miner.cached_blocks=None
+            with patch.object(miner,"request",side_effect=request), patch.object(miner.discovery,"poll",return_value=None):
+                self.assertTrue(miner.sync(journal,START+120))
+                self.assertTrue(miner.backup_ready and miner.coin_full)
+                journal.accept(b.encode(),PAYLOAD,local_time=START+120,enqueue=True)
+                miner.flush_deliveries(journal)
+                self.assertEqual(len(journal.pending_delivery()),1)
+                miner.flush_deliveries(journal)
+                self.assertEqual(journal.pending_delivery(),[])
+                self.assertEqual(posts,[online_node.PUBLIC_BACKUP_URL]*2)
+
     def test_healthy_coin_still_checks_competing_backup(self):
         a = first_block()
         b = ResearchHeader(online_node.GENESIS, sha256(PAYLOAD).digest(), a.target, START, 1)
