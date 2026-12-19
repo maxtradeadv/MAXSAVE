@@ -62,10 +62,46 @@ def stage(store, chain, frame, directory):
         store.save(chain, candidate=h % INTERVAL == 0)
 
 
+def resume_follower(store, backend):
+    """Recover from the newest locally authenticated slot after a torn progress record."""
+    try:
+        progress = store.load(backend)
+    except (ValueError, TypeError, KeyError, zlib.error):
+        progress = None
+    if progress is not None:
+        return progress
+    candidates = []
+    for name, interval in (("candidate", INTERVAL), ("archive", archive.SEGMENT)):
+        try:
+            saved = store.load(backend, name)
+        except (ValueError, TypeError, KeyError, zlib.error):
+            continue
+        if saved and saved.head.height and saved.head.height % interval == 0:
+            candidates.append(saved)
+    if not candidates:
+        if (store.db.execute("SELECT 1 FROM slots LIMIT 1").fetchone()
+                or store.db.execute("SELECT 1 FROM spool LIMIT 1").fetchone()):
+            raise ValueError("no authenticated archive progress")
+        return LinearAudit(backend)
+    chain = max(candidates, key=lambda item: item.head.height)
+    # Only discard the follower's uncommitted tail. Never touch the miner journal.
+    # Refuse a partial segment that cannot be reconstructed from the remaining spool.
+    height = chain.head.height
+    start = height - height % archive.SEGMENT
+    count, = store.db.execute("SELECT count(*) FROM spool WHERE height>? AND height<=?",
+                              (start, height)).fetchone()
+    if count != height - start:
+        raise ValueError("incomplete local archive staging")
+    with store.db:
+        store.db.execute("DELETE FROM spool WHERE height>?", (height,))
+        store.save(chain)
+    return chain
+
+
 def ingest(client, url, store, backend, directory, pages, segment=None):
     """Independent archival follower, never seeded from a public checkpoint."""
     store.db.execute("CREATE TABLE IF NOT EXISTS spool(height INTEGER PRIMARY KEY, frame BLOB)")
-    chain = store.load(backend) or LinearAudit(backend)
+    chain = resume_follower(store, backend)
     if segment:
         path,meta = segment
         if not meta["start"]-1<=chain.head.height<meta["end"]:

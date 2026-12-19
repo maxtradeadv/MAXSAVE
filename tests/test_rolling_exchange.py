@@ -103,6 +103,17 @@ class Exchange(unittest.TestCase):
             self.assertEqual(chain.tip.hex(),ids[-1])
             self.assertEqual(store.load(oracle,"candidate").head.height,720)
             self.assertEqual(store.db.execute("SELECT count(*) FROM spool").fetchone()[0],725)
+            # 730 is newer than candidate 720, just as 10,000 is newer than 9,960.
+            with store.db:
+                store.db.execute("UPDATE slots SET data=x'00' WHERE name='progress'")
+            self.assertEqual(ingest(Source(),"peer",store,oracle,directory,0).head.height,730)
+            self.assertEqual(store.db.execute("SELECT max(height) FROM spool").fetchone()[0],730)
+            self.assertEqual(follow_once(Source(),store,oracle,directory,1).tip,chain.tip)
+            with store.db:
+                store.db.execute("UPDATE slots SET data=x'00'")
+            with self.assertRaisesRegex(ValueError, "no authenticated"):
+                ingest(Source(),"peer",store,oracle,directory,1)
+            self.assertEqual(store.db.execute("SELECT max(height) FROM spool").fetchone()[0],735)
             meta = archive.offer(directory,730)
             segment = archive.object_path(directory,meta["digest"]),meta
             with closing(AuditStore(directory,bytes(32),bytes(32))) as dest:
