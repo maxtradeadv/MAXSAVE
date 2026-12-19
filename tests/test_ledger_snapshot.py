@@ -46,6 +46,21 @@ class LedgerSnapshotTest(unittest.TestCase):
         self.client.db.execute("UPDATE slots SET data=zeroblob(50)")
         self.client.db.commit()
 
+    def test_discover_only_after_local_receipt_check(self):
+        calls = []
+        def discover():
+            calls.append(1)
+            return self.peer
+        with patch.object(self.client, "secret", b"x"*32), self.assertRaises(ValueError):
+            self.client.recover_snapshot(None, oracle, discover=discover)
+        self.assertFalse(calls)
+        restored = self.client.recover_snapshot(None, oracle, discover=discover)
+        self.assertEqual(restored.head.height,120)
+        self.assertEqual(calls,[1])
+        with self.assertRaisesRegex(ValueError,"local audit state"):
+            self.client.recover_snapshot(None, oracle, discover=discover)
+        self.assertEqual(calls,[1])
+
     def test_restore_over_http_then_audit_only_suffix(self):
         with PeerService(("127.0.0.1",0),None,self.chain.anchor_id) as service:
             service.rolling_dir=self.public

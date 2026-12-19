@@ -93,3 +93,30 @@ Remove migration support for a revoked release. A previous audit MAC can
 resume progress on the same active path. It cannot load the old release as
 current or attest completion of the new one. The terminal's local rules
 fingerprint may require a fresh background audit after a code change.
+
+## Waiting for the latest common boundary
+
+Use a release workstation. Running a watcher on every miner would add
+unnecessary relay traffic. The first command checks readiness without
+creating a native session. The second waits between status checks, then
+builds one candidate and exits. Use a fresh output filename.
+
+```sh
+python scripts/advance_mining_release.py --check
+python scripts/advance_mining_release.py --watch 600 --native ./maxsave-rx-light candidate.json
+```
+
+The interval is in seconds, minimum 60. An idle poll reads only Coin until
+it has enough records. Status errors from transport are retried during
+polling. Invalid status, forks, transfer failures during the build and proof
+failures stop preparation. Check the error before restarting the command.
+Add `--via-mobile` to use the two fixed HTTPS routes on the Mobile gateway
+when direct connectivity is unavailable. They share one gateway.
+
+If more than one interval has passed, the watcher selects the highest
+multiple of 60 allowed by both cursor deltas and the backup height.
+This is only a proposed target. Both suffixes and the full native replay
+must still pass. The candidate is written in the output directory, flushed
+and hard-linked into place on a filesystem that supports hard links.
+Existing files are never replaced. The command does not publish the file,
+change installed pins or start a scheduled service.

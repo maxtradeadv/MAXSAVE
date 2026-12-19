@@ -89,7 +89,7 @@ class AuditStore:
             except OSError:
                 logging.getLogger(__name__).warning("Snapshot publication failed",exc_info=True)
 
-    def recover_snapshot(self, client, backend):
+    def recover_snapshot(self, client, backend, *, discover=None):
         row = self.db.execute("SELECT data FROM last_receipt WHERE id=1 AND length(data)=?",
                               (32+ledger_snapshot.HEADER.size,)).fetchone()
         if not row:
@@ -102,6 +102,8 @@ class AuditStore:
                 continue
             if current is not None:
                 raise ValueError("local audit state available, use normal resume")
+        if discover is not None:
+            client = discover()
         for url in client.urls:
             try:
                 verified = ledger_snapshot.fetch(client,url,self.secret,self.rules,row[0],backend)

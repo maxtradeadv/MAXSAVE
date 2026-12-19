@@ -139,9 +139,16 @@ def offer(directory,end,offset=None,name=None):
         return dict(offset=offset,data=base64.b64encode(stream.read(CHUNK)).decode("ascii"))
 
 
+class BadResume(ValueError):
+    """The saved partial file was discarded. A fresh request can retry."""
+
+
 def download(client,url,directory,end,parent,tip):
     """Parent and tip come from the caller's validated chain or pinned archive catalog."""
     meta = client.request(url,"archive?end=%d"%end)
+    if not isinstance(meta, dict) or set(meta) != {
+            "schema", "genesis", "end", "start", "parent", "tip", "size", "digest"}:
+        raise ValueError("invalid segment manifest")
     if (meta["schema"]!=1 or meta["genesis"]!=ONLINE_ANCHOR.hex() or
             meta["end"]!=end or meta["start"]!=end-SEGMENT+1 or
             meta["parent"]!=parent.hex() or meta["tip"]!=tip.hex() or
@@ -157,8 +164,12 @@ def download(client,url,directory,end,parent,tip):
             if offset>meta["size"] or (offset!=meta["size"] and offset%CHUNK):
                 stream.truncate(0)
                 offset=0
+            resumed = offset > 0
             while offset<meta["size"]:
                 page=client.request(url,"archive?end=%d&digest=%s&offset=%d"%(end,meta["digest"],offset))
+                if (not isinstance(page, dict) or type(page.get("offset")) is not int
+                        or not isinstance(page.get("data"), str)):
+                    raise ValueError("invalid archive chunk")
                 chunk=base64.b64decode(page["data"],validate=True)
                 if page["offset"]!=offset or len(chunk)!=min(CHUNK,meta["size"]-offset):
                     raise ValueError("incomplete archive chunk")
@@ -168,6 +179,8 @@ def download(client,url,directory,end,parent,tip):
             os.fsync(stream.fileno())
         if digest(pending)!=meta["digest"]:
             pending.unlink()
+            if resumed:
+                raise BadResume("corrupt resumed download")
             raise ValueError("corrupt download")
         for _ in frames(pending,meta):
             pass

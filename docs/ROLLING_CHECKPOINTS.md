@@ -233,3 +233,26 @@ Untuk menyiapkan checkpoint rilis berikutnya lihat
 Penyiapan ini membutuhkan verifikasi penuh di mesin pembuat rilis.
 Tidak ada kunci operator, pemungutan suara, atau penerimaan otomatis
 saldo dari relay.
+
+## Mencoba beberapa peer saat pemulihan
+
+Untuk `recover`, tetap gunakan tinggi akhir, parent dan tip yang sudah
+diverifikasi sendiri. Berikan beberapa `--peer` atau biarkan discovery
+mencari peer. Bila satu peer gagal, unduhan mencoba peer berikutnya
+dengan batas yang sama. Potongan lama bisa dilanjutkan jika digest cocok.
+Bila digest akhir gagal setelah resume, klien membuang berkas parsial
+dan mencoba sekali dari awal pada peer yang sama. Semua frame tetap
+diperiksa sebelum dipakai follower.
+
+Untuk memulihkan audit lokal tanpa daftar peer manual, hentikan miner dan
+gunakan direktori miner yang sama.
+
+```sh
+python engine-v2/archive_node.py restore-audit --root "$MINER_DIR" --native "$RX" --discover
+```
+
+Discovery baru dimulai setelah pemeriksaan bukti audit lokal dan kegagalan
+pemulihan dari slot progres dan kandidat. Peer arsip harus menyediakan
+digest snapshot yang cocok. Perintah tidak mengirim kunci lokal atau
+alamat wallet. Perangkat baru yang belum punya bukti tetap memakai
+checkpoint rilis. Perubahan kode atau binary dapat membatalkan bukti lama.
