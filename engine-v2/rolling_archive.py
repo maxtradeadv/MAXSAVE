@@ -9,7 +9,7 @@ import tempfile
 
 from pow_header_candidate import ResearchHeader
 from pow_chain_candidate import ONLINE_ANCHOR
-from rolling_release import CHUNK, atomic, read_small
+from archive_io import CHUNK, atomic, read_small
 from rolling_state import canonical, block_id
 
 SEGMENT = 10000

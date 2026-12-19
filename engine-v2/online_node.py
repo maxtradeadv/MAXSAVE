@@ -338,8 +338,7 @@ def _main(telemetry_resources):
     p.add_argument("--address",required=True)
     p.add_argument("--data-dir",type=Path,default=Path.home()/".maxsave-online")
     p.add_argument("--threads",type=int,choices=range(1,5),default=2)
-    p.add_argument("--checkpoint-policy",type=Path,help="Opt into isolated quorum mining using a locally trusted policy")
-    p.add_argument("--background-verify",action="store_true",help="Audit the active history in a separate throttled RandomX light session")
+    p.add_argument("--background-verify",action="store_true",help="Audit the active history (automatic for mining with secure resume) in a separate throttled RandomX light session")
     p.add_argument("--light",action="store_true")
     p.add_argument("--wallet-data-dir",type=Path,default=default_data_dir("discovery"))
     p.add_argument("--peer",action="append",default=[],help="Configured independent peer API URL; repeat for failover")
@@ -360,17 +359,12 @@ def _main(telemetry_resources):
     independent=bool(urls) and URL not in urls
     if a.resume_offline or a.serve_peer is not None:
         if not independent:p.error("independent peer configuration required")
-    if a.checkpoint_policy and (a.background_verify or a.serve_peer or a.resume_offline or
-            a.cloud_gateway or a.secure_resume is False):
-        p.error("checkpoint policy requires secure resume and separate full-history services")
-    if a.no_cloudflare and not urls and not a.checkpoint_policy:p.error("--no-cloudflare requires configured peers")
+    if a.no_cloudflare and not urls:p.error("--no-cloudflare requires configured peers")
     if a.serve_peer is not None:
         from urllib.parse import urlsplit
         if any(urlsplit(u).hostname in ("127.0.0.1","localhost","::1") and urlsplit(u).port==a.serve_peer for u in urls):p.error("cannot configure own listener as peer")
-    cloud=not urls and not a.checkpoint_policy
-    peers=None
-    if not a.checkpoint_policy:
-        peers=CloudMinerRelay(URL,cache_path=a.data_dir/"peer-discovered-v2.json") if cloud else PeerClient(urls,GENESIS)
+    cloud=not urls
+    peers=CloudMinerRelay(URL,cache_path=a.data_dir/"peer-discovered-v2.json") if cloud else PeerClient(urls,GENESIS)
     decode_hex(a.address,32)
     synchronized_once=False
     offline=False
@@ -383,13 +377,11 @@ def _main(telemetry_resources):
         nonlocal synchronized_once,offline,next_peer_poll,remote_packages
         if audit:audit.check()
         service_peer()
-        if a.checkpoint_policy:
-            peers.check()
-        if synchronized_once and time.monotonic()<next_peer_poll and not (a.checkpoint_policy and db.pending_delivery()):return
+        if synchronized_once and time.monotonic()<next_peer_poll:return
         # Initial bootstrap must complete. After that, keep mining the validated
         # local tip during partitions; the normal cumulative-work rule resolves forks.
         while not peers.sync(db,int(time.time())):
-            if synchronized_once and not a.checkpoint_policy:
+            if synchronized_once:
                 if not offline:print("[net] peer unavailable · mining verified local branch; rewards provisional",flush=True)
                 offline=True
                 remote_packages=[]
@@ -406,9 +398,6 @@ def _main(telemetry_resources):
         if audit:audit.check()
         peers.flush_deliveries(db)
     def publish_network(db):
-        nonlocal next_peer_poll
-        if a.checkpoint_policy:
-            next_peer_poll=0
         if offline:return
         # Oldest pending ancestor first; durable journal preserves unacknowledged blocks.
         if audit:audit.check()
@@ -499,7 +488,7 @@ def _main(telemetry_resources):
             except (OSError,ValueError,TypeError,KeyError):
                 # Old relay or transient failure: local mining still works.
                 pass
-        pending=[] if a.checkpoint_policy else basket.mining_packages(parent,db.chain,db,GENESIS,a.address)
+        pending=basket.mining_packages(parent,db.chain,db,GENESIS,a.address)
         if listener is not None:listener.import_packages(pending)
         local_packages=listener.pending_packages() if listener is not None else []
         return validated_packages(
@@ -511,7 +500,7 @@ def _main(telemetry_resources):
         from verified_proof_cache import VerifiedProofCache
         from chainstate_store import runtime_checkpoint
         checkpoint = None
-        use_checkpoint = (cloud or independent or bool(a.checkpoint_policy)) if a.secure_resume is None else a.secure_resume
+        use_checkpoint = (cloud or independent) if a.secure_resume is None else a.secure_resume
         if use_checkpoint:
             try:
                 checkpoint = runtime_checkpoint(a.data_dir/"chainstate",a.native,True)
@@ -523,7 +512,7 @@ def _main(telemetry_resources):
             from history_audit import BackgroundAudit
             if (a.data_dir/"historical-audit"/"mismatch").exists():
                 raise SystemExit("Mining paused: unresolved historical audit mismatch")
-            if a.background_verify:
+            if a.background_verify or checkpoint is not None:
                 if checkpoint is None:
                     raise SystemExit("Background verification requires secure resume")
                 audit=BackgroundAudit(a.data_dir,a.native,checkpoint,lambda msg:log("bg",msg))
@@ -532,21 +521,13 @@ def _main(telemetry_resources):
             verify=stack.enter_context(Verifier(a.native,cache))
             log("net","loading local journal")
             last_replay_report=time.monotonic()
-            with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=True,checkpoint=checkpoint,checkpoint_interval=32 if checkpoint is not None else 0,replay_progress=report_replay,release_resume=cloud) as db, ExitStack() as services:
+            with ResearchJournal(a.data_dir/"v2.sqlite3",GENESIS,GENESIS_TIME,INITIAL_TARGET,verify,pow_limit=POW_LIMIT,disk_index=True,checkpoint=checkpoint,checkpoint_interval=60 if checkpoint is not None else 0,replay_progress=report_replay,release_resume=cloud) as db, ExitStack() as services:
                 if db.release_sequence:
                     log("net","verified local release prefix sequence %d"%db.release_sequence)
                 elif db.restored_sequence or a.secure_resume:
                     log("net","authenticated checkpoint sequence %d"%db.restored_sequence)
-                if a.checkpoint_policy:
-                    from rolling_miner import bootstrap
-                    if not checkpoint or basket.pending():
-                        raise SystemExit("Quorum mining requires secure storage and an empty local payment queue")
-                    peers=bootstrap(a.data_dir,a.checkpoint_policy,urls,verify,checkpoint,db)
-                    db=peers
-                    log("net",f"quorum checkpoint · height {db.base.head.height} · assumed history")
                 local_height=db.chain.entries[db.chain.tip].height
-                if not a.checkpoint_policy:
-                    log("net",f"local journal ready · height {local_height} · checking network")
+                log("net",f"local journal ready · height {local_height} · checking network")
                 if a.serve_peer is not None:
                     from peer_service import PeerService
                     listener=services.enter_context(PeerService(("127.0.0.1",a.serve_peer),db,GENESIS))
@@ -592,11 +573,10 @@ def _main(telemetry_resources):
                         log("net",paint("new job","35")+f" · height {parent.height+1} · diff {(1<<256)//(target+1):,} · {parent.block_id.hex()[:12]}")
                         while True:
                             if audit:audit.check()
-                            if a.checkpoint_policy:peers.check()
                             slice_start=time.monotonic()
                             slice_nonce=miner.next_nonce
                             try:
-                                result=miner.run_slice(8 if audit or a.checkpoint_policy else (32 if listener is not None else 256))
+                                result=miner.run_slice(8 if audit else (32 if listener is not None else 256))
                             except RECOVERABLE_NATIVE_ERRORS as exc:
                                 # Keep completed batches. The interrupted batch returned no usable digests.
                                 if miner.next_nonce>slice_nonce:

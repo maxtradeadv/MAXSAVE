@@ -5,11 +5,9 @@ from pathlib import Path
 from hashlib import sha256
 from urllib.parse import urlsplit
 from test_rolling_audit import frames, oracle, LinearAudit
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from pow_header_candidate import ResearchHeader
 from pow_chain_candidate import ONLINE_ANCHOR
-import rolling_release as release
+import archive_io as release
 import rolling_archive as archive
 
 
@@ -36,65 +34,10 @@ class Exchange(unittest.TestCase):
         self.root = Path(tmp.name)
         self.peer = Peer(self.root)
 
-    def test_quorum(self):
-        private = [Ed25519PrivateKey.generate() for _ in range(3)]
-        keys = [k.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw).hex() for k in private]
-        policy = dict(keys=keys,epoch=1,minimum_height=60)
-        now = 2000000000
-        chain = LinearAudit(oracle)
-        rows = frames()
-        dest = self.root/"local.bin"
-        for i,f in enumerate(rows[:120],1):
-            chain.accept(f[:120],f[120:],local_time=now)
-            if i%60:
-                continue
-            meta,data = release.describe(chain,1,now+600)
-            votes = [release.endorse(chain,policy,now+600,k) for k in private[:2]]
-            signed = dict(meta=meta,signatures={v["key"]:v["signature"] for v in votes})
-            if i==60:
-                old = signed,data
-            release.publish(self.root/"latest.bin",policy,signed,data,oracle,now)
-            result = release.fetch_best(self.peer,policy,dest,oracle,now)
-            self.assertEqual(result.head,chain.head)
-        result.accept(rows[120][:120],rows[120][120:],local_time=now)
-        self.assertEqual(result.head.height,121)
-        from peer_service import PeerService
-        from peer_v2 import PeerClient
-        import threading
-        with PeerService(("127.0.0.1",0),None,ONLINE_ANCHOR) as server:
-            server.rolling_dir = self.root
-            thread = threading.Thread(target=server.serve_forever,daemon=True)
-            thread.start()
-            try:
-                client = PeerClient(["http://127.0.0.1:%d/api/v2"%server.server_port],ONLINE_ANCHOR)
-                received = release.fetch_best(client,policy,self.root/"wire.bin",oracle,now)
-                self.assertEqual(received.head,chain.head)
-            finally:
-                server.shutdown()
-                thread.join()
-        unavailable = Peer(self.root/"offline")
-        self.assertEqual(release.fetch_best(unavailable,policy,dest,oracle,now).head,chain.head)
-        with self.assertRaises(ValueError):
-            release.fetch_best(unavailable,policy,dest,oracle,now+600)
-        original = dest.read_bytes()
-        conflict = dict(meta,digest="b"*64)
-        signatures = {keys[i]:k.sign(release.DOMAIN+release.canonical(conflict)).hex()
-                      for i,k in enumerate(private[:2])}
-        class ConflictingPeer:
-            urls = ["other"]
-            def request(self,url,route):
-                return dict(manifest=dict(meta=conflict,signatures=signatures),size=len(data))
-        with self.assertRaisesRegex(ValueError,"conflicting quorum"):
-            release.fetch_best(ConflictingPeer(),policy,dest,oracle,now)
-        self.assertEqual(dest.read_bytes(),original)
-        for manifest,blob,at in [(*old,now),(signed,data,now+600),(signed,data+b"x",now),
-                (dict(meta=meta,signatures={keys[0]:votes[0]["signature"]}),data,now),
-                (dict(signed,meta=dict(meta,height=180)),data,now)]:
+    def test_no_remote_state_or_vote_routes(self):
+        for route in ("rolling","rolling-vote"):
             with self.assertRaises(ValueError):
-                release.publish(dest,policy,manifest,blob,oracle,at)
-            self.assertEqual(dest.read_bytes(),original)
-        with self.assertRaises(ValueError):
-            release.serve(self.root,"rolling","offset=0&offset=1&digest=../file")
+                release.serve(self.root,route,"")
 
     @unittest.skipUnless(importlib.util.find_spec("zstandard"),"optional Zstandard")
     def test_full_archive_resume(self):
@@ -126,11 +69,14 @@ class Exchange(unittest.TestCase):
         from contextlib import closing
         from unittest.mock import patch
         from history_audit import AuditStore
-        from rolling_operator import ingest
+        from archive_node import ingest, follow_once
         import base64
         rows = frames()[:735]
         class Source:
+            urls = ("offline","peer")
             def request(self,url,query):
+                if url=="offline":
+                    raise OSError("offline")
                 self.assertion(query)
                 after = ids.index(query.split("&")[0].split("=")[1])
                 return dict(genesis=ids[0],common=ids[after],blocks=[
@@ -142,7 +88,7 @@ class Exchange(unittest.TestCase):
         ids = [ONLINE_ANCHOR.hex()]+[ResearchHeader.decode(f[:120]).block_id.hex() for f in rows]
         directory = self.root/"archive"
         with patch.object(archive,"SEGMENT",730), closing(AuditStore(self.root,bytes(32),bytes(32))) as store:
-            self.assertEqual(ingest(Source(),"peer",store,oracle,directory,1).head.height,8)
+            self.assertEqual(follow_once(Source(),store,oracle,directory,1).head.height,8)
             chain = ingest(Source(),"peer",store,oracle,directory,100)
             self.assertEqual(chain.tip.hex(),ids[-1])
             self.assertEqual(store.load(oracle,"candidate").head.height,720)
@@ -162,7 +108,7 @@ class Exchange(unittest.TestCase):
 
     def test_suffix_resume_rotating_base_and_partial_page(self):
         import base64
-        from rolling_operator import sync_suffix
+        from archive_node import sync_suffix
         from rolling_state import encode
         rows = frames()[:130]
         ids = [ONLINE_ANCHOR.hex()]+[ResearchHeader.decode(f[:120]).block_id.hex() for f in rows]
@@ -210,7 +156,7 @@ class Exchange(unittest.TestCase):
         from contextlib import ExitStack
         from online_node import Verifier, ResearchJournal, GENESIS_TIME, INITIAL_TARGET, POW_LIMIT
         from release_checkpoint import read_release, install
-        from rolling_operator import sync_suffix
+        from archive_node import sync_suffix
         from rolling_state import encode
 
         snapshot = read_release(ONLINE_ANCHOR)
@@ -252,7 +198,7 @@ class Exchange(unittest.TestCase):
     def test_fork_recovery_and_invalid_peer_isolation(self):
         import base64
         from dataclasses import replace
-        from rolling_operator import sync_suffix
+        from archive_node import sync_suffix
         from rolling_state import encode
         rows = frames()[:70]
         base = LinearAudit(oracle)

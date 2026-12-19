@@ -136,13 +136,13 @@ export function auditCache(storage,secret,genesis,revision){
  const domain=encoder.encode(JSON.stringify(["audit-v1",genesis,revision,RELEASE_SHA256]));
  const slot="chainstate:audit";
  return {
-  async save(chain){
+  async save(chain,complete=false){
    const head=chain.entries.get(chain.tip);
    const {coins,issued,pendingMiner}=head.state;
    const recent=[];
    for(let e=head;recent.length<AUDIT_WINDOW&&e.height;e=chain.entries.get(e.parent))
     recent.push([e.id,e.parent,String(e.timestamp)]);
-   const data=encoder.encode(JSON.stringify({height:head.height,work:String(head.work),target:String(head.target),
+   const data=encoder.encode(JSON.stringify({complete:complete===true,height:head.height,work:String(head.work),target:String(head.target),
     recent,issued:String(issued),pendingMiner,coins:Array.from(coins,([id,c])=>[id,c.owner,String(c.atoms),c.unlock])}));
    if(data.length>MAX_BYTES)return false;
    const tag=await crypto.subtle.sign("HMAC",secret,concat(domain,data));
@@ -159,6 +159,7 @@ export function auditCache(storage,secret,genesis,revision){
    for(const [i,[id,parent,time]] of s.recent.entries())
     chain.entries.set(id,{id,parent,timestamp:BigInt(time),height:s.height-i});
    chain.tip=s.recent[0][0];
+   chain.auditComplete=s.complete===true;
    const head=chain.entries.get(chain.tip);
    head.target=BigInt(s.target);head.work=BigInt(s.work);
    head.state={issued:BigInt(s.issued),pendingMiner:s.pendingMiner,
@@ -170,7 +171,17 @@ export function auditCache(storage,secret,genesis,revision){
 
 // Independent active-path verification. Never consume the foreground proof cache.
 export class AuditMismatch extends Error {}
-export async function auditRelease(bytes,active,audit,slot,before,after){
+export async function auditRelease(bytes,active,audit,slot,before,after,clock=()=>performance.now()){
+ const cursor=await slot.restore(audit)??0;
+ // The authenticated completion record is bound to the exact release and verifier.
+ if(typeof bytes==="function"){
+  if(cursor&&audit.auditComplete){
+   const expected=active.entries.get(audit.tip);
+   if(!expected||active.ancestor(active.tip,expected.height).id!==audit.tip)return false;
+   return compareAudit(audit,expected);
+  }
+  bytes=await bytes();
+ }
  if(!(bytes instanceof Uint8Array)||bytes.length>MAX_BYTES||hex(await sha(bytes))!==RELEASE_SHA256)
   throw Error("Release unavailable");
  const snapshot=JSON.parse(new TextDecoder().decode(bytes));
@@ -180,8 +191,9 @@ export async function auditRelease(bytes,active,audit,slot,before,after){
  const path=[];
  for(let id=snapshot.tip;id!==active.id;id=rows.get(id).parent)path.push(id);
  path.reverse();
- const cursor=await slot.restore(audit)??0;
+
  if(cursor&&(cursor>path.length||audit.tip!==path[cursor-1]))throw Error("Audit cursor");
+ let savedAt=clock();
  for(let i=cursor;i<path.length;i++){
   await before();
   const frame=Uint8Array.from(atob(rows.get(path[i]).frame),c=>c.charCodeAt(0));
@@ -196,10 +208,18 @@ export async function auditRelease(bytes,active,audit,slot,before,after){
   if(entry.id!==path[i])throw new AuditMismatch("Block ID");
   if(i)delete audit.entries.get(entry.parent).state;
   if(i>=AUDIT_WINDOW)audit.entries.delete(path[i-AUDIT_WINDOW]);
-  if(entry.height%60===0&&i+1<path.length&&!await slot.save(audit,entry.height,entry.id))
-   throw Error("Audit storage");
+  // A throttled phone can need many short mining sessions to reach 60 blocks.
+  if(i+1<path.length&&(entry.height%60===0||clock()-savedAt>=30000)){
+   if(!await slot.save(audit))throw Error("Audit storage");
+   savedAt=clock();
+  }
   await after(entry.height,performance.now()-begin);
  }
+ compareAudit(audit,expected);
+ if(!audit.auditComplete&&!await slot.save(audit,true))throw Error("Audit storage");
+ return true;
+}
+function compareAudit(audit,expected){
  const actual=audit.entries.get(audit.tip);
  const a=actual.state,b=expected.state;
  if(actual.id!==expected.id||actual.work!==expected.work||actual.target!==expected.target||
@@ -210,6 +230,6 @@ export async function auditRelease(bytes,active,audit,slot,before,after){
   if(!other||coin.owner!==other.owner||coin.atoms!==other.atoms||coin.unlock!==other.unlock)
    throw new AuditMismatch("Ledger");
  }
- if(cursor!==path.length)await slot.save(audit,path.length,audit.tip);
+
  return true;
 }

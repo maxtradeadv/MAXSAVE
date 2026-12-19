@@ -83,7 +83,7 @@ class LinearAudit(ConsensusChain):
 
     @classmethod
     def from_verified(cls, raw, backend):
-        """Only call after a local MAC or quorum verification."""
+        """Only call after local authentication of previously validated data."""
         if len(raw) > LIMIT:
             raise ValueError("oversize checkpoint")
         chain = cls(backend)

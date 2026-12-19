@@ -1,4 +1,4 @@
-"""Opt-in background audit of the miner's active branch. No journal writes."""
+"""Background audit of the miner's active branch. No journal writes."""
 from contextlib import closing
 from hashlib import sha256
 import os

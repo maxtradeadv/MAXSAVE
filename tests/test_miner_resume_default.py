@@ -32,13 +32,14 @@ class MinerResumeDefaultTest(unittest.TestCase):
                 with patch.object(sys, "argv", args), redirect_stdout(StringIO()), patch.object(online_node, "Basket"), (
                     patch("chainstate_store.runtime_checkpoint", return_value=checkpoint,
                           side_effect=error)
-                ), patch.object(online_node, "ResearchJournal",
+                ), patch("history_audit.BackgroundAudit") as audit, patch.object(online_node, "ResearchJournal",
                                 side_effect=RuntimeError("journal boundary")) as journal:
                     with self.assertRaisesRegex(RuntimeError, "journal boundary"):
                         online_node.main()
                 self.assertEqual(journal.call_args.kwargs["checkpoint"], expected)
+                self.assertEqual(audit.called, expected is not None)
                 self.assertEqual(journal.call_args.kwargs["checkpoint_interval"],
-                                 32 if expected is not None else 0)
+                                 60 if expected is not None else 0)
 
     def test_telemetry_resources_closed_on_journal_failure(self):
         # Keep a strong reference so CPython garbage collection cannot hide a leak.

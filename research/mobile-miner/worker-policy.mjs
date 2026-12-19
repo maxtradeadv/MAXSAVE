@@ -6,3 +6,13 @@ export async function proofPair(primary,secondary){
  if(pair[0].status!=="fulfilled")throw pair[0].reason;
  return {primary:pair[0].value,secondary:pair[1].status==="fulfilled"?pair[1].value:null};
 }
+
+// A proof worker has one message handler. Audit and mining must take turns.
+export function serialProof(prove){
+ let tail=Promise.resolve();
+ return (...args)=>{
+  const proof=tail.then(()=>prove(...args));
+  tail=proof.then(()=>{},()=>{});
+  return proof;
+ };
+}

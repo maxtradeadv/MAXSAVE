@@ -88,6 +88,7 @@ class ResearchJournal:
             self._replay(after,replay_progress)
             self.checkpoint_interval=checkpoint_interval
             self.last_checkpoint_sequence=0 if self.release_sequence else after
+            self.last_checkpoint_height=self.chain.entries[self.chain.tip].height
             self.maybe_checkpoint()
         except BaseException:
             self.db.close()
@@ -205,14 +206,18 @@ class ResearchJournal:
         try:
             seq=self.db.execute("SELECT COALESCE(MAX(seq),0) FROM lab_blocks").fetchone()[0]
             if seq<=self.last_checkpoint_sequence:return
-            if not force and seq-self.last_checkpoint_sequence<self.checkpoint_interval:return
+            height=self.chain.entries[self.chain.tip].height
+            crossed=height//self.checkpoint_interval > self.last_checkpoint_height//self.checkpoint_interval
+            if not force and not crossed and seq-self.last_checkpoint_sequence<self.checkpoint_interval:return
             # Save only after successful journal commit; failure is cache-only.
             self.save_checkpoint()
             self.last_checkpoint_sequence=seq
+            self.last_checkpoint_height=height
         except (sqlite3.Error,ValueError,TypeError,OverflowError,OSError):
             logging.getLogger(__name__).warning("Local checkpoint write failed; journal retained",exc_info=True)
             # Avoid retrying a failed expensive save for every subsequent block.
-            self.last_checkpoint_sequence=seq if 'seq' in locals() else self.last_checkpoint_sequence
+            if 'seq' in locals():self.last_checkpoint_sequence=seq
+            if 'height' in locals():self.last_checkpoint_height=height
 
     def close(self):
         self.db.close()
