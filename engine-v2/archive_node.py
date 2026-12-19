@@ -56,8 +56,10 @@ def stage(store, chain, frame, directory):
                         concat([first],(row[0] for row in rows)))
         # Discard only this follower's archived staging frames.
         db.execute("DELETE FROM spool WHERE height<=?",(h-720,))
-    if h%INTERVAL==0:
-        store.save(chain,candidate=True)
+    # 10,000 is not a multiple of 60. Commit the sealed archive slot and
+    # staging retention together even when a page straddles the boundary.
+    if h % INTERVAL == 0 or h % archive.SEGMENT == 0:
+        store.save(chain, candidate=h % INTERVAL == 0)
 
 
 def ingest(client, url, store, backend, directory, pages, segment=None):
@@ -175,7 +177,10 @@ def follow_once(client, store, backend, directory, pages):
     last_error = None
     for url in client.urls:
         try:
-            return ingest(client, url, store, backend, directory, pages)
+            # A malformed page can fail after staging its first frames.
+            # Roll back only the unsaved tail before trying another peer.
+            with store.db:
+                return ingest(client, url, store, backend, directory, pages)
         except (OSError, ValueError, KeyError, TypeError) as error:
             last_error = error
     raise ValueError("no usable archive source") from last_error

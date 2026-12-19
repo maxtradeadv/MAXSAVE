@@ -70,6 +70,7 @@ class Exchange(unittest.TestCase):
         from unittest.mock import patch
         from history_audit import AuditStore
         from archive_node import ingest, follow_once
+        import history_audit
         import base64
         rows = frames()[:735]
         class Source:
@@ -87,9 +88,18 @@ class Exchange(unittest.TestCase):
                     raise ValueError("unknown request")
         ids = [ONLINE_ANCHOR.hex()]+[ResearchHeader.decode(f[:120]).block_id.hex() for f in rows]
         directory = self.root/"archive"
-        with patch.object(archive,"SEGMENT",730), closing(AuditStore(self.root,bytes(32),bytes(32))) as store:
+        with patch.object(archive,"SEGMENT",730), patch.object(history_audit,"SEGMENT",730), closing(AuditStore(self.root,bytes(32),bytes(32))) as store:
             self.assertEqual(follow_once(Source(),store,oracle,directory,1).head.height,8)
+            class Partial(Source):
+                urls = ("broken", "peer")
+                def request(self, url, query):
+                    response = super().request(url, query)
+                    if url == "broken":
+                        response["blocks"][2]["id"] = "00"*32
+                    return response
+            self.assertEqual(follow_once(Partial(),store,oracle,directory,1).head.height,16)
             chain = ingest(Source(),"peer",store,oracle,directory,100)
+            self.assertEqual(store.load(oracle,"archive").head.height,730)
             self.assertEqual(chain.tip.hex(),ids[-1])
             self.assertEqual(store.load(oracle,"candidate").head.height,720)
             self.assertEqual(store.db.execute("SELECT count(*) FROM spool").fetchone()[0],725)
