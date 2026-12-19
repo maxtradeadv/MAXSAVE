@@ -168,6 +168,8 @@ class PeerConnection:
                         self.close()
                         raise TimeoutError("peer request deadline exceeded")
                     transport.socket = self.sock
+                    if public_only:
+                        transport.remote_ip = self.sock.getpeername()[0]
 
         self.connection = Connection(endpoint.hostname, endpoint.port, timeout=timeout)
         if public_only:
@@ -240,6 +242,7 @@ class PeerClient:
         self.cursors={u:0 for u in self.urls}
         self.resumed=set()
         self.verified_tips={}
+        self.policy = None
 
     def request(self,url,path,body=None):
         data=None if body is None else json.dumps(body,separators=(",",":")).encode("ascii")
@@ -351,11 +354,17 @@ class PeerClient:
             raw=base64.b64decode(data,validate=True)
             if not 120<=len(raw)<=65656:raise ValueError("branch length")
             header=ResearchHeader.decode(raw[:120])
-            if header.parent!=parent or header.block_id.hex()!=row["id"]:raise ValueError("branch linkage")
+            if header.parent!=parent or header.block_id.hex()!=row["id"]:
+                if self.policy:
+                    self.policy.invalid(url)
+                raise ValueError("branch linkage")
             journal.accept(raw[:120],raw[120:],local_time=now)
             parent=header.block_id
         if "checkpoint" in response and response.get("tip")==parent.hex():
             check_boundary(journal.chain,journal.chain._header_entry(parent),response)
+
+        if response.get("tip") == parent.hex():
+            return journal.chain._header_entry(parent)
 
     def recover_ancestors(self,journal,parent,now,budget):
         """Bounded hash-addressed backfill from configured sources only."""
@@ -416,9 +425,13 @@ class PeerClient:
         ancestor_budget=[16]
         for url in self.urls if only is None else (only,):
             self.verified_tips.pop(url, None)
+            if self.policy and self.policy.blocked(url):
+                continue
             try:
                 status=self.request(url,"status")
                 if status.get("genesis")!=self.genesis or status.get("emission_version")!=4 or status.get("database_ok") is not True:
+                    if self.policy and status.get("genesis") != self.genesis:
+                        self.policy.invalid(url)
                     raise ValueError("wrong peer network")
                 pending=self.prepare_verified_gateway(journal,url,status)
                 if status.get("branch_locator") is True:
@@ -458,7 +471,10 @@ class PeerClient:
                         raw=base64.b64decode(data,validate=True)
                         if not 120<=len(raw)<=65656: raise ValueError("invalid frame length")
                         header=ResearchHeader.decode(raw[:120])
-                        if header.block_id.hex()!=row["id"] or header.parent.hex()!=row["parent"]: raise ValueError("peer identity mismatch")
+                        if header.block_id.hex()!=row["id"] or header.parent.hex()!=row["parent"]:
+                            if self.policy:
+                                self.policy.invalid(url)
+                            raise ValueError("peer identity mismatch")
                         self.recover_ancestors(journal,header.parent,now,ancestor_budget)
                         journal.accept(raw[:120],raw[120:],local_time=now)
                         from pow_journal import ResearchJournal
@@ -467,6 +483,9 @@ class PeerClient:
                 if caught_up and self._verified_peer_tip(journal, status):
                     if {"local_tip", "local_height"} <= status.keys():
                         self.verified_tips[url] = bytes.fromhex(status["local_tip"])
+                        if self.policy:
+                            entry = journal.chain._header_entry(self.verified_tips[url])
+                            self.policy.validated(url, entry, journal.chain._header_entry(journal.chain.tip))
                     reachable += 1
             except (OSError,ValueError,KeyError,TypeError,AttributeError,RecursionError):
                 # Do not skip failed row. Other peers can supply missing ancestors.

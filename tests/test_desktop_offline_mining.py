@@ -39,6 +39,18 @@ def frame(header, payload, sequence):
             "data": base64.b64encode(header.encode() + payload).decode("ascii")}
 
 
+class TerminalAuditLog(unittest.TestCase):
+    def test_progress_retry_failure_and_unknown_labels(self):
+        output = StringIO()
+        with redirect_stdout(output):
+            for kind, message in (("bg", "verifikasi historis"), ("bg", "audit tertunda"),
+                                  ("bg", "validasi gagal"), ("other", "test")):
+                online_node.terminal_log(kind, message, lambda label, code: label)
+        self.assertEqual([line.split("] ", 1)[1].split() for line in output.getvalue().splitlines()],
+                         [["bg", "verifikasi", "historis"], ["bg", "audit", "tertunda"],
+                          ["bg", "validasi", "gagal"], ["other", "test"]])
+
+
 class DesktopOfflineMiningTest(unittest.TestCase):
     def setUp(self):
         discovery = patch.object(online_node.CommunityDiscovery, "poll", return_value=None)

@@ -12,6 +12,7 @@ import time
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from online_node import GENESIS, Verifier
 from chainstate_store import runtime_checkpoint
+from scripts.archive_transition import upgrade
 from history_audit import AuditStore, resume_slots
 from maxsave.local import wallet_writer
 from peer_v2 import PeerClient, MAX_PAGE
@@ -66,7 +67,19 @@ def resume_follower(store, backend):
     """Recover from the newest locally authenticated slot after a torn progress record."""
     slot, chain = next(resume_slots(store, backend, lambda _: None), (None, None))
     if slot == "progress":
-        return chain
+        if getattr(store, "_checked_startup", False):
+            return chain
+        # A valid but older progress blob must not displace a newer local checkpoint.
+        for fallback in ("candidate", "archive"):
+            try:
+                other = store.load(backend, fallback)
+            except (ValueError, TypeError, KeyError, zlib.error):
+                continue
+            if other and other.head.cumulative_work > chain.head.cumulative_work:
+                slot, chain = fallback, other
+        if slot == "progress":
+            store._checked_startup = True
+            return chain
     if chain is None:
         if (store.db.execute("SELECT 1 FROM slots LIMIT 1").fetchone()
                 or store.db.execute("SELECT 1 FROM spool LIMIT 1").fetchone()):
@@ -218,7 +231,9 @@ def recover_segment(client, cache, end, parent, tip):
     import zstandard as zstd
     archive.index_path(cache, end)
     last_error = None
-    for url in client.urls:
+    urls = tuple(client.urls)
+    start = (end // archive.SEGMENT - 1) % max(1, len(urls))
+    for url in urls[start:] + urls[:start]:
         try:
             try:
                 meta = archive.download(client, url, cache, end, parent, tip)
@@ -264,6 +279,7 @@ def run(a,backend):
             raise ValueError("supply a public archive peer or --discover")
         auth = runtime_checkpoint(a.root/"chainstate",a.native,True)
         with closing(AuditStore(directory,*auth)) as store:
+            upgrade(store, backend, a.native)
             return store.recover_snapshot(None, backend, discover=lambda: clients(a))
     if a.action in ("follow","recover","watch"):
         client = None if a.action == "watch" else clients(a)
@@ -277,6 +293,7 @@ def run(a,backend):
             cache = a.root/"downloads"
             segment = recover_segment(client, cache, a.end, block_id(a.parent), block_id(a.tip))
         with closing(AuditStore(directory,*auth,publish_dir=public)) as store:
+            upgrade(store, backend, a.native)
             if segment:
                 return ingest(client,client.urls[0],store,backend,public/"archive",a.pages,segment)
             if a.action=="follow":
