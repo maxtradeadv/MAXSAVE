@@ -47,7 +47,7 @@ class RollingTest(unittest.TestCase):
                 self.assertEqual(chain.context(chain.tip),other.context(other.tip))
                 chain = other
         self.assertEqual(chain.tip.hex(),read_release(node.GENESIS)["tip"])
-        self.assertEqual(chain.head.state.issued,1325221237483)
+        self.assertEqual(chain.head.state.issued,1345976528245)
         self.assertLess(len(chain.entries),2200)
         self.assertEqual(sum(e.state is not None for e in chain.entries.values()),1)
         with self.assertRaises(ValueError):
@@ -133,6 +133,9 @@ class RollingTest(unittest.TestCase):
             self.assertEqual(run(chain),225)
             self.assertEqual(store.load(oracle,"archive").head.height,200)
             self.assertEqual(store.db.execute("SELECT count(*) FROM slots").fetchone()[0],3)
+            self.assertEqual(store.load(oracle,"candidate").head.height,180)
+            store.db.execute("UPDATE slots SET data=zeroblob(99) WHERE name='progress'")
+            self.assertEqual(run(chain),25)  # archive 200 beats the older candidate
             store.db.execute("UPDATE slots SET data=zeroblob(99) WHERE name!='archive'")
             self.assertEqual(run(chain),25)
             raw = bytearray(self.frames[199][:120])

@@ -12,7 +12,7 @@ import time
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from online_node import GENESIS, Verifier
 from chainstate_store import runtime_checkpoint
-from history_audit import AuditStore
+from history_audit import AuditStore, resume_slots
 from maxsave.local import wallet_writer
 from peer_v2 import PeerClient, MAX_PAGE
 from rolling_state import LinearAudit, canonical, INTERVAL, block_id, encode, seal, resume, LIMIT
@@ -56,14 +56,40 @@ def stage(store, chain, frame, directory):
                         concat([first],(row[0] for row in rows)))
         # Discard only this follower's archived staging frames.
         db.execute("DELETE FROM spool WHERE height<=?",(h-720,))
-    if h%INTERVAL==0:
-        store.save(chain,candidate=True)
+    # 10,000 is not a multiple of 60. Commit the sealed archive slot and
+    # staging retention together even when a page straddles the boundary.
+    if h % INTERVAL == 0 or h % archive.SEGMENT == 0:
+        store.save(chain, candidate=h % INTERVAL == 0)
+
+
+def resume_follower(store, backend):
+    """Recover from the newest locally authenticated slot after a torn progress record."""
+    slot, chain = next(resume_slots(store, backend, lambda _: None), (None, None))
+    if slot == "progress":
+        return chain
+    if chain is None:
+        if (store.db.execute("SELECT 1 FROM slots LIMIT 1").fetchone()
+                or store.db.execute("SELECT 1 FROM spool LIMIT 1").fetchone()):
+            raise ValueError("no authenticated archive progress")
+        return LinearAudit(backend)
+    # Discard only staging frames beyond authenticated progress. Never touch the miner journal.
+    # Refuse a partial segment that cannot be reconstructed from the remaining spool.
+    height = chain.head.height
+    start = height - height % archive.SEGMENT
+    count, = store.db.execute("SELECT count(*) FROM spool WHERE height>? AND height<=?",
+                              (start, height)).fetchone()
+    if count != height - start:
+        raise ValueError("incomplete local archive staging")
+    with store.db:
+        store.db.execute("DELETE FROM spool WHERE height>?", (height,))
+        store.save(chain)
+    return chain
 
 
 def ingest(client, url, store, backend, directory, pages, segment=None):
     """Independent archival follower, never seeded from a public checkpoint."""
     store.db.execute("CREATE TABLE IF NOT EXISTS spool(height INTEGER PRIMARY KEY, frame BLOB)")
-    chain = store.load(backend) or LinearAudit(backend)
+    chain = resume_follower(store, backend)
     if segment:
         path,meta = segment
         if not meta["start"]-1<=chain.head.height<meta["end"]:
@@ -175,7 +201,10 @@ def follow_once(client, store, backend, directory, pages):
     last_error = None
     for url in client.urls:
         try:
-            return ingest(client, url, store, backend, directory, pages)
+            # A malformed page can fail after staging its first frames.
+            # Roll back only the unsaved tail before trying another peer.
+            with store.db:
+                return ingest(client, url, store, backend, directory, pages)
         except (OSError, ValueError, KeyError, TypeError) as error:
             last_error = error
     raise ValueError("no usable archive source") from last_error

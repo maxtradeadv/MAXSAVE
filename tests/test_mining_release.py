@@ -39,14 +39,14 @@ class ReleaseTest(unittest.TestCase):
                         self.assertTrue(client.sync_coin(journal))
                     self.assertEqual(journal.chain.tip.hex(),data["tip"])
                     tip=journal.chain.entries[journal.chain.tip]
-                    self.assertEqual(tip.height,3017)
-                    self.assertEqual(tip.state.issued,1325221237483)
+                    self.assertEqual(tip.height,3060)
+                    self.assertEqual(tip.state.issued,1345976528245)
                     self.assertEqual(journal.chain.ancestor(journal.chain.tip,0).block_id,node.GENESIS)
                     self.assertFalse(journal.pending_delivery())
                     self.assertEqual(len(calls),3)
                     calls.clear()
                     if attempt:self.assertGreater(journal.restored_sequence,0)
-                    if attempt==2:self.assertEqual(journal.release_sequence,3163)
+                    if attempt==2:self.assertEqual(journal.release_sequence,3206)
 
     def test_post_release_validation_and_newer_local_boundary(self):
         import base64
@@ -67,28 +67,28 @@ class ReleaseTest(unittest.TestCase):
                 target,_=db.chain.context(tip.block_id)
                 payload=node.encode_payload("a"*64,0,[])
                 header=node.ResearchHeader(tip.block_id,sha256(payload).digest(),target,tip.timestamp+60,0)
-                new=dict(seq=3161,id=header.block_id.hex(),parent=tip.block_id.hex(),
+                new=dict(seq=3204,id=header.block_id.hex(),parent=tip.block_id.hex(),
                          data=base64.b64encode(header.encode()+payload).decode("ascii"))
-                prev=dict(seq=3160,id=snapshot["lastId"],parent=snapshot["entries"][3159][1],
-                          data=snapshot["frames"][3159])
+                prev=dict(seq=3203,id=snapshot["lastId"],parent=snapshot["entries"][3202][1],
+                          data=snapshot["frames"][3202])
                 def read(path):
                     if path=="status":
                         return dict(genesis=node.GENESIS.hex(),database_ok=True,token_required=False,
-                                    emission_version=4,cached_blocks=3161)
-                    return {"blocks":{"blocks?after=3159":[prev,new],"blocks?after=3160":[new],
-                                      "blocks?after=3161":[]}[path]}
+                                    emission_version=4,cached_blocks=3204)
+                    return {"blocks":{"blocks?after=3202":[prev,new],"blocks?after=3203":[new],
+                                      "blocks?after=3204":[]}[path]}
                 miner=node.CloudMinerRelay(node.URL)
                 with patch.object(miner,"get",side_effect=read) as get:
                     self.assertTrue(miner.sync_coin(db))
                     self.assertEqual([c.args[0] for c in get.call_args_list],
-                                     ["status","blocks?after=3159","blocks?after=3161"])
+                                     ["status","blocks?after=3202","blocks?after=3204"])
                 self.assertEqual(calls,[header.encode()])
                 self.assertEqual(db.chain.tip,header.block_id)
             with open_db() as db:
                 miner=node.CloudMinerRelay(node.URL)
                 with patch.object(miner,"get",side_effect=read) as get:
                     self.assertTrue(miner.sync_coin(db))
-                    self.assertEqual(get.call_args_list[1].args[0],"blocks?after=3160")
+                    self.assertEqual(get.call_args_list[1].args[0],"blocks?after=3203")
                 self.assertEqual(calls,[header.encode()])
                 self.assertEqual(db.chain.tip,header.block_id)
             with ResearchJournal(Path(d)/"journal.db",node.GENESIS,node.GENESIS_TIME,
@@ -101,14 +101,14 @@ class ReleaseTest(unittest.TestCase):
     def test_backup_bootstraps_at_its_own_boundary(self):
         data=release.read_release(node.GENESIS)
         idx=data["backupOrder"][-1]
-        row=dict(seq=3163,id=data["tip"],parent=data["entries"][idx][1],data=data["frames"][idx])
+        row=dict(seq=3206,id=data["tip"],parent=data["entries"][idx][1],data=data["frames"][idx])
         def request(url,path):
             self.assertEqual(url,node.PUBLIC_BACKUP_URL)
             if path=="status":
                 return dict(genesis=node.GENESIS.hex(),database_ok=True,emission_version=4,
-                            journal_sequence=3163,local_tip=data["tip"],local_height=3017)
-            if path=="blocks?after=3162":return {"blocks":[row]}
-            if path=="blocks?after=3163":return {"blocks":[]}
+                            journal_sequence=3206,local_tip=data["tip"],local_height=3060)
+            if path=="blocks?after=3205":return {"blocks":[row]}
+            if path=="blocks?after=3206":return {"blocks":[]}
             self.fail(path)
         with tempfile.TemporaryDirectory() as d, ResearchJournal(
                 Path(d)/"journal.db",node.GENESIS,node.GENESIS_TIME,node.INITIAL_TARGET,
@@ -119,7 +119,7 @@ class ReleaseTest(unittest.TestCase):
                 self.assertEqual(node.PeerClient.sync(client,db,0,only=node.PUBLIC_BACKUP_URL),1)
             self.assertEqual(db.chain.tip.hex(),data["tip"])
             self.assertEqual(client.cursors[node.URL],0)
-            self.assertEqual(db.load_peer_progress(node.PUBLIC_BACKUP_URL)[0],3163)
+            self.assertEqual(db.load_peer_progress(node.PUBLIC_BACKUP_URL)[0],3206)
 
     def test_partial_local_journal_after_build_change(self):
         import base64
