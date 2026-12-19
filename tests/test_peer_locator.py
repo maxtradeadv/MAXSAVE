@@ -59,11 +59,19 @@ class LocatorTest(unittest.TestCase):
                             self.assertEqual(page["checkpoint"],expected)
                             self.assertTrue(client._verified_peer_tip(journal,status))
                             self.assertIn(ids[boundary],client.branch_locator(journal))
+                    self.assertEqual(status["block_page_limit"],60)
+                    self.assertEqual(len(client.request(url,"blocks?after=0")["blocks"]),8)
+                    with ResearchJournal(Path(tmp)/"catchup.db",node.GENESIS,node.GENESIS_TIME,
+                            node.INITIAL_TARGET,oracle,pow_limit=node.POW_LIMIT,disk_index=True) as dst:
+                        # Two large pages, one last block and one end-of-journal read.
+                        self.assertEqual(client.sync(dst,2**32,max_pages=4),1)
+                        self.assertEqual(dst.chain.tip,journal.chain.tip)
+                        self.assertEqual(client.cursors[url],121)
                     for bad in (None,dict(expected,id=ids[119]),dict(expected,height=60),
                                 dict(expected,height=120.0)):
                         with self.assertRaises(ValueError):
                             client._verified_peer_tip(journal,dict(status,checkpoint=bad))
-                    self.assertEqual(client.cursors[url],0)
+                    self.assertEqual(client.cursors[url],121)
                 finally:
                     service.shutdown()
                     thread.join()

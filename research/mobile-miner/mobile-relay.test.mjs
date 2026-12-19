@@ -264,11 +264,13 @@ test("public telemetry failure cannot intercept existing iMac mining and payment
   const primary=await relay.fetch(request("/api/v2/status"),isolated);
   assert.equal(primary.status,503);
   assert.equal(primary.headers.get("X-MAXSAVE-Backup-Route"),"/backup/api/v2/");
-  const routes=[["/api/v2/status","GET"],["/api/v2/blocks?after=0","GET"],["/api/v2/blocks","POST"],["/api/v2/mempool","GET"],["/api/v2/mempool","POST"],["/api/v2/branch?id="+"1".repeat(64),"GET"],["/api/v2/block?id="+"2".repeat(64),"GET"]];
+  const routes=[["/api/v2/status","GET"],["/api/v2/blocks?after=0","GET"],["/api/v2/blocks?after=9&limit=60","GET"],["/api/v2/blocks","POST"],["/api/v2/mempool","GET"],["/api/v2/mempool","POST"],["/api/v2/branch?id="+"1".repeat(64),"GET"],["/api/v2/block?id="+"2".repeat(64),"GET"]];
   for(const [route,method] of routes){
    const response=await relay.fetch(request("/backup"+route,{method,...(method==="POST"?{body:"{}"}:{})}),isolated);
    assert.equal(response.status,200);
   }
+  for(const path of ["blocks?after=0&limit=61","blocks?after=0&limit=60&extra=1","mempool?after=0&limit=60"])
+   assert.equal((await relay.fetch(request("/backup/api/v2/"+path),isolated)).status,400);
   assert.deepEqual(requests,routes.map(([path,method])=>({path,method,authorization:"Bearer "+token})));
   assert.equal((await relay.fetch(request("/backup/api/v2/status"),{...isolated,IMAC_RELAY_TOKEN:undefined})).status,503);
   assert.equal(requests.length,routes.length);

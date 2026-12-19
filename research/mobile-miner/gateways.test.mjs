@@ -280,3 +280,41 @@ test("release bootstrap selects the cursor before the first page and retains new
  }
  assert.deepEqual(paths,["/api/v2/status","/api/v2/blocks?after=3160","/api/v2/status","/api/v2/blocks?after=3175"]);
 });
+
+test("catch-up negotiates only bounded pages, downgrades old bridges and never jumps the cursor",async t=>{
+ const original=globalThis.fetch;
+ t.after(()=>{globalThis.fetch=original;});
+ for(const mode of ["legacy","bridge","bulk","oversize"]){
+  let cursor=0,requests=0,rejected=0;
+  const client=createGatewayClient(["/api/v2/"],{genesis:()=>"test",cursor:()=>cursor,
+   signal:new AbortController().signal,check(){},prepareResume:async()=>{}});
+  globalThis.fetch=async url=>{
+   if(url.endsWith("status"))return Response.json({database_ok:true,genesis:"test",
+    emission_version:4,cached_blocks:1000,block_page_limit:mode==="legacy"?undefined:60});
+   const params=new URL(url,"https://test.example").searchParams;
+   assert.equal(Number(params.get("after")),cursor);
+   const large=params.has("limit");
+   if(large){
+    assert.equal(params.get("limit"),"60");
+    assert.notEqual(mode,"legacy");
+    if(mode==="bridge"){rejected++;return new Response(null,{status:400});}
+   }
+   requests++;
+   const n=Math.min(mode==="oversize"?61:large?60:8,1000-cursor);
+   return Response.json({blocks:Array.from({length:n},(_,i)=>({seq:cursor+i+1}))});
+  };
+  if(mode==="oversize"){
+   await assert.rejects(client.api("blocks"),/Invalid relay page/);
+   assert.equal(cursor,0);
+   continue;
+  }
+  while(cursor<1000){
+   const {blocks}=await client.api("blocks");
+   assert.ok(blocks.length);
+   for(const row of blocks)assert.equal(row.seq,++cursor);
+  }
+  assert.equal(requests,mode==="bulk"?17:125);
+  assert.equal(rejected,mode==="bridge"?1:0);
+  assert.deepEqual((await client.api("blocks")).blocks,[]);
+ }
+});

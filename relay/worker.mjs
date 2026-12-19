@@ -138,7 +138,7 @@ export class DiscoveryRelay {
     const url=new URL(request.url);
     if(url.pathname==="/api/v2/status"){
       const count=onlineFrameCount(this.ctx.storage.sql);
-      return json({service:"MAXSAVE Online",genesis:await onlineGenesis(),database_ok:true,token_required:false,cached_blocks:count,ledger_authority:false,pow:"RandomX v2",emission_version:4,target_seconds:60,cache_limit:MAX_ONLINE_CACHE,wallet_activation_height:walletUpgrade.activation_height});
+      return json({service:"MAXSAVE Online",genesis:await onlineGenesis(),database_ok:true,token_required:false,cached_blocks:count,ledger_authority:false,pow:"RandomX v2",emission_version:4,target_seconds:60,cache_limit:MAX_ONLINE_CACHE,block_page_limit:60,wallet_activation_height:walletUpgrade.activation_height});
     }
     if(url.pathname==="/api/v2/mempool"){
       const sql=this.ctx.storage.sql;
@@ -198,7 +198,15 @@ export class DiscoveryRelay {
       }
       const after=url.searchParams.get("after")||"0";
       if(!/^\d{1,15}$/.test(after))return json({error:"invalid cursor"},400);
-      return json({validated_ledger:false,blocks:sql.exec("SELECT seq,id,parent,data FROM cache WHERE seq>? ORDER BY seq LIMIT 8",Number(after)).toArray()});
+      const limit=url.searchParams.get("limit")==="60"?60:8;
+      const blocks=[];
+      let size=0;
+      for(const row of sql.exec("SELECT seq,id,parent,data FROM cache WHERE seq>? ORDER BY seq LIMIT ?",Number(after),limit)){
+        size+=JSON.stringify(row).length+1;
+        if(size>790000)break;
+        blocks.push(row);
+      }
+      return json({validated_ledger:false,blocks});
     }
     if(url.pathname==="/api/status") {
       try {

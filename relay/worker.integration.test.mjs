@@ -75,9 +75,10 @@ test("online relay accepts 4096 frames and serves them when full", async () => {
       const header = Buffer.alloc(120);
       header.write("MSVPOW02");
       Buffer.from(parent, "hex").copy(header, 8);
-      payloadDigest.copy(header, 40);
+      const payload=seq>100&&seq<=112?Buffer.alloc(65536):Buffer.alloc(0);
+      (payload.length?sha(payload):payloadDigest).copy(header, 40);
       header.writeUInt32BE(seq, 116);
-      const body = JSON.stringify({genesis, emission_version: 4, data: header.toString("base64")});
+      const body = JSON.stringify({genesis, emission_version: 4, data: Buffer.concat([header,payload]).toString("base64")});
       const response = await post(body);
       const result = await response.json();
       if (seq === 4097) {
@@ -103,8 +104,20 @@ test("online relay accepts 4096 frames and serves them when full", async () => {
     const status = await (await mf.dispatchFetch(base + "status")).json();
     assert.equal(status.cache_limit, 4096);
     assert.equal(status.cached_blocks, 4096);
+    const large=await (await mf.dispatchFetch(base+"blocks?after=100&limit=60")).text();
+    assert.ok(Buffer.byteLength(large)<800000);
+    const clipped=JSON.parse(large).blocks;
+    assert.ok(clipped.length>=8&&clipped.length<12);
+    const next=await (await mf.dispatchFetch(base+"blocks?after="+clipped.at(-1).seq+"&limit=60")).json();
+    assert.equal(next.blocks[0].seq,101+clipped.length);
     const oldBoundary = await (await mf.dispatchFetch(base + "blocks?after=1024")).json();
     assert.equal(oldBoundary.blocks[0].seq, 1025);
+    assert.equal(oldBoundary.blocks.length,8);
+    assert.equal(status.block_page_limit,60);
+    const bulk=await (await mf.dispatchFetch(base+"blocks?after=1024&limit=60")).json();
+    assert.deepEqual(bulk.blocks.map(row=>row.seq),Array.from({length:60},(_,i)=>1025+i));
+    const oversized=await (await mf.dispatchFetch(base+"blocks?after=1024&limit=6000")).json();
+    assert.equal(oversized.blocks.length,8);
     const tail = await (await mf.dispatchFetch(base + "blocks?after=4095")).json();
     assert.deepEqual(tail.blocks.map(({seq, id}) => ({seq, id})), [{seq: 4096, id: parent}]);
     const end = await (await mf.dispatchFetch(base + "blocks?after=4096")).json();

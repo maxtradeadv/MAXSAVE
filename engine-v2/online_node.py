@@ -9,7 +9,7 @@ from hashlib import sha256
 if not getattr(sys,"frozen",False):sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from pow_header_candidate import ResearchHeader
 from pow_journal import ResearchJournal
-from peer_v2 import PeerClient, PUBLIC_BACKUP_URL
+from peer_v2 import PeerClient, PUBLIC_BACKUP_URL, MAX_PAGE, blocks_route, page_limit
 from peer_discovery import bootstrap_peers, CommunityDiscovery
 from randomx_native_session import NativeSession, RECOVERABLE_NATIVE_ERRORS
 from mining_scheduler import MiningScheduler
@@ -282,11 +282,17 @@ class CloudMinerRelay(PeerClient):
                 return False
         next_report = time.monotonic() + 5
         while True:
-            page = self.get("blocks?after=" + str(self.cursors[self.url]))
+            limit = page_limit(status,count,self.cursors[self.url])
+            try:
+                page = self.get(blocks_route(self.cursors[self.url],limit))
+            except urllib.error.HTTPError as error:
+                if limit==MAX_PAGE or error.code!=400:raise
+                status=dict(status,block_page_limit=MAX_PAGE)
+                continue
             if page is None:
                 return False
             rows = page["blocks"]
-            if not isinstance(rows, list) or len(rows) > 8:
+            if not isinstance(rows, list) or len(rows) > limit:
                 raise ValueError("invalid Coin relay page")
             if not rows:
                 break

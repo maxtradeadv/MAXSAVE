@@ -75,7 +75,7 @@ export async function requestGateway(base, path, {body, signal, genesis, verifie
 // Never load arbitrary peer URLs from browser storage.
 export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,onSwitch,onRetry,onFailover,health,prepareResume}) {
  const gateways=gatewayBases(values);
- let index=0, verified=false;
+ let index=0, verified=false, catchupUntil=0;
  const base=()=>gateways[index];
  let failedPrimaryAt=0;
  const hintKey=()=>"maxsave-relay-v1:"+genesis();
@@ -97,7 +97,7 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
    failedPrimaryAt=0;
   }catch{}
  }
- function select(next){index=next;verified=false;return onSwitch();}
+ function select(next){index=next;verified=false;catchupUntil=0;return onSwitch();}
  async function tryBackup(){
   const backup=gateways.indexOf("/backup/api/v2/");
   if(base()!=="/api/v2/"||backup===-1)return false;
@@ -115,7 +115,7 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
    signal.addEventListener("abort",abort,{once:true});
    if(signal.aborted)abort();
    const timeout=retry?15000:base()==="/backup/api/v2/"?10000:4000;
-   let timer=setTimeout(abort,timeout);
+   let timer=setTimeout(abort,timeout),bulk=false;
    try{
     if(!verified&&prepareResume&&path==="blocks"&&!body){
      const status=await requestGateway(base(),"status",{
@@ -123,18 +123,26 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
       announceBackup:()=>{if(gateways.length===1)gateways.push("/backup/api/v2/");}
      });
      clearTimeout(timer);
+     const count=status.journal_sequence??status.cached_blocks;
+     catchupUntil=status.block_page_limit===60&&Number.isSafeInteger(count)?count:0;
      await prepareResume(base(),status);
      check();
      timer=setTimeout(abort,timeout);
     }
-    const route=path==="blocks"&&!body?path+"?after="+cursor():path;
-    return await requestGateway(base(),route,{
+    const reading=path==="blocks"&&!body;
+    const after=reading?cursor():0;
+    bulk=reading&&catchupUntil-after>8;
+    const route=reading?path+"?after="+after+(bulk?"&limit=60":""):path;
+    const result=await requestGateway(base(),route,{
      body,signal:controller.signal,genesis:genesis(),verified,
      markVerified:()=>{verified=true;},
      announceBackup:()=>{if(gateways.length===1)gateways.push("/backup/api/v2/");},
     });
+    if(reading&&result?.blocks?.length>(bulk?60:8))throw Error("Invalid relay page");
+    return result;
    }catch(error){
     check();
+    if(bulk&&error.status===400){catchupUntil=0;continue;}
     const retryable=error instanceof TypeError||error.name==="AbortError";
     const relayFull=path==="blocks"&&!!body&&error.status===507;
     const alternate=gateways.length>1&&(error.name==="SyntaxError"||!verified||relayFull);

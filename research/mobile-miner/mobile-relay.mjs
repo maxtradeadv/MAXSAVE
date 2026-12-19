@@ -54,6 +54,7 @@ async function forward(request, env, url, path, backup) {
  const validQuery = route === "branch" ? branchQuery.test(url.search)
   : route === "block" ? blockQuery.test(url.search)
   : route === "monitor-history" ? /^\?period=(?:1h|3h|24h|7d|30d|all)(?:&wallet=[0-9a-f]{64})?$/.test(url.search)
+  : route === "blocks" && !write ? !url.search || /^\?after=[0-9]{1,15}(&limit=60)?$/.test(url.search)
   : !url.search || (!write && route !== "status" && route !== "monitor-stats" && route !== "peers" && /^\?after=[0-9]{1,15}$/.test(url.search));
  if (backup && !validQuery) {
   return new Response("Invalid cursor",{status:400});
