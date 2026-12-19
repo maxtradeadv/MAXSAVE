@@ -114,6 +114,23 @@ Perubahan proof atau ledger yang terdeteksi menghentikan sesi dan menandai
 rilis tersebut di localStorage. Jika API penyimpanan diblokir, penanda
 mungkin tidak bertahan setelah tab ditutup.
 
+### Pemulihan audit otomatis di browser
+
+Mulai versi ini, setiap kali audit menyimpan progres, IndexedDB menyimpan
+satu bukti kecil dalam transaksi yang sama. Bukti mencatat ID blok, status
+penyelesaian, dan salinan tag HMAC audit. Jika rekaman audit utama rusak
+atau hilang, browser mencari blok itu di cabang aktif lokal dan menyusun
+ulang ledger serta konteks header dari riwayat yang sudah tersedia.
+Browser memeriksa hasilnya memakai tag asli sebelum memulihkan progres.
+Ia tidak menandatangani ulang saldo dari relay untuk membenarkannya.
+
+Pemulihan ini tidak memerlukan permintaan tambahan ke Cloudflare atau
+peer. Audit yang belum selesai tetap memerlukan blok rilis untuk sisa
+riwayat. Jika kunci, versi pemeriksa, cabang, atau isi ledger tidak cocok,
+bukti tidak dipakai dan audit dapat dimulai ulang. Menghapus seluruh data
+situs juga menghapus kunci dan bukti. Rekaman lama yang masih valid tetap
+dapat digunakan dan mendapat bukti pada penyimpanan audit selanjutnya.
+
 ## Arsip peer
 
 Gunakan direktori terpisah dari miner aktif. Setel ROOT ke direktori
@@ -178,4 +195,4 @@ Jika snapshot di peer sudah berganti, bukti lokal hilang atau rusak, atau
 perangkat belum pernah mengaudit batas itu, lanjutkan audit biasa dari
 data lokal yang valid. Perangkat baru tidak dapat mengesahkan saldo hanya
 dari hash blok atau klaim peer. Pemulihan ini tidak mempercepat sinkronisasi
-pertama perangkat baru dan belum tersedia di browser.
+pertama perangkat baru. Browser memakai pemulihan lokal yang dijelaskan di atas.
