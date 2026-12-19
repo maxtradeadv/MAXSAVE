@@ -116,6 +116,9 @@ def ingest(client, url, store, backend, directory, pages, segment=None):
 
 
 def clients(a):
+    if getattr(a, "local_relay", False):
+        # Only this fixed, explicit loopback route may use HTTP.
+        return PeerClient(["http://127.0.0.1:18444/api/v2/"], GENESIS)
     if a.peer:
         return PeerClient(a.peer,GENESIS,public_only=True)
     from peer_discovery import CommunityDiscovery
@@ -228,6 +231,27 @@ def recover_segment(client, cache, end, parent, tip):
     raise ValueError("no peer supplied the requested archive segment") from last_error
 
 
+def watch(a, store, backend, directory):
+    automatic = not a.peer and not getattr(a, "local_relay", False)
+    client = None if automatic else clients(a)
+    while True:
+        if automatic:
+            try:
+                client = clients(a)
+            except (OSError, ValueError) as error:
+                if client is None:
+                    print("archive ·", error, "· retry in 60s · on iMac use --local-relay", flush=True)
+                    time.sleep(60)
+                    continue
+                print("archive · discovery unavailable · keeping previous peers", flush=True)
+        try:
+            chain = follow_once(client, store, backend, directory, a.pages)
+            print("archive", chain.head.height, chain.tip.hex(), flush=True)
+        except ValueError as error:
+            print("archive paused:", error, "· retry in 60s", flush=True)
+        time.sleep(60)
+
+
 def run(a,backend):
     public = a.root/"public-rolling"
     if a.action=="restore-audit":
@@ -242,7 +266,7 @@ def run(a,backend):
         with closing(AuditStore(directory,*auth)) as store:
             return store.recover_snapshot(None, backend, discover=lambda: clients(a))
     if a.action in ("follow","recover","watch"):
-        client = clients(a)
+        client = None if a.action == "watch" else clients(a)
         directory = a.root/"archive-audit"
         directory.mkdir(exist_ok=True,mode=0o700)
         auth = runtime_checkpoint(a.root/"chainstate",a.native,True)
@@ -257,18 +281,7 @@ def run(a,backend):
                 return ingest(client,client.urls[0],store,backend,public/"archive",a.pages,segment)
             if a.action=="follow":
                 return follow_once(client,store,backend,public/"archive",a.pages)
-            while True:
-                try:
-                    chain = follow_once(client,store,backend,public/"archive",a.pages)
-                    print("archive",chain.head.height,chain.tip.hex(),flush=True)
-                except ValueError as error:
-                    print("archive paused:",error,flush=True)
-                time.sleep(60)
-                if not a.peer:
-                    try:
-                        client = clients(a)
-                    except (OSError, ValueError):
-                        pass
+            return watch(a, store, backend, public/"archive")
     raise ValueError("unknown archive action")
 
 
@@ -279,6 +292,8 @@ def main():
     p.add_argument("--native",type=Path,required=True)
     sources = p.add_mutually_exclusive_group()
     sources.add_argument("--peer",action="append")
+    sources.add_argument("--local-relay", action="store_true",
+                         help="read the iMac branch API at 127.0.0.1:18444 (follow/watch only)")
     sources.add_argument("--discover",action="store_true",
                          help="allow community peer discovery for audit recovery")
     p.add_argument("--end",type=int)
@@ -286,6 +301,8 @@ def main():
     p.add_argument("--tip")
     p.add_argument("--pages",type=int,default=16)
     a = p.parse_args()
+    if a.local_relay and a.action not in ("follow", "watch"):
+        p.error("--local-relay is for follow/watch only")
     if not 1<=a.pages<=4096:
         p.error("pages must be 1..4096")
     with wallet_writer(a.root), Verifier(a.native) as backend:
