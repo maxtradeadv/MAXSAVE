@@ -153,3 +153,42 @@ class ReleaseTest(unittest.TestCase):
         self.assertIsNone(release.read_release(bytes(32)))
         with patch.object(release,"PIN","0"*64):
             self.assertIsNone(release.read_release(node.GENESIS))
+
+    def test_coin_batched_catchup_verifies_every_frame_and_stops_at_gap(self):
+        import base64
+        from test_rolling_audit import frames
+        from pow_header_candidate import ResearchHeader
+        rows=[]
+        for seq,frame in enumerate(frames()[:125],1):
+            header=ResearchHeader.decode(frame[:120])
+            rows.append(dict(seq=seq,id=header.block_id.hex(),parent=header.parent.hex(),
+                             data=base64.b64encode(frame).decode()))
+        for gap in (False,True):
+            calls=[]
+            paths=[]
+            def request(path):
+                if path=="status":
+                    return dict(genesis=node.GENESIS.hex(),database_ok=True,token_required=False,
+                                emission_version=4,cached_blocks=125,block_page_limit=60)
+                paths.append(path)
+                after=int(path.split("=")[1].split("&")[0])
+                page=rows[after:after+(60 if "&limit=60" in path else 8)]
+                if gap and after==0:page[10]=dict(page[10],seq=12)
+                return dict(blocks=page)
+            with tempfile.TemporaryDirectory() as root, ResearchJournal(
+                    Path(root)/"j",node.GENESIS,node.GENESIS_TIME,node.INITIAL_TARGET,
+                    lambda key,raw:calls.append(raw) or bytes(32),pow_limit=node.POW_LIMIT,
+                    disk_index=True) as journal:
+                miner=node.CloudMinerRelay(node.URL)
+                with patch.object(miner,"get",side_effect=request):
+                    if gap:
+                        with self.assertRaisesRegex(ValueError,"sequence gap"):
+                            miner.sync_coin(journal)
+                        self.assertEqual(miner.cursors[node.URL],0)
+                        self.assertEqual(len(calls),10)
+                    else:
+                        self.assertTrue(miner.sync_coin(journal))
+                        self.assertEqual(len(calls),125)
+                        self.assertEqual(paths,["blocks?after=0&limit=60","blocks?after=60&limit=60",
+                                                "blocks?after=120","blocks?after=125"])
+                        self.assertEqual(journal.chain.tip.hex(),rows[-1]["id"])

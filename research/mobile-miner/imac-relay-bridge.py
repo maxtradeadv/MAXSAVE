@@ -392,6 +392,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(405, b'{"error":"Method not allowed"}')
         if operation == "branch":
             valid_query = BRANCH_QUERY.fullmatch(url.query)
+        elif operation == "blocks" and self.command == "GET":
+            valid_query = not url.query or re.fullmatch(r"after=[0-9]{1,15}(&limit=60)?", url.query)
         elif operation == "block":
             valid_query = BLOCK_QUERY.fullmatch(url.query)
         elif operation == "monitor-history":

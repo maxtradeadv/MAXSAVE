@@ -196,3 +196,22 @@ perangkat belum pernah mengaudit batas itu, lanjutkan audit biasa dari
 data lokal yang valid. Perangkat baru tidak dapat mengesahkan saldo hanya
 dari hash blok atau klaim peer. Pemulihan ini tidak mempercepat sinkronisasi
 pertama perangkat baru. Browser memakai pemulihan lokal yang dijelaskan di atas.
+
+## Mengejar jurnal relay dengan halaman lebih besar
+
+Relay yang mendukungnya mengumumkan `block_page_limit: 60` lewat status.
+Saat tertinggal lebih dari delapan entri, klien dapat meminta
+`GET /api/v2/blocks?after=N&limit=60`. Permintaan lama tetap mendapat
+maksimal delapan entri. Jika bridge lama menolak parameter dengan HTTP
+400, klien mengulang dari posisi yang sama tanpa opsi tersebut.
+
+Server membatasi ukuran halaman di bawah 800.000 byte. Respons pendek
+tetap dapat memiliki kelanjutan. Klien mengikuti nomor urut aktual dan
+meminta halaman berikutnya sampai mendapat halaman kosong. Setiap blok
+tetap melalui pemeriksaan lokal. Angka 60 di sini adalah batas jumlah
+entri per permintaan, terpisah dari jadwal checkpoint tinggi rantai aktif.
+
+Simulasi gateway untuk 1.000 entri kecil membutuhkan 17 halaman data
+dibanding 125 halaman lama, tanpa menghitung pemeriksaan status, batas
+checkpoint, dan halaman kosong terakhir. Jumlah pembacaan baris database
+dan biaya pemeriksaan RandomX tidak otomatis turun dengan rasio yang sama.

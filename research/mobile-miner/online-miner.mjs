@@ -327,7 +327,7 @@ async function run(state,address){
    check();
    const result=await api("blocks",undefined,{retry:false});
    if(result===null){finishSync(false);return false;}
-   if(!Array.isArray(result.blocks)||result.blocks.length>8)throw Error("Invalid relay page");
+   if(!Array.isArray(result.blocks)||result.blocks.length>60)throw Error("Invalid relay page");
    if(checkBoundary){
     const matches=await matchesBoundary(chain,cursor,lastId,result.blocks[0]);
     check();checkBoundary=false;

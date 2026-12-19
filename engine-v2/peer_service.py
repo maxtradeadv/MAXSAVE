@@ -10,7 +10,7 @@ import io
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit,parse_qs
 from pow_header_candidate import ResearchHeader
-from peer_v2 import branch_checkpoint
+from peer_v2 import branch_checkpoint, CATCHUP_PAGE, MAX_PAGE
 from maxsave.public_mempool import package_bytes,package_id,validated_packages
 
 # (listener-wide limit, per socket-source limit) in a 60-second window.
@@ -175,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(result)
             if u.path=="/api/v2/status":
                 tip=s.journal.chain.entries[s.journal.chain.tip]
-                return self.reply({**branch_checkpoint(s.journal.chain,tip),"genesis":s.genesis.hex(),"emission_version":4,"database_ok":True,"ledger_authority":False,"archive_complete":False,"branch_locator":True,"local_tip":tip.block_id.hex(),"local_height":tip.height,"journal_sequence":s.journal.db.execute("SELECT COALESCE(MAX(seq),0) FROM lab_blocks").fetchone()[0],"local_issued_atoms":str(tip.state.issued if tip.state else 0)})
+                return self.reply({**branch_checkpoint(s.journal.chain,tip),"genesis":s.genesis.hex(),"emission_version":4,"database_ok":True,"ledger_authority":False,"archive_complete":False,"branch_locator":True,"block_page_limit":CATCHUP_PAGE,"local_tip":tip.block_id.hex(),"local_height":tip.height,"journal_sequence":s.journal.db.execute("SELECT COALESCE(MAX(seq),0) FROM lab_blocks").fetchone()[0],"local_issued_atoms":str(tip.state.issued if tip.state else 0)})
             if u.path=="/api/v2/peers":
                 if u.query or s.discovery is None:return self.reply({"error":"not found"},404)
                 return self.reply(s.discovery.advertise())
@@ -270,7 +270,12 @@ class Handler(BaseHTTPRequestHandler):
             n=int(after)
             if u.path.endswith("/blocks"):
                 rows=[]
-                for seq,ident,raw,payload in s.journal.db.execute("SELECT seq,block_id,raw,payload FROM lab_blocks WHERE seq>? ORDER BY seq LIMIT 8",(n,)):
+                limit=CATCHUP_PAGE if q.get("limit")==[str(CATCHUP_PAGE)] else MAX_PAGE
+                size=0
+                for seq,ident,raw,payload in s.journal.db.execute("SELECT seq,block_id,raw,payload FROM lab_blocks WHERE seq>? ORDER BY seq LIMIT ?",(n,limit)):
+                    # Base64 plus conservative envelope, IDs and sequence overhead.
+                    size+=4*((len(raw)+len(payload)+2)//3)+256
+                    if size>790000:break
                     h=ResearchHeader.decode(raw)
                     if h.block_id!=ident:raise ValueError("journal identity")
                     rows.append({"seq":seq,"id":ident.hex(),"parent":h.parent.hex(),"data":base64.b64encode(raw+payload).decode("ascii")})

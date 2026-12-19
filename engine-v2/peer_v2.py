@@ -20,6 +20,20 @@ from pow_header_candidate import ResearchHeader
 from maxsave.public_mempool import package_bytes, package_id
 
 MAX_PAGE=8
+CATCHUP_PAGE=60
+
+
+def page_limit(status,count,cursor):
+    # A transport hint can change batching only, never advance the cursor.
+    if (status.get("block_page_limit")==CATCHUP_PAGE and type(count) is int
+            and count-cursor>MAX_PAGE):
+        return CATCHUP_PAGE
+    return MAX_PAGE
+
+
+def blocks_route(cursor,limit):
+    return "blocks?after="+str(cursor)+("&limit=60" if limit==CATCHUP_PAGE else "")
+
 CHECKPOINT_INTERVAL=60
 
 
@@ -415,8 +429,17 @@ class PeerClient:
                     self.cursors[url]=0
                 caught_up=False
                 for _ in range(max_pages):
-                    rows=self.request(url,"blocks?after="+str(self.cursors[url])).get("blocks")
-                    if not isinstance(rows,list) or len(rows)>MAX_PAGE: raise ValueError("invalid peer page")
+                    # Keep short polling budgets (including peer daemon) bounded to eight frames per read.
+                    limit=MAX_PAGE if max_pages<=2 else page_limit(status,advertised,self.cursors[url])
+                    try:
+                        rows=self.request(url,blocks_route(self.cursors[url],limit)).get("blocks")
+                    except HTTPError as error:
+                        if limit==MAX_PAGE or error.code!=400:raise
+                        # A legacy bridge may reject the new query parameter.
+                        status=dict(status,block_page_limit=MAX_PAGE)
+                        limit=MAX_PAGE
+                        rows=self.request(url,blocks_route(self.cursors[url],limit)).get("blocks")
+                    if not isinstance(rows,list) or len(rows)>limit: raise ValueError("invalid peer page")
                     # Cursor is transport metadata, never a statement of chain validity.
                     if not rows:
                         caught_up=not (type(advertised) is int and advertised>self.cursors[url])
