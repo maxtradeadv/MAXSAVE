@@ -55,7 +55,7 @@ export async function requestGateway(base, path, {body, signal, genesis, verifie
    announceBackup?.();
   }
   if (!response.ok) {
-   const retryable = [408,429,500,502,503,504].includes(response.status);
+   const retryable = [408,429,500,502,503,504,525].includes(response.status);
    const error = retryable ? new TypeError("HTTP " + response.status) : new Error("Relay HTTP " + response.status);
    error.status = response.status;
    throw error;
