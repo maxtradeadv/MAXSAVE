@@ -29,8 +29,44 @@ class LocatorTest(unittest.TestCase):
         self.assertLessEqual(len(heights), 12)
         self.assertEqual(heights[:3], [100_000, 99_999, 99_998])
         self.assertEqual(heights[-1], 0)
+        self.assertIn(99960,heights)
         self.assertTrue(all(a > b for a, b in zip(heights, heights[1:])))
         self.assertTrue(any(0 < height < 10_000 for height in heights))
+
+    def test_checkpoint_at_60_uses_local_ancestry_and_ignores_relay_sequence(self):
+        from test_rolling_audit import frames, oracle, node
+        with tempfile.TemporaryDirectory() as tmp, ResearchJournal(
+                Path(tmp)/"peer.db",node.GENESIS,node.GENESIS_TIME,node.INITIAL_TARGET,
+                oracle,pow_limit=node.POW_LIMIT,check_same_thread=False,disk_index=True) as journal:
+            with PeerService(("127.0.0.1",0),journal,node.GENESIS) as service:
+                thread=threading.Thread(target=service.serve_forever,daemon=True)
+                thread.start()
+                try:
+                    url="http://127.0.0.1:%d/api/v2/"%service.server_port
+                    client=PeerClient([url],node.GENESIS)
+                    ids=[node.GENESIS.hex()]
+                    for height,frame in enumerate(frames()[:121],1):
+                        block=journal.accept(frame[:120],frame[120:],local_time=2**32)
+                        ids.append(block.block_id.hex())
+                        if height==59:
+                            self.assertNotIn("checkpoint",client.request(url,"status"))
+                        if height in (60,119,120,121):
+                            boundary=height-height%60
+                            expected={"height":boundary,"id":ids[boundary]}
+                            status=client.request(url,"status")
+                            self.assertEqual(status["checkpoint"],expected)
+                            page=client.request(url,"branch?id="+ids[-1])
+                            self.assertEqual(page["checkpoint"],expected)
+                            self.assertTrue(client._verified_peer_tip(journal,status))
+                            self.assertIn(ids[boundary],client.branch_locator(journal))
+                    for bad in (None,dict(expected,id=ids[119]),dict(expected,height=60),
+                                dict(expected,height=120.0)):
+                        with self.assertRaises(ValueError):
+                            client._verified_peer_tip(journal,dict(status,checkpoint=bad))
+                    self.assertEqual(client.cursors[url],0)
+                finally:
+                    service.shutdown()
+                    thread.join()
 
     def test_common_ancestor_suffix_without_cursor_jump(self):
         genesis=sha256(b"locator-lab").digest()

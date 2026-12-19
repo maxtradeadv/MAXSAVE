@@ -13,6 +13,29 @@ Selama audit belum selesai, riwayat tersebut masih mengandalkan pin rilis. Jalan
 yang sama seperti miner. Untuk audit sensor dan arsip gunakan
 `python -m pip install -r requirements-rolling.txt`.
 
+## Penanda jaringan setiap 60 blok
+
+Peer native mengembalikan `checkpoint` dalam respons `/api/v2/status`
+dan `/api/v2/branch` mulai tinggi 60. Isinya `height` dan `id` (hash blok)
+pada kelipatan 60 terakhir di jalur aktif. Contohnya, untuk tip 4.017
+peer mengembalikan blok 3.960. Setelah reorganisasi, hash mengikuti
+cabang aktif saat permintaan diproses. Peer cukup membaca header maksimal
+59 langkah ke belakang. Tidak ada tabel baru, penulisan berkala ke
+Cloudflare, atau permintaan terpisah untuk penanda ini.
+
+Pencarian leluhur bersama di desktop dan browser memasukkan batas lokal
+terakhir di antara maksimal 12 ID, termasuk genesis. Jika cabang berbeda
+sesudah batas itu, peer dapat mengirim blok sesudah batas yang cocok.
+Saat tip yang diumumkan sudah tersedia secara lokal, klien memeriksa
+penanda pada cabang tersebut. ID yang salah tidak boleh dipakai untuk
+memajukan cursor. Peer lama yang tidak mengirim penanda tetap didukung.
+
+Penanda tidak membuktikan saldo, kelengkapan arsip, atau kerja kumulatif.
+Klien tidak memasukkan state jarak jauh dan tetap memeriksa blok tambahan.
+Perangkat baru masih memerlukan checkpoint rilis atau verifikasi dari
+genesis. Untuk menerima penanda melalui bridge iMac, proses peer di balik
+bridge juga perlu menjalankan versi yang mendukungnya.
+
 ## Pertumbuhan jurnal
 
 Miner desktop dan daemon peer memakai indeks SQLite. Batas bawaan 10.000
