@@ -125,8 +125,11 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
      clearTimeout(timer);
      const count=status.journal_sequence??status.cached_blocks;
      catchupUntil=status.block_page_limit===60&&Number.isSafeInteger(count)?count:0;
-     await prepareResume(base(),status);
+     const tail=await prepareResume(base(),status);
      check();
+     // Only the boundary was checked. Pass its suffix to normal frame validation.
+     if(tail?.base===base()&&tail.after===cursor()&&Array.isArray(tail.blocks)&&
+        tail.blocks.length>0&&tail.blocks.length<8)return {blocks:tail.blocks};
      timer=setTimeout(abort,timeout);
     }
     const reading=path==="blocks"&&!body;

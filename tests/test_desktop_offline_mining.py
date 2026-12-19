@@ -72,7 +72,7 @@ class DesktopOfflineMiningTest(unittest.TestCase):
                 self.assertEqual(run(journal,rows[:2]),[0,2])
             with open_db() as journal:
                 self.assertEqual(run(journal,rows,offline=True),[1])
-                self.assertEqual(run(journal,rows),[1,2,3])
+                self.assertEqual(run(journal,rows),[1,3])  # The boundary read already returned block 3.
                 self.assertFalse(journal.pending_delivery())
                 self.assertEqual(journal.chain.tip,third.block_id)
             with open_db() as journal:

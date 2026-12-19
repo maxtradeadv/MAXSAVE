@@ -303,6 +303,8 @@ class PeerClient:
                     row=rows[0]
                     if (isinstance(row,dict) and type(row.get("seq")) is int and row["seq"]==seq and row.get("id")==ident.hex() and row.get("parent")==ResearchHeader.decode(raw[:120]).parent.hex() and row.get("data")==base64.b64encode(raw).decode("ascii")):
                         self.cursors[url]=seq
+                        self.resumed.add(url)
+                        return rows[1:]
         self.resumed.add(url)
 
     def branch_locator(self,journal):
@@ -418,21 +420,25 @@ class PeerClient:
                 status=self.request(url,"status")
                 if status.get("genesis")!=self.genesis or status.get("emission_version")!=4 or status.get("database_ok") is not True:
                     raise ValueError("wrong peer network")
-                self.prepare_verified_gateway(journal,url,status)
+                pending=self.prepare_verified_gateway(journal,url,status)
                 if status.get("branch_locator") is True:
                     self.sync_branch(journal,url,now)
-                self._resume(journal,url)
+                pending=pending or self._resume(journal,url)
                 advertised=status.get("journal_sequence")
                 if type(advertised) is int and 0<=advertised<self.cursors[url]:
                     # A peer whose local archive shrank must not appear caught up.
                     # Sequence is untrusted transport metadata; replay validates every block.
                     self.cursors[url]=0
+                    pending=None
                 caught_up=False
                 for _ in range(max_pages):
                     # Keep short polling budgets (including peer daemon) bounded to eight frames per read.
                     limit=MAX_PAGE if max_pages<=2 else page_limit(status,advertised,self.cursors[url])
                     try:
-                        rows=self.request(url,blocks_route(self.cursors[url],limit)).get("blocks")
+                        if pending:
+                            rows,pending=pending,None
+                        else:
+                            rows=self.request(url,blocks_route(self.cursors[url],limit)).get("blocks")
                     except HTTPError as error:
                         if limit==MAX_PAGE or error.code!=400:raise
                         # A legacy bridge may reject the new query parameter.
