@@ -106,6 +106,7 @@ class PolicyTests(unittest.TestCase):
             self.assertIs(resume_follower(store, None), newer)
         store.save.assert_called_once_with(newer)
 
+    @patch.dict(sys.modules, {"zstandard": SimpleNamespace(ZstdError=RuntimeError)})
     def test_segment_rotation_retains_trusted_bounds(self):
         with tempfile.TemporaryDirectory() as folder, patch("rolling_archive.download",
                 side_effect=[TimeoutError(), {"digest": "a"*64}]) as download:

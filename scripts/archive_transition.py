@@ -4,23 +4,40 @@ from pathlib import Path
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
+# Exact LF and CRLF checkout pairs. Do not normalize bytes during authentication.
 PINS = {
-    "engine-v2/archive_node.py": (
-        "2d2d58e81ef230eb82b29f9d8dd32fcd7f4a8195ec1af4187d1d0d8fbbf3b146",
-        '646f11fd57b87fc67ae5c6265eafad8255bbf7b6e7bc470cd4bee428b0387ae3'),
-    "engine-v2/peer_policy.py": (
-        "ba9eef1fefe8ee207ee1cea72739942100d30cba6a4be4d952b84bde0edadd5e",
-        None),
-    "engine-v2/peer_discovery.py": (
-        "f982d73ee4805045c9f97f832fe8a0ac378aa1f2553ec15832ba368530dacd7b",
-        '4a138b584d7bcf792852ef7d98f620634b441292df39a1168f5607d3e6fc5298'),
-    "engine-v2/peer_v2.py": (
-        "d74041a4005e6513e16ecd1b0b38d02577edc19c719d3c7764cc95fd16c9530d",
-        '256090c320f7802d3472188e46a250940e1560deba357834d62bba144f810085'),
-    "engine-v2/online_node.py": (
-        "11d1f12ad3c262ad7ae217cadeff5015e422d75b79682f42cd30318d374ee8ee",
-        'f4d074c52febc98259dd18b584fe525f35b4577d4ac4111574edc67b7162f0ac'),
+    "engine-v2/archive_node.py": {
+        "2d2d58e81ef230eb82b29f9d8dd32fcd7f4a8195ec1af4187d1d0d8fbbf3b146":
+            '646f11fd57b87fc67ae5c6265eafad8255bbf7b6e7bc470cd4bee428b0387ae3',
+        "b3af2a97d205b43f15b27dfff27701fc7299dde1dec27ff577c7eb8baf690e39":
+            '276871c0101e0bada6615de9589c1f2b86d8f26b5b8e2dfc692f1bbe5ca2d047',
+    },
+    "engine-v2/peer_policy.py": {
+        "ba9eef1fefe8ee207ee1cea72739942100d30cba6a4be4d952b84bde0edadd5e":
+            None,
+        "7cf5f06415c360d33d5d59408375fb1d6e82ca4b6d408b7af2651c1f133bb9b4":
+            None,
+    },
+    "engine-v2/peer_discovery.py": {
+        "f982d73ee4805045c9f97f832fe8a0ac378aa1f2553ec15832ba368530dacd7b":
+            '4a138b584d7bcf792852ef7d98f620634b441292df39a1168f5607d3e6fc5298',
+        "41abc72700c192c7069263c894d3e8f49deb554b96066f24eaf3b19881ee32fe":
+            '49644a3698c4210cb1f5384abbf9eae47eba764c12a31569514cd18cf75f0411',
+    },
+    "engine-v2/peer_v2.py": {
+        "d74041a4005e6513e16ecd1b0b38d02577edc19c719d3c7764cc95fd16c9530d":
+            '256090c320f7802d3472188e46a250940e1560deba357834d62bba144f810085',
+        "e0cb82162b87ee5ee786d78f3f5de69cd16025fc5517661c821110d3755be556":
+            'fe38d5672629b8a129f6c26c74e392423c87dd5372bbf3d80d723607b357ce81',
+    },
+    "engine-v2/online_node.py": {
+        "11d1f12ad3c262ad7ae217cadeff5015e422d75b79682f42cd30318d374ee8ee":
+            'f4d074c52febc98259dd18b584fe525f35b4577d4ac4111574edc67b7162f0ac',
+        "6e664f313a5768bcd90ca2932b277b86b9be8b7665af5899f7cbfd9b83ecdd71":
+            'f2569246325ca69397342e09d901ba949334dcea616eed752548b31d97a6b40d',
+    },
 }
+
 
 def previous_rules(native, root=ROOT):
     # Reconstruct the exact earlier rules fingerprint. All other files, wallet
@@ -34,9 +51,9 @@ def previous_rules(native, root=ROOT):
                 continue
             value = sha256(path.read_bytes()).hexdigest()
             if name in PINS:
-                expected, prior = PINS[name]
-                if value != expected:
+                if value not in PINS[name]:
                     return None
+                prior = PINS[name][value]
                 pending.remove(name)
                 if prior is None:
                     continue
