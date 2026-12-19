@@ -168,38 +168,35 @@ def advance(snapshot, request, rebuild, verify, target=None):
     return result
 
 
-def main():
-    import argparse
+def publish_once(snapshot, request, directory, build):
+    """Publish one complete local candidate only after verifying a strict extension."""
+    from archive_io import atomic, read_small
+    path = directory/"candidate-latest.json"
+    previous = snapshot
+    if path.exists():
+        previous = json.loads(read_small(path, LIMIT))
+    target = ready_height(snapshot, request)
+    if target is None or target <= max(height(previous), height(snapshot)):
+        return False
+    result = build(target)
+    current = json.loads(result)
+    if (len(result) > LIMIT or height(current) != target or
+            current["genesis"] != GENESIS.hex() or previous["genesis"] != current["genesis"]):
+        raise ValueError("invalid candidate")
+    parents = {entry[0]: entry[1] for entry in current["entries"]}
+    ancestor = current["tip"]
+    for _ in range(target - height(previous)):
+        ancestor = parents[ancestor]
+    if ancestor != previous["tip"]:
+        raise ValueError("published branch changed, manual review required")
+    atomic(path, result)
+    print("published candidate", target, current["tip"], hashlib.sha256(result).hexdigest(), flush=True)
+    return True
+
+
+def build_native(args, snapshot, request, target):
     from contextlib import ExitStack
     from randomx_native_session import NativeSession
-
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--native")
-    parser.add_argument("--secure-jit", action="store_true")
-    parser.add_argument("--via-mobile", action="store_true",
-                        help="read both relay routes via the Mobile HTTPS gateway")
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--watch", type=int, metavar="SECONDS",
-                      help="wait for an aligned height, build the latest candidate once and exit")
-    mode.add_argument("--check", action="store_true", help="only check readiness")
-    parser.add_argument("output", nargs="?", type=Path)
-    args = parser.parse_args()
-    snapshot = read_release(GENESIS)
-    if args.watch is not None and args.watch < 60:
-        parser.error("polling requires at least 60 seconds")
-    if not args.check and (not args.native or not args.output):
-        parser.error("provide --native and output")
-    if not snapshot or (not args.check and args.output.exists()):
-        parser.error("need a valid pinned release and unused output path")
-    request = mobile_request if args.via_mobile else PeerClient((URL, PUBLIC_BACKUP_URL), GENESIS, timeout=20).request
-    if args.check:
-        target = ready_height(snapshot, request)
-        if target:
-            print("ready", target)
-        else:
-            print("waiting", (height(snapshot) // INTERVAL + 1) * INTERVAL)
-        return
-    target = wait_for_height(snapshot, request, args.watch) if args.watch else None
     rebuild = runpy.run_path(str(ROOT / "scripts/build-mining-checkpoint.py"))["build"]
     with ExitStack() as resources:
         session = None
@@ -213,6 +210,49 @@ def main():
             return session(key, raw)
 
         result = advance(snapshot, request, rebuild, verify, target)
+    return result
+
+
+def main():
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--native")
+    parser.add_argument("--secure-jit", action="store_true")
+    parser.add_argument("--via-mobile", action="store_true",
+                        help="read both relay routes via the Mobile HTTPS gateway")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--watch", type=int, metavar="SECONDS",
+                      help="wait for an aligned height, build the latest candidate once and exit")
+    mode.add_argument("--publish-dir", type=Path, help="publish latest verified candidate locally if due")
+    mode.add_argument("--check", action="store_true", help="only check readiness")
+    parser.add_argument("output", nargs="?", type=Path)
+    args = parser.parse_args()
+    snapshot = read_release(GENESIS)
+    if args.watch is not None and args.watch < 60:
+        parser.error("polling requires at least 60 seconds")
+    if args.publish_dir and args.output:
+        parser.error("--publish-dir does not take an output filename")
+    if not args.check and (not args.native or not (args.output or args.publish_dir)):
+        parser.error("provide --native and output")
+    if not snapshot or (args.output and args.output.exists()):
+        parser.error("need a valid pinned release and unused output path")
+    request = mobile_request if args.via_mobile else PeerClient((URL, PUBLIC_BACKUP_URL), GENESIS, timeout=20).request
+    if args.check:
+        target = ready_height(snapshot, request)
+        if target:
+            print("ready", target)
+        else:
+            print("waiting", (height(snapshot) // INTERVAL + 1) * INTERVAL)
+        return
+    target = wait_for_height(snapshot, request, args.watch) if args.watch else None
+    if args.publish_dir:
+        from maxsave.local import wallet_writer
+        with wallet_writer(args.publish_dir):
+            publish_once(snapshot, request, args.publish_dir,
+                         lambda h: build_native(args, snapshot, request, h))
+        return
+    result = build_native(args, snapshot, request, target)
     data = json.loads(result)
     write_candidate(args.output, result)
     print("height", height(data), "tip", data["tip"], "Coin", data["cursor"],

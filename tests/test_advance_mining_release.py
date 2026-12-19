@@ -117,3 +117,22 @@ class AdvanceTests(unittest.TestCase):
                 release.write_candidate(path,b"second")
             self.assertEqual(path.read_bytes(),b"first")
             self.assertEqual(list(path.parent.iterdir()),[path])
+
+    def test_atomic_candidate_publication_keeps_last_good_file(self):
+        import tempfile
+        def make(target):
+            return release.advance(self.start,self.request,self.build,self.verify,target)
+        with tempfile.TemporaryDirectory() as tmp:
+            directory=Path(tmp)
+            path=directory/"candidate-latest.json"
+            with patch.object(release,"ready_height",return_value=120):
+                self.assertTrue(release.publish_once(self.start,self.request,directory,make))
+                first=path.read_bytes()
+                self.assertFalse(release.publish_once(self.start,self.request,directory,self.fail))
+            with patch.object(release,"ready_height",return_value=180):
+                with self.assertRaises(TimeoutError):
+                    release.publish_once(self.start,self.request,directory,
+                                         lambda _: (_ for _ in ()).throw(TimeoutError()))
+                self.assertEqual(path.read_bytes(),first)
+                self.assertTrue(release.publish_once(self.start,self.request,directory,make))
+            self.assertEqual(release.height(json.loads(path.read_bytes())),180)
