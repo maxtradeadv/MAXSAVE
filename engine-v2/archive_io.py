@@ -40,6 +40,9 @@ def read_small(path, limit=16384):
 def serve(root, route, query):
     from urllib.parse import parse_qs
     from rolling_archive import offer
+    if route=="ledger-snapshot":
+        from ledger_snapshot import serve as snapshot_range
+        return snapshot_range(root,query)
     if route!="archive":
         raise ValueError("unknown resource")
     args = parse_qs(query, strict_parsing=True, keep_blank_values=True, max_num_fields=3)

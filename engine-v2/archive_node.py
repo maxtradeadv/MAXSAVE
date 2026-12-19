@@ -183,6 +183,17 @@ def follow_once(client, store, backend, directory, pages):
 
 def run(a,backend):
     public = a.root/"public-rolling"
+    if a.action=="restore-audit":
+        directory = a.root/"historical-audit"
+        if (directory/"mismatch").exists() or not (directory/"audit.sqlite3").is_file():
+            raise ValueError("audit quarantined or missing")
+        if not (a.root/"chainstate"/"chainstate.key").is_file():
+            raise ValueError("missing local chainstate key")
+        if not a.peer:
+            raise ValueError("supply an explicit public archive peer")
+        auth = runtime_checkpoint(a.root/"chainstate",a.native,True)
+        with closing(AuditStore(directory,*auth)) as store:
+            return store.recover_snapshot(clients(a),backend)
     if a.action in ("follow","recover","watch"):
         client = clients(a)
         directory = a.root/"archive-audit"
@@ -195,7 +206,7 @@ def run(a,backend):
             cache = a.root/"downloads"
             meta = archive.download(client,client.urls[0],cache,a.end,block_id(a.parent),block_id(a.tip))
             segment = archive.object_path(cache,meta["digest"]),meta
-        with closing(AuditStore(directory,*auth)) as store:
+        with closing(AuditStore(directory,*auth,publish_dir=public)) as store:
             if segment:
                 return ingest(client,client.urls[0],store,backend,public/"archive",a.pages,segment)
             if a.action=="follow":
@@ -217,7 +228,7 @@ def run(a,backend):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=["follow","recover","watch"])
+    p.add_argument("action",choices=["follow","recover","watch","restore-audit"])
     p.add_argument("--root",type=Path,required=True)
     p.add_argument("--native",type=Path,required=True)
     p.add_argument("--peer",action="append")
