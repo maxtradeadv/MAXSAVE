@@ -1,6 +1,7 @@
 """Background audit of the miner's active branch. No journal writes."""
 from contextlib import closing
 from hashlib import sha256
+import logging
 import os
 from pathlib import Path
 import shutil
@@ -9,7 +10,8 @@ import threading
 import time
 import zlib
 
-from rolling_state import INTERVAL, LIMIT, LinearAudit, encode, seal, resume
+import ledger_snapshot
+from rolling_state import unpack, INTERVAL, LIMIT, LinearAudit, encode, seal, resume
 from pow_header_candidate import ResearchHeader
 from rolling_archive import SEGMENT
 
@@ -43,11 +45,13 @@ def source_rows(db, tip, height, start, stop):
 
 class AuditStore:
     """Private, local-only MACs. One resume slot, one 60-block candidate and one archive boundary."""
-    def __init__(self, directory, secret, rules):
+    def __init__(self, directory, secret, rules, *, publish_dir=None):
+        self.publish_dir = publish_dir
         self.secret, self.rules = secret, rules
         self.db = sqlite3.connect(str(directory / "audit.sqlite3"))
         self.db.execute("PRAGMA synchronous=FULL")
         self.db.execute("CREATE TABLE IF NOT EXISTS slots(name TEXT PRIMARY KEY,data BLOB NOT NULL)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS last_receipt(id INTEGER PRIMARY KEY CHECK(id=1),data BLOB NOT NULL)")
 
     def close(self):
         self.db.close()
@@ -68,16 +72,52 @@ class AuditStore:
             restored = resume(blob, self.secret, self.rules, chain.backend)
             if restored.head != chain.head or restored.context(restored.tip) != chain.context(chain.tip):
                 raise Mismatch("checkpoint restore failed")
+        if candidate:
+            raw = unpack(blob[32:])
+            description = ledger_snapshot.describe(chain, raw)
+            record = ledger_snapshot.receipt(self.secret, self.rules, description)
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO slots VALUES('progress',?)", (blob,))
             if boundary:
                 self.db.execute("INSERT OR REPLACE INTO slots VALUES('archive',?)", (blob,))
             if candidate:
                 self.db.execute("INSERT OR REPLACE INTO slots VALUES('candidate',?)", (blob,))
+                self.db.execute("INSERT OR REPLACE INTO last_receipt VALUES(1,?)", (record,))
+        if candidate and self.publish_dir is not None:
+            try:
+                ledger_snapshot.publish(self.publish_dir,description,raw)
+            except OSError:
+                logging.getLogger(__name__).warning("Snapshot publication failed",exc_info=True)
+
+    def recover_snapshot(self, client, backend):
+        row = self.db.execute("SELECT data FROM last_receipt WHERE id=1 AND length(data)=?",
+                              (32+ledger_snapshot.HEADER.size,)).fetchone()
+        if not row:
+            raise ValueError("no local audit receipt")
+        ledger_snapshot.authenticate(self.secret,self.rules,row[0])
+        for name in ("progress","candidate"):
+            try:
+                current = self.load(backend,name)
+            except (ValueError,TypeError,KeyError,zlib.error):
+                continue
+            if current is not None:
+                raise ValueError("local audit state available, use normal resume")
+        for url in client.urls:
+            try:
+                verified = ledger_snapshot.fetch(client,url,self.secret,self.rules,row[0],backend)
+            except (OSError,ValueError,TypeError,KeyError,RecursionError):
+                continue
+            # Only restore the audit candidate. The next audit still checks ancestry.
+            blob = seal(verified,self.secret,self.rules)
+            with self.db:
+                self.db.execute("INSERT OR REPLACE INTO slots VALUES('candidate',?)",(blob,))
+            return verified
+        raise ValueError("no peer supplied the locally audited snapshot")
 
     def reset(self):
         with self.db:
             self.db.execute("DELETE FROM slots")
+            self.db.execute("DELETE FROM last_receipt")
 
 
 def audit(db, store, backend, target, stop, emit, throttle=0):

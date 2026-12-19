@@ -141,3 +141,41 @@ setelah koneksi terputus. Cache unduhan berada di ROOT/downloads.
 ```sh
 python engine-v2/archive_node.py recover --root "$ROOT" --native "$RX" --peer "$PEER" --end 10000 --parent "$PARENT" --tip "$TIP"
 ```
+
+## Pemulihan snapshot audit desktop
+
+Setelah memverifikasi setiap kelipatan 60 blok, auditor menyimpan satu
+bukti lokal terbaru di tabel `last_receipt` dalam `historical-audit/audit.sqlite3`.
+Bukti itu mencakup tinggi, ID blok, ukuran dan SHA-256 dari serialisasi
+kanonis ledger beserta konteks konsensus. HMAC mengikat bukti ke rahasia
+perangkat dan versi aturan lokal. Perubahan kode atau engine dapat
+membatalkan bukti lama. Kunci dan HMAC tetap di perangkat.
+
+Node arsip yang menjalankan `follow`, `watch`, atau `recover` menyimpan satu
+snapshot publik terbaru di `$ROOT/public-rolling/ledger-latest.bin` setelah
+verifikasi lokal mencapai kelipatan 60. Penulisan memakai penggantian file
+atomik. Peer native dengan `--rolling-dir "$ROOT/public-rolling"` dapat
+melayani potongan maksimal 256 KiB melalui
+`GET /api/v2/ledger-snapshot?digest=...&offset=...`. Gunakan direktori
+publik khusus arsip. Endpoint ini tidak memerlukan perubahan di relay Coin.
+
+Untuk memulihkan audit ketika slot progres dan kandidat sama-sama rusak
+atau hilang, hentikan miner desktop dan gunakan direktori miner yang sama.
+`PEER` adalah URL HTTPS peer arsip berakhiran `/api/v2/` yang mendukung
+endpoint tersebut. Tambahkan opsi `--peer` lagi untuk sumber alternatif.
+
+```sh
+python engine-v2/archive_node.py restore-audit --root "$MINER_DIR" --native "$RX" --peer "$PEER"
+```
+
+Perintah memeriksa bukti lokal sebelum mengunduh, lalu mencocokkan ukuran
+dan hash lengkap sebelum membaca ledger. Hanya slot kandidat audit yang
+dipulihkan. Saat miner berjalan lagi, auditor memeriksa hubungan kandidat
+dengan cabang tujuan sebelum memproses blok berikutnya. Jurnal mining,
+saldo wallet, cursor relay, dan penanda karantina tidak diubah.
+
+Jika snapshot di peer sudah berganti, bukti lokal hilang atau rusak, atau
+perangkat belum pernah mengaudit batas itu, lanjutkan audit biasa dari
+data lokal yang valid. Perangkat baru tidak dapat mengesahkan saldo hanya
+dari hash blok atau klaim peer. Pemulihan ini tidak mempercepat sinkronisasi
+pertama perangkat baru dan belum tersedia di browser.

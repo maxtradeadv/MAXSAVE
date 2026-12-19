@@ -18,7 +18,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--native",required=True,type=Path)
     p.add_argument("--data-dir",required=True,type=Path,help="Separate staging directory; never share with running miner")
-    p.add_argument("--rolling-dir",type=Path,help="Serve public raw block archives only")
+    p.add_argument("--rolling-dir",type=Path,help="Serve public block archives and latest audited ledger snapshot")
     p.add_argument("--port",type=int,default=18444)
     p.add_argument("--peer",action="append",default=[],help="Explicit independent peer endpoint; repeat for failover")
     p.add_argument("--peer-seeds",type=Path,help="Operator-managed JSON endpoint list; reload during polling")
