@@ -162,11 +162,11 @@ class Handler(BaseHTTPRequestHandler):
             if not s.admit(self.client_address[0], write=False, discovery=u.path=="/api/v2/peers",
                            monitor=u.path in MONITOR_ROUTES):
                 return self.reply({"error":"rate limit"},429)
-            if u.path in ("/api/v2/rolling", "/api/v2/archive", "/api/v2/rolling-vote"):
+            if u.path == "/api/v2/archive":
                 root = getattr(s, "rolling_dir", None)
                 if root is None:
                     return self.reply({"error":"not found"},404)
-                from rolling_release import serve
+                from archive_io import serve
                 try:
                     result = serve(root, u.path.rsplit("/",1)[1], u.query)
                 except (OSError, ValueError, KeyError, TypeError):

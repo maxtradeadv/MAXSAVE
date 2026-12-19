@@ -65,4 +65,4 @@ This is a bounded research snapshot. The current release transfers about
 2.59 MB uncompressed and reconstructs historical state in memory or SQLite.
 It does not implement pruning or constant-size sync. A new release is needed
 to move the trusted boundary. The 4,096-entry Coin archive, 10,000-entry
-chain and 4 MiB checkpoint limits need separate work before long-term use.
+legacy in-memory chain and 4 MiB release file limits need separate work before long-term use.

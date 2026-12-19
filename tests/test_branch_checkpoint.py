@@ -56,3 +56,8 @@ class CheckpointTest(unittest.TestCase):
                 self.assertEqual(db.last_checkpoint_sequence,2)
             with journal() as db:
                 self.assertEqual(db.restored_sequence,3)
+                # A clean shutdown at 3 must not push the next boundary to 5.
+                parent=db.chain.entries[db.chain.tip]
+                raw=ResearchHeader(parent.block_id,sha256(payload).digest(),db.chain.context(parent.block_id)[0],parent.timestamp+1,4).encode()
+                db.accept(raw,payload,local_time=now)
+                self.assertEqual(db.last_checkpoint_sequence,4)

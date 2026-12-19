@@ -1,10 +1,8 @@
-"""Research operator commands. Keep assumed state separate from verified journals."""
+"""Local history verification and optional peer archive exchange."""
 import argparse
 import base64
 from contextlib import closing
 from copy import copy
-from getpass import getpass
-import json
 import zlib
 from hashlib import sha256
 from pathlib import Path
@@ -18,7 +16,7 @@ from history_audit import AuditStore
 from maxsave.local import wallet_writer
 from peer_v2 import PeerClient, MAX_PAGE
 from rolling_state import LinearAudit, canonical, INTERVAL, block_id, encode, seal, resume, LIMIT
-from rolling_release import describe, endorse, fetch_best, publish, read_small, policy_keys, atomic
+from archive_io import read_small, atomic
 import rolling_archive as archive
 
 
@@ -106,9 +104,9 @@ def clients(a):
 
 
 def sync_suffix(client, base, path, secret, rules, pages, *, initial=None):
-    """Resume only after the caller has authenticated the current quorum base."""
+    """Resume only from an independently verified local base."""
     def binding():
-        return sha256(b"MAXSAVE/assumed-suffix/v1\0"+rules+sha256(encode(base,base.tip)).digest()).digest()
+        return sha256(b"MAXSAVE/verified-local-suffix/v1\0"+rules+sha256(encode(base,base.tip)).digest()).digest()
     state = initial
     if state is None:
         state = base
@@ -172,9 +170,20 @@ def sync_suffix(client, base, path, secret, rules, pages, *, initial=None):
     return best
 
 
+def follow_once(client, store, backend, directory, pages):
+    """Try another peer on unavailable or invalid frames, preserving local progress."""
+    last_error = None
+    for url in client.urls:
+        try:
+            return ingest(client, url, store, backend, directory, pages)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            last_error = error
+    raise ValueError("no usable archive source") from last_error
+
+
 def run(a,backend):
     public = a.root/"public-rolling"
-    if a.action in ("follow","recover"):
+    if a.action in ("follow","recover","watch"):
         client = clients(a)
         directory = a.root/"archive-audit"
         directory.mkdir(exist_ok=True,mode=0o700)
@@ -187,65 +196,28 @@ def run(a,backend):
             meta = archive.download(client,client.urls[0],cache,a.end,block_id(a.parent),block_id(a.tip))
             segment = archive.object_path(cache,meta["digest"]),meta
         with closing(AuditStore(directory,*auth)) as store:
-            return ingest(client,client.urls[0],store,backend,public/"archive",a.pages,segment)
-    if not a.policy:
-        raise ValueError("supply a locally pinned --policy")
-    policy = json.loads(read_small(a.policy))
-    policy_keys(policy)
-    if a.action=="watch":
-        from checkpoint_coordinator import watch
-        from cryptography.hazmat.primitives.serialization import load_pem_private_key
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-        private = None
-        if a.pem:
-            private = load_pem_private_key(read_small(a.pem),getpass("Encrypted PEM password: ").encode())
-            if not isinstance(private,Ed25519PrivateKey):
-                raise ValueError("expected Ed25519")
-        directory = a.root/"archive-audit"
-        directory.mkdir(exist_ok=True,mode=0o700)
-        auth = runtime_checkpoint(a.root/"chainstate",a.native,True)
-        with closing(AuditStore(directory,*auth)) as store:
-            return watch(a,backend,clients(a),store,private,policy)
-    if a.action=="fetch":
-        client = clients(a)
-        state = fetch_best(client,policy,a.root/"assumed"/"latest.bin",backend)
-        secret,rules = runtime_checkpoint(a.root/"chainstate",a.native,True)
-        return sync_suffix(client,state,a.root/"assumed"/"suffix.bin",secret,rules,a.pages)
-    directory = a.root/("archive-audit" if a.follower else "historical-audit")
-    if (directory/"mismatch").exists() or not (directory/"audit.sqlite3").is_file():
-        raise ValueError("missing or quarantined audit")
-    auth = runtime_checkpoint(a.root/"chainstate",a.native,True)
-    with closing(AuditStore(directory,*auth)) as store:
-        state = store.load(backend,"candidate")
-        progress = store.load(backend)
-        if (not state or not progress or not 0<=progress.head.height-state.head.height<INTERVAL
-                or progress.ancestor(progress.tip,state.head.height).block_id!=state.tip):
-            raise ValueError("audit candidate unavailable")
-    if a.action=="endorse":
-        from cryptography.hazmat.primitives.serialization import load_pem_private_key
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-        if not a.pem or not a.vote_out or not a.expires or not time.time()<a.expires<=time.time()+2592000:
-            raise ValueError("supply --pem, --vote-out and --expires (Unix time within 30 days)")
-        key = load_pem_private_key(read_small(a.pem),getpass("Encrypted PEM password: ").encode())
-        if not isinstance(key,Ed25519PrivateKey):
-            raise ValueError("expected Ed25519")
-        vote = endorse(state,policy,a.expires,key)
-        with a.vote_out.open("xb") as output:
-            output.write(canonical(vote))
-        return state
-    if not 2<=len(a.vote)<=3:
-        raise ValueError("supply two or three --vote files")
-    votes = [json.loads(read_small(p)) for p in a.vote]
-    meta,data = describe(state,policy["epoch"],votes[0]["meta"]["expires"])
-    if any(v["meta"]!=meta for v in votes):
-        raise ValueError("votes disagree with local audit")
-    signed = dict(meta=meta,signatures={v["key"]:v["signature"] for v in votes})
-    return publish(public/"latest.bin",policy,signed,data,backend)
+            if segment:
+                return ingest(client,client.urls[0],store,backend,public/"archive",a.pages,segment)
+            if a.action=="follow":
+                return follow_once(client,store,backend,public/"archive",a.pages)
+            while True:
+                try:
+                    chain = follow_once(client,store,backend,public/"archive",a.pages)
+                    print("archive",chain.head.height,chain.tip.hex(),flush=True)
+                except ValueError as error:
+                    print("archive paused:",error,flush=True)
+                time.sleep(60)
+                if not a.peer:
+                    try:
+                        client = clients(a)
+                    except (OSError, ValueError):
+                        pass
+    raise ValueError("unknown archive action")
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=["watch","follow","recover","fetch","endorse","publish"])
+    p.add_argument("action",choices=["follow","recover","watch"])
     p.add_argument("--root",type=Path,required=True)
     p.add_argument("--native",type=Path,required=True)
     p.add_argument("--peer",action="append")
@@ -253,12 +225,6 @@ def main():
     p.add_argument("--parent")
     p.add_argument("--tip")
     p.add_argument("--pages",type=int,default=16)
-    p.add_argument("--policy",type=Path)
-    p.add_argument("--pem",type=Path)
-    p.add_argument("--vote-out",type=Path)
-    p.add_argument("--expires",type=int)
-    p.add_argument("--vote",type=Path,action="append",default=[])
-    p.add_argument("--follower",action="store_true")
     a = p.parse_args()
     if not 1<=a.pages<=4096:
         p.error("pages must be 1..4096")

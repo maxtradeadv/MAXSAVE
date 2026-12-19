@@ -133,6 +133,10 @@ test("independent audit resumes at 60 and compares release ledger",async()=>{
  let saved,calls=0;
  const slot=auditCache({saveCheckpoint:r=>{saved=r;},checkpoint:()=>saved},secret,active.id,"test");
  const fresh=()=>HeaderChain.create(()=>{calls++;return new Uint8Array(32);},nextLedger);
+ let elapsed=0;
+ await assert.rejects(auditRelease(data,active,await fresh(),slot,()=>{elapsed+=10000;},
+  h=>{if(h===3)throw Error("short session");},()=>elapsed),/short session/);
+ assert.equal(await slot.restore(await fresh()),3);
  await assert.rejects(auditRelease(data,active,await fresh(),slot,()=>{},h=>{if(h===60)throw Error("pause");}),/pause/);
  await assert.rejects(auditRelease(data,active,await fresh(),slot,()=>{},h=>{if(h===2160)throw Error("reopen");}),/reopen/);
  const restored=await fresh();
@@ -141,7 +145,10 @@ test("independent audit resumes at 60 and compares release ledger",async()=>{
  assert.equal([...restored.entries.values()].filter(e=>e.state).length,1);
  assert.equal(await auditRelease(data,active,await fresh(),slot,()=>{},()=>{}),true);
  assert.equal(calls,3017);
+ const noDownload=()=>assert.fail("completed audit should not download the release");
+ assert.equal(await auditRelease(noDownload,active,await fresh(),slot,()=>{},()=>{}),true);
  active.entries.get(active.tip).state.issued++;
+ await assert.rejects(auditRelease(noDownload,active,await fresh(),slot,()=>{},()=>{}),AuditMismatch);
  await assert.rejects(auditRelease(data,active,await fresh(),slot,()=>{},()=>{}),AuditMismatch);
  assert.equal(calls,3017);
  saved.data[0]^=1;
