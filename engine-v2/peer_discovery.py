@@ -1,5 +1,7 @@
 """Operator-owned seeds and bounded public peer discovery."""
 import json
+from itertools import zip_longest
+from peer_policy import Policy, subnet
 import re
 from concurrent.futures import Future, wait
 from pathlib import Path
@@ -40,6 +42,10 @@ def public_peer_url(value):
     return f"https://{host}{port}{parsed.path}"
 
 
+class Reply(dict):
+    group = None
+
+
 def public_json(url, route="", body=None):
     data = None if body is None else json.dumps(body, separators=(",",":")).encode("ascii")
     transport = PeerConnection(url, 4, public_only=True, max_body=MAX_SEED_FILE)
@@ -68,7 +74,10 @@ def public_json(url, route="", body=None):
     value = json.loads(raw)
     if not isinstance(value, dict):
         raise ValueError("invalid peer directory response")
-    return value
+    reply = Reply(value)
+    if getattr(transport, "remote_ip", None):
+        reply.group = subnet(transport.remote_ip)
+    return reply
 
 
 class CommunityDiscovery:
@@ -80,6 +89,8 @@ class CommunityDiscovery:
         self.publication = None
         self.own_url = public_peer_url(own_url) if own_url else None
         self.confirmed = {}
+        self.policy = Policy()
+        self.offset = 0
         self.offers = {}
         self.next_refresh = 0
         self.worker = None
@@ -91,12 +102,19 @@ class CommunityDiscovery:
         if self.cache_path is None:
             return ()
         try:
-            if not 0 <= time() - self.cache_path.stat().st_mtime < ENTRY_TTL:
+            age = time() - self.cache_path.stat().st_mtime
+            if not 0 <= age < 7 * 86400:
                 return ()
             with self.cache_path.open("rb") as stream:
                 raw = stream.read(MAX_SEED_FILE + 1)
             if len(raw) <= MAX_SEED_FILE:
-                return self.parse_list(json.loads(raw))
+                record = json.loads(raw)
+                peers = self.parse_list(record)
+                if age < ENTRY_TTL:
+                    return peers
+                anchors = record.get("anchors", []) if peers else []
+                if isinstance(anchors, list) and len(anchors) <= 2:
+                    return tuple(u for u in anchors if u in peers)
         except (OSError, ValueError, RecursionError):
             pass
         return ()
@@ -108,7 +126,9 @@ class CommunityDiscovery:
         try:
             with NamedTemporaryFile("w", dir=self.cache_path.parent, encoding="ascii", delete=False) as handle:
                 temporary = Path(handle.name)
-                json.dump({"genesis": self.network, "peers": list(self.confirmed)}, handle)
+                anchors = [u for u in self.policy.anchors() if u in self.confirmed]
+                json.dump({"genesis": self.network, "peers": list(dict.fromkeys(anchors + list(self.confirmed))),
+                           "anchors": anchors}, handle)
             temporary.replace(self.cache_path)
         except OSError:
             pass
@@ -160,6 +180,8 @@ class CommunityDiscovery:
                 continue
         urls = [url for url in self.known() if url not in explicit]
         self.peer_client = refresh_peers(self.peer_client, urls[:MAX_AUTOMATIC], self.genesis, public_only=True)
+        if self.peer_client:
+            self.peer_client.policy = self.policy
         return self.peer_client
 
     def read_list(self, url, route):
@@ -179,7 +201,7 @@ class CommunityDiscovery:
         candidates = []
         for directory in DIRECTORIES:
             try:
-                candidates.extend(self.read_list(directory,""))
+                candidates.append(self.read_list(directory,""))
             except (OSError, ValueError, RecursionError):
                 continue
         for source in (PUBLIC_BACKUP_URL, *roots, *previous):
@@ -187,7 +209,7 @@ class CommunityDiscovery:
                 source = public_peer_url(source)
             except ValueError:
                 continue
-            if source == self.own_url or source in sources:
+            if source == self.own_url or source in sources or self.policy.blocked(source):
                 continue
             sources.add(source)
             if announce and self.publishing():
@@ -196,7 +218,7 @@ class CommunityDiscovery:
                 except (OSError, ValueError, RecursionError):
                     pass
             try:
-                candidates.extend(self.read_list(source,"peers"))
+                candidates.append(self.read_list(source,"peers"))
             except (OSError, ValueError, RecursionError):
                 pass
             if len(sources) == 4:
@@ -204,10 +226,17 @@ class CommunityDiscovery:
         verified = {key: expiry for key, expiry in self.confirmed.items() if expiry > monotonic()}
         checked = set()
         updated = False
-        for candidate in candidates + list(previous) + list(self.cached_hints()) + list(offers):
+        groups = {}
+        # Interleave independent lists and rotate within each, without extra requests.
+        lists = [list(offers)] + [list(items) for items in candidates]
+        rotated = [items[self.offset % len(items):] + items[:self.offset % len(items)]
+                   for items in lists if items]
+        self.offset += 1
+        hints = [u for row in zip_longest(*rotated) for u in row if u is not None]
+        for candidate in list(previous) + list(self.cached_hints())[:MAX_AUTOMATIC] + hints:
             try:
                 url = public_peer_url(candidate)
-                if url in checked or url in (self.own_url, PUBLIC_BACKUP_URL):
+                if url in checked or url in (self.own_url, PUBLIC_BACKUP_URL) or self.policy.blocked(url):
                     continue
                 if len(checked) == MAX_ADVERTISEMENTS:
                     break
@@ -218,9 +247,14 @@ class CommunityDiscovery:
             if (status.get("genesis") == self.network and status.get("database_ok") is True
                     and status.get("emission_version") == 4 and status.get("branch_locator") is True
                     and type(status.get("local_height")) is int and status["local_height"] > 0):
+                groups[url] = getattr(status, "group", None)
                 verified[url] = monotonic() + ENTRY_TTL
                 updated = True
-        self.confirmed = dict(sorted(verified.items(), key=lambda item: item[1], reverse=True)[:MAX_AUTOMATIC])
+            elif status.get("genesis") != self.network:
+                self.policy.invalid(url)
+                verified.pop(url, None)
+        selected = self.policy.choose(verified, groups, MAX_AUTOMATIC)
+        self.confirmed = {url: verified[url] for url in selected}
         if updated:
             self.save_hints()
 

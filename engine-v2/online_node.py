@@ -116,6 +116,8 @@ class CloudMinerRelay(PeerClient):
         self.backup_active = False
         self.backup_ready = False
         self.next_comparison = 0
+        self.next_probe = 0
+        self.probe_index = 0
         self.coin_full = False
         self.discovery = CommunityDiscovery(GENESIS, cache_path=cache_path)
         self.community = None
@@ -133,6 +135,20 @@ class CloudMinerRelay(PeerClient):
 
     def sync(self, journal, now):
         self.community = self.discovery.poll()
+        if self.community and time.monotonic() >= self.next_probe:
+            policy = self.discovery.policy
+            self.next_probe = time.monotonic() + (600 if policy.concentrated else 1800)
+            urls = self.community.urls
+            url = urls[self.probe_index % len(urls)]
+            self.probe_index += 1
+            # A locator page goes through journal.accept. No cursor, votes or remote work.
+            if not policy.blocked(url):
+                try:
+                    entry = self.community.sync_branch(journal, url, now)
+                    if entry is not None:
+                        policy.validated(url, entry, journal.chain._header_entry(journal.chain.tip))
+                except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+                    pass
         try:
             primary_ready = self.sync_coin(journal)
         except (OSError, ValueError, KeyError, TypeError):
@@ -167,7 +183,8 @@ class CloudMinerRelay(PeerClient):
         previous = self.community_url
         self.community_url = None
         if self.community and self.community.sync(journal, now):
-            self.community_url = next(iter(self.community.verified_tips), None)
+            self.community_url = max(self.community.verified_tips, default=None,
+                key=lambda u: journal.chain._header_entry(self.community.verified_tips[u]).cumulative_work)
         if self.community_url and previous != self.community_url:
             self.enqueue_peer_gap(journal, self.community.verified_tips[self.community_url])
             print(f"[net] Community backup · verified relay {self.community_url}", flush=True)

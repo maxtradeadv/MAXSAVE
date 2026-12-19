@@ -70,6 +70,7 @@ def run(args):
         directory.mkdir(mode=0o700, exist_ok=True)
         auth = node.runtime_checkpoint(args.root/"chainstate", args.native, True)
         with closing(node.AuditStore(directory, *auth, publish_dir=public)) as store:
+            node.upgrade(store, backend, args.native)
             def step():
                 chain = node.follow_once(client, store, backend, public/"archive", 16)
                 return chain.head.height, chain.tip.hex(), publish_verified(store, chain, public)
