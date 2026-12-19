@@ -133,6 +133,9 @@ class RollingTest(unittest.TestCase):
             self.assertEqual(run(chain),225)
             self.assertEqual(store.load(oracle,"archive").head.height,200)
             self.assertEqual(store.db.execute("SELECT count(*) FROM slots").fetchone()[0],3)
+            self.assertEqual(store.load(oracle,"candidate").head.height,180)
+            store.db.execute("UPDATE slots SET data=zeroblob(99) WHERE name='progress'")
+            self.assertEqual(run(chain),25)  # archive 200 beats the older candidate
             store.db.execute("UPDATE slots SET data=zeroblob(99) WHERE name!='archive'")
             self.assertEqual(run(chain),25)
             raw = bytearray(self.frames[199][:120])

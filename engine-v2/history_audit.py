@@ -120,17 +120,28 @@ class AuditStore:
             self.db.execute("DELETE FROM last_receipt")
 
 
-def audit(db, store, backend, target, stop, emit, throttle=0):
-    tip, height, expected = target
-    # Each slot is independent. A broken progress record must not erase
-    # a still-authenticated archive boundary. Check ancestry before reuse.
-    for slot, interval in (("progress",1), ("candidate",INTERVAL), ("archive",SEGMENT)):
+def resume_slots(store, backend, emit):
+    """Keep the normal single read. On failure, prefer the newest valid fallback."""
+    fallbacks = []
+    for slot, interval in (("progress", 1), ("candidate", INTERVAL), ("archive", SEGMENT)):
         try:
-            chain = store.load(backend,slot)
+            chain = store.load(backend, slot)
         except (ValueError, TypeError, KeyError, zlib.error):
             emit("cache audit tidak valid · " + slot)
             continue
-        if not chain or chain.head.height > height or chain.head.height % interval:
+        if not chain or not chain.head.height or chain.head.height % interval:
+            continue
+        if slot == "progress":
+            yield slot, chain
+        else:
+            fallbacks.append((slot, chain))
+    yield from sorted(fallbacks, key=lambda item: item[1].head.height, reverse=True)
+
+
+def audit(db, store, backend, target, stop, emit, throttle=0):
+    tip, height, expected = target
+    for slot, chain in resume_slots(store, backend, emit):
+        if chain.head.height > height:
             continue
         pending = source_rows(db, tip, height, chain, stop)
         if pending is not None:

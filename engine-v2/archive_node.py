@@ -12,7 +12,7 @@ import time
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from online_node import GENESIS, Verifier
 from chainstate_store import runtime_checkpoint
-from history_audit import AuditStore
+from history_audit import AuditStore, resume_slots
 from maxsave.local import wallet_writer
 from peer_v2 import PeerClient, MAX_PAGE
 from rolling_state import LinearAudit, canonical, INTERVAL, block_id, encode, seal, resume, LIMIT
@@ -64,27 +64,15 @@ def stage(store, chain, frame, directory):
 
 def resume_follower(store, backend):
     """Recover from the newest locally authenticated slot after a torn progress record."""
-    try:
-        progress = store.load(backend)
-    except (ValueError, TypeError, KeyError, zlib.error):
-        progress = None
-    if progress is not None:
-        return progress
-    candidates = []
-    for name, interval in (("candidate", INTERVAL), ("archive", archive.SEGMENT)):
-        try:
-            saved = store.load(backend, name)
-        except (ValueError, TypeError, KeyError, zlib.error):
-            continue
-        if saved and saved.head.height and saved.head.height % interval == 0:
-            candidates.append(saved)
-    if not candidates:
+    slot, chain = next(resume_slots(store, backend, lambda _: None), (None, None))
+    if slot == "progress":
+        return chain
+    if chain is None:
         if (store.db.execute("SELECT 1 FROM slots LIMIT 1").fetchone()
                 or store.db.execute("SELECT 1 FROM spool LIMIT 1").fetchone()):
             raise ValueError("no authenticated archive progress")
         return LinearAudit(backend)
-    chain = max(candidates, key=lambda item: item.head.height)
-    # Only discard the follower's uncommitted tail. Never touch the miner journal.
+    # Discard only staging frames beyond authenticated progress. Never touch the miner journal.
     # Refuse a partial segment that cannot be reconstructed from the remaining spool.
     height = chain.head.height
     start = height - height % archive.SEGMENT
