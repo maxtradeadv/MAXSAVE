@@ -37,7 +37,7 @@ class AdvanceTests(unittest.TestCase):
     def request(self, url, route):
         offset = int(route.split("=")[1])
         blocks = []
-        for index in range(offset, min(offset+8, 122)):
+        for index in range(offset, min(offset+8, 182)):
             data = self.path[index]
             header = release.ResearchHeader.decode(base64.b64decode(data)[:120])
             blocks.append(dict(seq=index+1, data=data, id=header.block_id.hex()))
@@ -78,3 +78,42 @@ class AdvanceTests(unittest.TestCase):
             release.advance(self.start, self.request, self.build, reject)
         with patch.object(release, "LIMIT", 1), self.assertRaisesRegex(ValueError, "limit"):
             release.advance(self.start, self.request, self.build, self.verify)
+
+    def test_watch_skips_idle_backup_and_selects_latest_common_boundary(self):
+        calls, sleeps = [], []
+        counts = iter([None, 119, 198])
+        def request(url, path):
+            self.assertEqual(path, "status")
+            calls.append(url)
+            status = dict(genesis=release.GENESIS.hex(), database_ok=True, emission_version=4)
+            if url == release.URL:
+                count = next(counts)
+                if count is None:
+                    raise TimeoutError()
+                return dict(status, cached_blocks=count)
+            return dict(status, journal_sequence=188, local_height=185)
+        target = release.wait_for_height(self.start, request, 300, sleeps.append)
+        self.assertEqual(sleeps,[300,300])
+        self.assertEqual(calls,[release.URL]*3+[release.PUBLIC_BACKUP_URL])
+        self.assertEqual(target,180)
+        result = release.advance(self.start,self.request,self.build,self.verify,target)
+        self.assertEqual(release.height(json.loads(result)),180)
+        self.assertEqual(len(self.calls),180)
+
+    def test_guards_before_rebuild(self):
+        for target in [60,61,True,4140]:
+            with self.assertRaises(ValueError):
+                release.advance(self.start,self.request,self.build,self.verify,target)
+        with self.assertRaises(ValueError):
+            release.ready_height(self.start,lambda *_:dict(genesis="00"*32))
+        self.assertFalse(self.calls)
+
+    def test_output_never_replaces_another_candidate(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"candidate.json"
+            release.write_candidate(path,b"first")
+            with self.assertRaises(FileExistsError):
+                release.write_candidate(path,b"second")
+            self.assertEqual(path.read_bytes(),b"first")
+            self.assertEqual(list(path.parent.iterdir()),[path])

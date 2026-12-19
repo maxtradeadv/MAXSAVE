@@ -1,15 +1,18 @@
-"""Prepare ONE 60-height release candidate. No remote ledger or automatic pin changes."""
+"""Prepare an aligned release candidate. No remote ledger or automatic pin changes."""
 import base64
 import hashlib
 import json
 from pathlib import Path
+import os
 import runpy
+import tempfile
+import time
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "engine-v2")]
 from online_node import GENESIS, URL
-from peer_v2 import MAX_PAGE, PUBLIC_BACKUP_URL, PeerClient
+from peer_v2 import MAX_BODY, MAX_PAGE, PUBLIC_BACKUP_URL, PeerClient
 from pow_header_candidate import ResearchHeader
 from release_checkpoint import read_release
 from rolling_state import INTERVAL
@@ -57,12 +60,91 @@ def suffix(fetch, sequence, boundary, parent, count):
     return frames, parent
 
 
-def advance(snapshot, request, rebuild, verify):
+def mobile_request(url, path):
+    """Use only the two fixed Mobile routes, with system HTTPS proxy support."""
+    from urllib.request import build_opener, HTTPRedirectHandler, Request
+
+    class RejectRedirect(HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+
+    base = {URL: "https://mobile.maxsave.workers.dev/api/v2/",
+            PUBLIC_BACKUP_URL: PUBLIC_BACKUP_URL}[url]
+    req = Request(base + path, headers={"User-Agent": "MAXSAVE-Checkpoint/1", "Accept": "application/json"})
+    with build_opener(RejectRedirect).open(req, timeout=20) as response:
+        raw = response.read(MAX_BODY + 1)
+        if response.status != 200 or len(raw) > MAX_BODY:
+            raise ValueError("invalid Mobile response")
+    return json.loads(raw)
+
+
+def ready_height(snapshot, request):
+    """Status is a scheduling hint only. Confirm the full path in advance()."""
+    start = height(snapshot)
+    cursor = snapshot["cursor"]
+    gap = INTERVAL - start % INTERVAL
+    if cursor + gap > 4096:
+        raise ValueError("Coin capacity exceeded, review archive ordering")
+
+    def status(url, key):
+        reply = request(url, "status")
+        if (not isinstance(reply, dict) or reply.get("genesis") != GENESIS.hex()
+                or reply.get("database_ok") is not True or reply.get("emission_version") != 4
+                or type(reply.get(key)) is not int or reply[key] < 0):
+            raise ValueError("invalid relay status")
+        return reply
+
+    count = status(URL, "cached_blocks")["cached_blocks"]
+    if count > 4096 or count < cursor:
+        raise ValueError("unexpected Coin cursor")
+    if count < cursor + gap:
+        return None
+    backup = status(PUBLIC_BACKUP_URL, "journal_sequence")
+    tip = backup.get("local_height")
+    if type(tip) is not int or tip < start or backup["journal_sequence"] < len(snapshot["backupOrder"]):
+        raise ValueError("unexpected backup status")
+    limit = min(tip, start + count - cursor,
+                start + backup["journal_sequence"] - len(snapshot["backupOrder"]))
+    target = limit - limit % INTERVAL
+    return target if target > start else None
+
+
+def wait_for_height(snapshot, request, seconds, sleep=time.sleep):
+    while True:
+        try:
+            target = ready_height(snapshot, request)
+            if target is not None:
+                return target
+            print("Waiting for the next checkpoint boundary", flush=True)
+        except OSError as error:
+            print("Relay unavailable", type(error).__name__, flush=True)
+        sleep(seconds)
+
+
+def write_candidate(output, data):
+    """Expose a complete file only, without replacing a concurrent publisher's file."""
+    with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as out:
+        temp = Path(out.name)
+        try:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+            out.close()
+            os.link(temp, output)
+        finally:
+            temp.unlink()
+
+
+def advance(snapshot, request, rebuild, verify, target=None):
     cursor = snapshot["cursor"]
     order = snapshot["backupOrder"]
     old = snapshot["frames"]
     start = height(snapshot)
-    count = INTERVAL - start % INTERVAL
+    if target is None:
+        target = start + INTERVAL - start % INTERVAL
+    if type(target) is not int or target <= start or target % INTERVAL:
+        raise ValueError("invalid checkpoint height")
+    count = target - start
     if cursor + count > 4096:
         raise ValueError("Coin capacity exceeded, review archive ordering")
     frames, tip = suffix(lambda path: request(URL, path), cursor,
@@ -92,14 +174,32 @@ def main():
     from randomx_native_session import NativeSession
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--native", required=True)
+    parser.add_argument("--native")
     parser.add_argument("--secure-jit", action="store_true")
-    parser.add_argument("output", type=Path)
+    parser.add_argument("--via-mobile", action="store_true",
+                        help="read both relay routes via the Mobile HTTPS gateway")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--watch", type=int, metavar="SECONDS",
+                      help="wait for an aligned height, build the latest candidate once and exit")
+    mode.add_argument("--check", action="store_true", help="only check readiness")
+    parser.add_argument("output", nargs="?", type=Path)
     args = parser.parse_args()
     snapshot = read_release(GENESIS)
-    if not snapshot or args.output.exists():
+    if args.watch is not None and args.watch < 60:
+        parser.error("polling requires at least 60 seconds")
+    if not args.check and (not args.native or not args.output):
+        parser.error("provide --native and output")
+    if not snapshot or (not args.check and args.output.exists()):
         parser.error("need a valid pinned release and unused output path")
-    client = PeerClient((URL, PUBLIC_BACKUP_URL), GENESIS, timeout=20)
+    request = mobile_request if args.via_mobile else PeerClient((URL, PUBLIC_BACKUP_URL), GENESIS, timeout=20).request
+    if args.check:
+        target = ready_height(snapshot, request)
+        if target:
+            print("ready", target)
+        else:
+            print("waiting", (height(snapshot) // INTERVAL + 1) * INTERVAL)
+        return
+    target = wait_for_height(snapshot, request, args.watch) if args.watch else None
     rebuild = runpy.run_path(str(ROOT / "scripts/build-mining-checkpoint.py"))["build"]
     with ExitStack() as resources:
         session = None
@@ -112,10 +212,9 @@ def main():
                 resources.callback(session.close)
             return session(key, raw)
 
-        result = advance(snapshot, client.request, rebuild, verify)
+        result = advance(snapshot, request, rebuild, verify, target)
     data = json.loads(result)
-    with args.output.open("xb") as output:
-        output.write(result)
+    write_candidate(args.output, result)
     print("height", height(data), "tip", data["tip"], "Coin", data["cursor"],
           "backup", len(data["backupOrder"]), "SHA256", hashlib.sha256(result).hexdigest())
 

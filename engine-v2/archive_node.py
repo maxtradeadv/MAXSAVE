@@ -210,6 +210,24 @@ def follow_once(client, store, backend, directory, pages):
     raise ValueError("no usable archive source") from last_error
 
 
+def recover_segment(client, cache, end, parent, tip):
+    """Try discovered peers with the same trusted bounds, retaining resumable chunks."""
+    import zstandard as zstd
+    archive.index_path(cache, end)
+    last_error = None
+    for url in client.urls:
+        try:
+            try:
+                meta = archive.download(client, url, cache, end, parent, tip)
+            except archive.BadResume:
+                # The old peer may have corrupted the saved prefix.
+                meta = archive.download(client, url, cache, end, parent, tip)
+            return archive.object_path(cache, meta["digest"]), meta
+        except (OSError, ValueError, KeyError, TypeError, RecursionError, zstd.ZstdError) as error:
+            last_error = error
+    raise ValueError("no peer supplied the requested archive segment") from last_error
+
+
 def run(a,backend):
     public = a.root/"public-rolling"
     if a.action=="restore-audit":
@@ -218,11 +236,11 @@ def run(a,backend):
             raise ValueError("audit quarantined or missing")
         if not (a.root/"chainstate"/"chainstate.key").is_file():
             raise ValueError("missing local chainstate key")
-        if not a.peer:
-            raise ValueError("supply an explicit public archive peer")
+        if not a.peer and not getattr(a, "discover", False):
+            raise ValueError("supply a public archive peer or --discover")
         auth = runtime_checkpoint(a.root/"chainstate",a.native,True)
         with closing(AuditStore(directory,*auth)) as store:
-            return store.recover_snapshot(clients(a),backend)
+            return store.recover_snapshot(None, backend, discover=lambda: clients(a))
     if a.action in ("follow","recover","watch"):
         client = clients(a)
         directory = a.root/"archive-audit"
@@ -233,8 +251,7 @@ def run(a,backend):
             if not a.end or not a.parent or not a.tip:
                 raise ValueError("supply --end, --parent and --tip from a verified archive catalog")
             cache = a.root/"downloads"
-            meta = archive.download(client,client.urls[0],cache,a.end,block_id(a.parent),block_id(a.tip))
-            segment = archive.object_path(cache,meta["digest"]),meta
+            segment = recover_segment(client, cache, a.end, block_id(a.parent), block_id(a.tip))
         with closing(AuditStore(directory,*auth,publish_dir=public)) as store:
             if segment:
                 return ingest(client,client.urls[0],store,backend,public/"archive",a.pages,segment)
@@ -260,7 +277,10 @@ def main():
     p.add_argument("action",choices=["follow","recover","watch","restore-audit"])
     p.add_argument("--root",type=Path,required=True)
     p.add_argument("--native",type=Path,required=True)
-    p.add_argument("--peer",action="append")
+    sources = p.add_mutually_exclusive_group()
+    sources.add_argument("--peer",action="append")
+    sources.add_argument("--discover",action="store_true",
+                         help="allow community peer discovery for audit recovery")
     p.add_argument("--end",type=int)
     p.add_argument("--parent")
     p.add_argument("--tip")

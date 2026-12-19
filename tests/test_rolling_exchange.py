@@ -58,6 +58,26 @@ class Exchange(unittest.TestCase):
         self.peer.calls.clear()
         archive.download(self.peer,"peer",dest,10000,ONLINE_ANCHOR,parent)
         self.assertIn("offset=262144",self.peer.calls[1])
+        from archive_node import recover_segment
+        class Multiple(Peer):
+            urls = ["wrong", "broken", "healthy"]
+            def request(self, url, resource):
+                if url == "wrong":
+                    return dict(meta, tip="00"*32)
+                if url == "broken" and "offset=262144" in resource:
+                    raise OSError("interrupted")
+                result = super().request(url, resource)
+                if url == "broken" and "offset=0" in resource:
+                    result["data"] = "AAAA" + result["data"][4:]
+                return result
+        peers = Multiple(self.root)
+        restored, manifest = recover_segment(peers, self.root/"multi",10000,ONLINE_ANCHOR,parent)
+        self.assertEqual(manifest, meta)
+        self.assertEqual(list(archive.frames(restored,manifest)),rows)
+        self.assertEqual(sum("offset=0" in call for call in peers.calls),2)
+        with self.assertRaisesRegex(ValueError, "no peer"):
+            recover_segment(peers,self.root/"wrong",10000,ONLINE_ANCHOR,bytes([1])*32)
+        self.assertFalse(archive.index_path(self.root/"wrong",10000).exists())
         path = archive.object_path(dest,meta["digest"])
         self.assertEqual(list(archive.frames(path,meta)),rows)
         path.write_bytes(path.read_bytes()[:-1])
