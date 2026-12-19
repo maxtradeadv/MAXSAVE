@@ -256,3 +256,24 @@ pemulihan dari slot progres dan kandidat. Peer arsip harus menyediakan
 digest snapshot yang cocok. Perintah tidak mengirim kunci lokal atau
 alamat wallet. Perangkat baru yang belum punya bukti tetap memakai
 checkpoint rilis. Perubahan kode atau binary dapat membatalkan bukti lama.
+
+## Follower di iMac yang menjalankan relay
+
+Jika relay lokal sudah melayani `http://127.0.0.1:18444/api/v2/status`,
+gunakan opsi khusus berikut dari direktori MAXSAVE. Gunakan direktori
+arsip terpisah dan executable native yang sudah diverifikasi.
+
+```sh
+.venv/bin/python engine-v2/archive_node.py watch --local-relay --root "$HOME/.maxsave-archive" --native ./maxsave-rx-light
+```
+
+Opsi ini hanya berlaku untuk `follow` dan `watch`. Klien membaca endpoint
+cabang loopback tanpa discovery, Cloudflare atau pembukaan port baru.
+Semua blok tetap diverifikasi dengan RandomX. Audit arsip pertama dimulai
+dari genesis dan memakai CPU. Ini terpisah dari sinkronisasi miner.
+Gunakan `follow --local-relay --pages 1` dengan root dan native yang sama
+untuk percobaan satu halaman sebelum menjalankan watch.
+
+Dalam mode discovery, `watch` mencoba ulang setelah 60 detik bila belum
+menemukan peer dan mempertahankan daftar terakhir jika refresh gagal.
+`--peer` tetap menggunakan transport untuk peer publik HTTPS.
