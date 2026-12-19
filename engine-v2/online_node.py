@@ -185,6 +185,11 @@ class CloudMinerRelay(PeerClient):
             journal.enqueue_deliveries(active[start:])
 
     def flush_deliveries(self, journal):
+        # At capacity Coin is read-only. Require the exact block acknowledgement
+        # from the synchronized configured backup, never a capacity report alone.
+        if self.coin_full and self.backup_ready:
+            super().flush_deliveries(journal, only=PUBLIC_BACKUP_URL)
+            return
         backup_seen = self.backup_ready or journal.load_peer_progress(PUBLIC_BACKUP_URL) is not None
         super().flush_deliveries(journal, only=None if backup_seen else self.url,
                                  finalize=self.community_url is None)
