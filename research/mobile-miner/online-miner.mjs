@@ -140,13 +140,14 @@ async function run(state,address){
      genesis:chain.id,verified:true,signal
     });
     check();
-    if(page?.blocks?.[0]?.seq!==positionHint)return;
+    if(!Array.isArray(page?.blocks)||page.blocks.length>8||page.blocks[0]?.seq!==positionHint)return;
     const position=await loadRelease(positionHint,page.blocks[0],signal);
     if(position===null)return;
     check();cursor=position;lastId=page.blocks[0].id;checkBoundary=false;
     m.checkpointStatus="Checkpoint rilis MAXSAVE · cursor "+position;
     report();
     await persistVerifiedProgress(true);
+    return {base,after:position,blocks:page.blocks.slice(1)};
    }catch(error){check();console.warn("Checkpoint rilis tidak tersedia",error.name);}
   },
   async onSwitch(){

@@ -219,15 +219,17 @@ class CloudMinerRelay(PeerClient):
             return
         rows = self.request(url, "blocks?after=" + str(BACKUP_SEQUENCE-1)).get("blocks")
         index = release["backupOrder"][-1]
-        if (isinstance(rows, list) and rows and matches(release, rows[0], BACKUP_SEQUENCE, index)
+        if (isinstance(rows, list) and 0 < len(rows) <= MAX_PAGE and matches(release, rows[0], BACKUP_SEQUENCE, index)
                 and install(journal, release)):
             ident = bytes.fromhex(release["entries"][index][0])
             journal.save_peer_progress(url, BACKUP_SEQUENCE, ident)
             self.cursors[url] = BACKUP_SEQUENCE
             self.resumed.add(url)
             print(f"[net] MAXSAVE release checkpoint · backup sequence {BACKUP_SEQUENCE:,}", flush=True)
+            return rows[1:]
 
     def resume_coin(self, journal, count):
+        """Return unverified rows after a matching boundary, or None on outage."""
         saved = journal.coin_prefix(self.url)
         from release_checkpoint import COIN_SEQUENCE, read_release, matches, install
         if (self.url == URL and journal.checkpoint is not None and type(count) is int
@@ -236,23 +238,25 @@ class CloudMinerRelay(PeerClient):
             if release is not None:
                 page = self.get("blocks?after=" + str(COIN_SEQUENCE - 1))
                 if page is None:
-                    return False
+                    return None
                 rows = page.get("blocks")
-                if (isinstance(rows, list) and rows and matches(release, rows[0], COIN_SEQUENCE, COIN_SEQUENCE-1)
+                if (isinstance(rows, list) and 0 < len(rows) <= MAX_PAGE and matches(release, rows[0], COIN_SEQUENCE, COIN_SEQUENCE-1)
                         and install(journal, release, self.url)):
                     self.cursors[self.url] = COIN_SEQUENCE
                     self.cached_blocks = {bytes.fromhex(row[0]) for row in release["entries"][:COIN_SEQUENCE]}
                     self.coin_checked = True
                     print(f"[net] MAXSAVE release checkpoint · Coin sequence {COIN_SEQUENCE:,}", flush=True)
-                    return True
+                    return rows[1:]
         if saved is not None:
             seq, ident, raw, known = saved
             if type(count) is not int or count >= seq:
                 page = self.get("blocks?after=" + str(seq - 1))
                 if page is None:
-                    return False  # Temporary outage. Keep the last good prefix.
+                    return None  # Temporary outage. Keep the last good prefix.
                 rows = page.get("blocks")
-                row = rows[0] if isinstance(rows, list) and rows else None
+                if not isinstance(rows,list) or len(rows)>MAX_PAGE:
+                    raise ValueError("invalid Coin boundary page")
+                row = rows[0] if rows else None
                 if (isinstance(row, dict) and type(row.get("seq")) is int and row["seq"] == seq
                         and row.get("id") == ident.hex()
                         and row.get("parent") == ResearchHeader.decode(raw[:120]).parent.hex()
@@ -261,12 +265,12 @@ class CloudMinerRelay(PeerClient):
                     self.cached_blocks = known
                     self.coin_checked = True
                     print(f"[net] Coin relay resume · verified sequence {seq:,}", flush=True)
-                    return True
+                    return rows[1:]
         journal.reset_coin_prefix(self.url)
         self.cursors[self.url] = 0
         self.cached_blocks = set()
         self.coin_contiguous = self.coin_checked = True
-        return True
+        return []
 
     def sync_coin(self, journal):
         status = self.get("status")
@@ -277,14 +281,19 @@ class CloudMinerRelay(PeerClient):
             raise ValueError("MAXSAVE Online cloud unavailable or wrong network")
         self.coin_full = coin_at_capacity(status)
         count = status.get("cached_blocks")
+        pending = []
         if not self.coin_checked or (type(count) is int and count < self.cursors[self.url]):
-            if not self.resume_coin(journal, count):
+            pending = self.resume_coin(journal, count)
+            if pending is None:
                 return False
         next_report = time.monotonic() + 5
         while True:
             limit = page_limit(status,count,self.cursors[self.url])
             try:
-                page = self.get(blocks_route(self.cursors[self.url],limit))
+                if pending:
+                    page, pending = {"blocks": pending}, []
+                else:
+                    page = self.get(blocks_route(self.cursors[self.url],limit))
             except urllib.error.HTTPError as error:
                 if limit==MAX_PAGE or error.code!=400:raise
                 status=dict(status,block_page_limit=MAX_PAGE)

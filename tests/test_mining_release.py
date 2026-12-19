@@ -78,8 +78,10 @@ class ReleaseTest(unittest.TestCase):
                     return {"blocks":{"blocks?after=3159":[prev,new],"blocks?after=3160":[new],
                                       "blocks?after=3161":[]}[path]}
                 miner=node.CloudMinerRelay(node.URL)
-                with patch.object(miner,"get",side_effect=read):
+                with patch.object(miner,"get",side_effect=read) as get:
                     self.assertTrue(miner.sync_coin(db))
+                    self.assertEqual([c.args[0] for c in get.call_args_list],
+                                     ["status","blocks?after=3159","blocks?after=3161"])
                 self.assertEqual(calls,[header.encode()])
                 self.assertEqual(db.chain.tip,header.block_id)
             with open_db() as db:
