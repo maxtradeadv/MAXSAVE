@@ -65,7 +65,13 @@ export async function openCache(genesis){
   });
  }
  return {clearFrames:()=>transaction("readwrite",s=>s.clear()),checkpoint:(slot="chainstate")=>transaction("readonly",s=>s.get(slot),"proof-meta"),
-  saveCheckpoint:(row,slot="chainstate")=>transaction("readwrite",s=>s.put(row,slot),"proof-meta"),
+  saveCheckpoint:(row,slot="chainstate",receipt)=>transaction("readwrite",(s,tx)=>{
+   // Commit the audit record and its compact recovery receipt together.
+   try{
+    if(receipt)s.put(receipt.row,receipt.slot);
+    return s.put(row,slot);
+   }catch(error){tx.abort();throw error;}
+  },"proof-meta"),
   proofSecret,rememberProof,proof:id=>transaction("readonly",s=>s.get(id),"proofs"),queue,remember,pending:()=>transaction("readonly",s=>s.getAll(),"outbox"),
   frame:seq=>transaction("readonly",s=>s.get(seq)),
   countAfter:after=>transaction("readonly",s=>s.count(IDBKeyRange.lowerBound(after,true))),

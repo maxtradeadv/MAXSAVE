@@ -135,25 +135,48 @@ const AUDIT_WINDOW=2113;
 export function auditCache(storage,secret,genesis,revision){
  const domain=encoder.encode(JSON.stringify(["audit-v1",genesis,revision,RELEASE_SHA256]));
  const slot="chainstate:audit";
+ const receiptSlot=slot+":receipt";
+ function serialize(chain,tip,complete){
+  const head=chain.entries.get(tip);
+  const {coins,issued,pendingMiner}=head.state;
+  const recent=[];
+  for(let e=head;recent.length<AUDIT_WINDOW&&e.height;e=chain.entries.get(e.parent))
+   recent.push([e.id,e.parent,String(e.timestamp)]);
+  return encoder.encode(JSON.stringify({complete:complete===true,height:head.height,work:String(head.work),target:String(head.target),
+   recent,issued:String(issued),pendingMiner,coins:Array.from(coins,([id,c])=>[id,c.owner,String(c.atoms),c.unlock])}));
+ }
+ async function valid(row){
+  return row?.data instanceof Uint8Array&&row.data.length<=MAX_BYTES&&
+   row.tag instanceof ArrayBuffer&&row.tag.byteLength===32&&
+   await crypto.subtle.verify("HMAC",secret,row.tag,concat(domain,row.data));
+ }
+ async function rebuild(active){
+  const receipt=await storage.checkpoint(receiptSlot);
+  if(!(receipt?.tag instanceof ArrayBuffer)||receipt.tag.byteLength!==32||
+     typeof receipt.complete!=="boolean"||typeof receipt.tip!=="string"||
+     !/^[a-f0-9]{64}$/.test(receipt.tip)||active.id!==genesis)return null;
+  const head=active.entries.get(receipt.tip);
+  if(!head?.state||head.height>active.entries.get(active.tip).height||
+     active.ancestor(active.tip,head.height).id!==receipt.tip)return null;
+  // Never sign the foreground ledger. It must reproduce the original audit MAC.
+  const row={data:serialize(active,receipt.tip,receipt.complete),tag:receipt.tag};
+  return await valid(row)?row:null;
+ }
  return {
   async save(chain,complete=false){
-   const head=chain.entries.get(chain.tip);
-   const {coins,issued,pendingMiner}=head.state;
-   const recent=[];
-   for(let e=head;recent.length<AUDIT_WINDOW&&e.height;e=chain.entries.get(e.parent))
-    recent.push([e.id,e.parent,String(e.timestamp)]);
-   const data=encoder.encode(JSON.stringify({complete:complete===true,height:head.height,work:String(head.work),target:String(head.target),
-    recent,issued:String(issued),pendingMiner,coins:Array.from(coins,([id,c])=>[id,c.owner,String(c.atoms),c.unlock])}));
+   const tip=chain.tip;
+   const data=serialize(chain,tip,complete);
    if(data.length>MAX_BYTES)return false;
    const tag=await crypto.subtle.sign("HMAC",secret,concat(domain,data));
-   await storage.saveCheckpoint({data,tag},slot);
+   await storage.saveCheckpoint({data,tag},slot,{slot:receiptSlot,row:{tip,complete:complete===true,tag}});
    return true;
   },
-  async restore(chain){
-   const row=await storage.checkpoint(slot);
-   if(!(row?.data instanceof Uint8Array)||row.data.length>MAX_BYTES||
-      !(row.tag instanceof ArrayBuffer)||row.tag.byteLength!==32||
-      !await crypto.subtle.verify("HMAC",secret,row.tag,concat(domain,row.data)))return null;
+  async restore(chain,active){
+   let row=await storage.checkpoint(slot);
+   if(!await valid(row)){
+    row=active&&await rebuild(active);
+    if(!row)return null;
+   }
    const s=JSON.parse(new TextDecoder().decode(row.data));
    if(s.recent.length!==Math.min(s.height,AUDIT_WINDOW))return null;
    for(const [i,[id,parent,time]] of s.recent.entries())
@@ -172,7 +195,7 @@ export function auditCache(storage,secret,genesis,revision){
 // Independent active-path verification. Never consume the foreground proof cache.
 export class AuditMismatch extends Error {}
 export async function auditRelease(bytes,active,audit,slot,before,after,clock=()=>performance.now()){
- const cursor=await slot.restore(audit)??0;
+ const cursor=await slot.restore(audit,active)??0;
  // The authenticated completion record is bound to the exact release and verifier.
  if(typeof bytes==="function"){
   if(cursor&&audit.auditComplete){

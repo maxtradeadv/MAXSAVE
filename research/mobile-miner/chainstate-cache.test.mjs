@@ -130,23 +130,52 @@ test("independent audit resumes at 60 and compares release ledger",async()=>{
  const row={seq:RELEASE_COIN,id:snapshot.lastId,data:snapshot.frames[RELEASE_COIN-1]};
  await restoreRelease(active,data,RELEASE_COIN,row);
  const secret=await crypto.subtle.generateKey({name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
- let saved,calls=0;
- const slot=auditCache({saveCheckpoint:r=>{saved=r;},checkpoint:()=>saved},secret,active.id,"test");
+ let saved,receipt,calls=0;
+ const storage={
+  saveCheckpoint:(row,key,extra)=>{saved=structuredClone(row);receipt=structuredClone(extra.row);},
+  checkpoint:key=>key==="chainstate:audit"?saved:receipt
+ };
+ const slot=auditCache(storage,secret,active.id,"test");
  const fresh=()=>HeaderChain.create(()=>{calls++;return new Uint8Array(32);},nextLedger);
  let elapsed=0;
  await assert.rejects(auditRelease(data,active,await fresh(),slot,()=>{elapsed+=10000;},
   h=>{if(h===3)throw Error("short session");},()=>elapsed),/short session/);
  assert.equal(await slot.restore(await fresh()),3);
  await assert.rejects(auditRelease(data,active,await fresh(),slot,()=>{},h=>{if(h===60)throw Error("pause");}),/pause/);
+ saved.data[0]^=1;
+ assert.equal(await slot.restore(await fresh()),null);
+ assert.equal(await slot.restore(await fresh(),active),60);
+ const otherSecret=await crypto.subtle.generateKey({name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
+ for(const badSlot of [auditCache(storage,otherSecret,active.id,"test"),auditCache(storage,secret,active.id,"other")])
+  assert.equal(await badSlot.restore(await fresh(),active),null);
+ const original=structuredClone(receipt);
+ for(const bad of [null,{...original,complete:true},{...original,tip:active.tip},{...original,tag:new ArrayBuffer(32)}]){
+  receipt=bad;
+  const untouched=await fresh();
+  assert.equal(await slot.restore(untouched,active),null);
+  assert.equal(untouched.tip,untouched.id);
+ }
+ receipt=original;
+ const at60=active.entries.get(receipt.tip);
+ at60.state.issued++;
+ assert.equal(await slot.restore(await fresh(),active),null);
+ at60.state.issued--;
+ const alternate={id:active.id,entries:active.entries,tip:at60.parent};
+ assert.equal(await slot.restore(await fresh(),alternate),null);
  await assert.rejects(auditRelease(data,active,await fresh(),slot,()=>{},h=>{if(h===2160)throw Error("reopen");}),/reopen/);
  const restored=await fresh();
- assert.equal(await slot.restore(restored),2160);
+ saved=null;
+ assert.equal(await slot.restore(restored,active),2160);
  assert.equal(restored.entries.size,2114);
  assert.equal([...restored.entries.values()].filter(e=>e.state).length,1);
  assert.equal(await auditRelease(data,active,await fresh(),slot,()=>{},()=>{}),true);
  assert.equal(calls,3017);
  const noDownload=()=>assert.fail("completed audit should not download the release");
  assert.equal(await auditRelease(noDownload,active,await fresh(),slot,()=>{},()=>{}),true);
+ const completed=saved;
+ saved=null;
+ assert.equal(await auditRelease(noDownload,active,await fresh(),slot,()=>{},()=>{}),true);
+ saved=completed;
  active.entries.get(active.tip).state.issued++;
  await assert.rejects(auditRelease(noDownload,active,await fresh(),slot,()=>{},()=>{}),AuditMismatch);
  await assert.rejects(auditRelease(data,active,await fresh(),slot,()=>{},()=>{}),AuditMismatch);
