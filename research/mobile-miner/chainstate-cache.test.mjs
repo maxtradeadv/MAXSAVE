@@ -111,13 +111,13 @@ test("release pin restores the exact journal boundary with no historical proof c
  const corrupt=data.slice();corrupt[50]^=1;
  assert.equal(await restoreRelease(chain,corrupt,RELEASE_COIN,row),null);
  assert.equal(chain.tip,chain.id);
- assert.equal(await restoreRelease(chain,data,RELEASE_COIN,row),3160);
+ assert.equal(await restoreRelease(chain,data,RELEASE_COIN,row),3203);
  const tip=chain.entries.get(chain.tip);
- assert.equal(tip.height,3017);
- assert.equal(tip.state.issued,1325221237483n);
- assert.equal(chain.entries.size,3164);
+ assert.equal(tip.height,3060);
+ assert.equal(tip.state.issued,1345976528245n);
+ assert.equal(chain.entries.size,3207);
  assert.equal(await restoreRelease(chain,data,RELEASE_BACKUP,row),null);
- assert.equal(await restoreRelease(chain,data,RELEASE_BACKUP,{...row,seq:3163}),3163);
+ assert.equal(await restoreRelease(chain,data,RELEASE_BACKUP,{...row,seq:3206}),3206);
  assert.equal(chain.entries.get(chain.tip),tip);
 });
 
@@ -169,7 +169,7 @@ test("independent audit resumes at 60 and compares release ledger",async()=>{
  assert.equal(restored.entries.size,2114);
  assert.equal([...restored.entries.values()].filter(e=>e.state).length,1);
  assert.equal(await auditRelease(data,active,await fresh(),slot,()=>{},()=>{}),true);
- assert.equal(calls,3017);
+ assert.equal(calls,3060);
  const noDownload=()=>assert.fail("completed audit should not download the release");
  assert.equal(await auditRelease(noDownload,active,await fresh(),slot,()=>{},()=>{}),true);
  const completed=saved;
@@ -179,9 +179,37 @@ test("independent audit resumes at 60 and compares release ledger",async()=>{
  active.entries.get(active.tip).state.issued++;
  await assert.rejects(auditRelease(noDownload,active,await fresh(),slot,()=>{},()=>{}),AuditMismatch);
  await assert.rejects(auditRelease(data,active,await fresh(),slot,()=>{},()=>{}),AuditMismatch);
- assert.equal(calls,3017);
+ assert.equal(calls,3060);
  saved.data[0]^=1;
  assert.equal(await slot.restore(await fresh()),null);
+});
+
+test("previous release audit resumes on the same branch without claiming completion",async()=>{
+ const {readFile}=await import("node:fs/promises");
+ const {restoreRelease,RELEASE_COIN,auditCache,auditRelease}=await import("./chainstate-cache.mjs");
+ const data=new Uint8Array(await readFile(new URL("../../maxsave/mining-checkpoint-v1.json",import.meta.url)));
+ const snapshot=JSON.parse(new TextDecoder().decode(data));
+ let calls=0,saved;
+ const fresh=()=>HeaderChain.create(()=>{calls++;return new Uint8Array(32);},nextLedger);
+ const active=await fresh();
+ const row={seq:RELEASE_COIN,id:snapshot.lastId,data:snapshot.frames[RELEASE_COIN-1]};
+ await restoreRelease(active,data,RELEASE_COIN,row);
+ const secret=await crypto.subtle.generateKey({name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
+ const storage={saveCheckpoint:r=>{saved=r;},checkpoint:key=>key==="chainstate:audit"?saved:null};
+ const slot=auditCache(storage,secret,active.id,"test");
+ const oldTip=active.ancestor(active.tip,3017).id;
+ await slot.save({tip:oldTip,entries:active.entries},true);
+ const previous="9c981debc56f298242f968af6a024cb764f594194fb468184d93dd176e544314";
+ const domain=new TextEncoder().encode(JSON.stringify(["audit-v1",active.id,"test",previous]));
+ saved.tag=await crypto.subtle.sign("HMAC",secret,concat(domain,saved.data));
+ const audit=await fresh();
+ assert.equal(await slot.restore(audit,{id:active.id,entries:active.entries,tip:active.id}),null);
+ assert.equal(audit.tip,audit.id);
+ assert.equal(await slot.restore(audit,active),3017);
+ assert.equal(audit.auditComplete,false);
+ assert.equal(await auditRelease(()=>data,active,await fresh(),slot,()=>{},()=>{}),true);
+ assert.equal(calls,43);
+ assert.equal(await auditRelease(()=>assert.fail("should reuse completion"),active,await fresh(),slot,()=>{},()=>{}),true);
 });
 
 test("branch coins match Map across rotations, deletion and forks",async()=>{

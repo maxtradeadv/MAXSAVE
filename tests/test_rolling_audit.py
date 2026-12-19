@@ -47,7 +47,7 @@ class RollingTest(unittest.TestCase):
                 self.assertEqual(chain.context(chain.tip),other.context(other.tip))
                 chain = other
         self.assertEqual(chain.tip.hex(),read_release(node.GENESIS)["tip"])
-        self.assertEqual(chain.head.state.issued,1325221237483)
+        self.assertEqual(chain.head.state.issued,1345976528245)
         self.assertLess(len(chain.entries),2200)
         self.assertEqual(sum(e.state is not None for e in chain.entries.values()),1)
         with self.assertRaises(ValueError):

@@ -6,12 +6,12 @@ authenticated local checkpoint for each relay. They check the boundary at
 records, including side branches. It is independent of the best chain height
 and of the local SQLite sequence.
 
-The bundled checkpoint covers the Online network through height 3,017.
-Coin sequence 3,160 and backup sequence 3,163 end at block
-`c8b00f2de8be8339d673670b0233979280dfc70b7c38539c013d54dbb3d7f7ed`.
+The bundled checkpoint covers the Online network through height 3,060.
+Coin sequence 3,203 and backup sequence 3,206 end at block
+`fc143b1ca239d1bea447a5723c8138f1dcaf59bb30cad972b70779d2b1adea97`.
 The backup includes three extra verified side-branch entries. Each gateway
 uses its own order and boundary. The pinned SHA-256 of the exact file is
-`9c981debc56f298242f968af6a024cb764f594194fb468184d93dd176e544314`.
+`466a6273172526e6346ea4e410f08e725364c5e7b25e8f9dd85d09343f47ed42`.
 
 ## Trust and recovery
 
@@ -62,7 +62,34 @@ Update both clients' pins, gateway sequences, tests and the packaged file
 together. Re-audit the checkpoint on consensus or validation changes.
 
 This is a bounded research snapshot. The current release transfers about
-2.59 MB uncompressed and reconstructs historical state in memory or SQLite.
+2.62 MB uncompressed and reconstructs historical state in memory or SQLite.
 It does not implement pruning or constant-size sync. A new release is needed
 to move the trusted boundary. The 4,096-entry Coin archive, 10,000-entry
 legacy in-memory chain and 4 MiB release file limits need separate work before long-term use.
+
+## Preparing the next aligned candidate
+
+Run this on a release workstation with a trusted native executable and access
+to both Online gateways. This is an explicit release operation. It does not run
+on every miner or publish a pin.
+
+```sh
+python scripts/advance_mining_release.py --native ./maxsave-rx-light candidate.json
+```
+
+The command authenticates the existing release, rechecks each relay cursor,
+and requests up to the next multiple of 60 in **chain height**. The two
+ordered suffixes must be identical direct descendants. The tool preserves
+backup-only frames, moves their indexes, and rebuilds the complete candidate
+from genesis with native proof verification and local ledger transitions.
+A short history, fork, disagreement, missing frame, or exhausted Coin or
+release capacity stops preparation. Use the manual ordering procedure above
+when side branches appear. A relay outage delays preparation only.
+
+Review the candidate independently and compare its digest with an offline
+rebuild before updating both pins. Preserve the old browser pin as
+`PREVIOUS_AUDIT_PIN` only for a compatible extension with the same verifier.
+Remove migration support for a revoked release. A previous audit MAC can
+resume progress on the same active path. It cannot load the old release as
+current or attest completion of the new one. The terminal's local rules
+fingerprint may require a fresh background audit after a code change.

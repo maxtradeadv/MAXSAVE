@@ -113,8 +113,8 @@ function restoreVerified(chain,genesis,snapshot){
   return cursor;
  }
 
-export const RELEASE_SHA256="9c981debc56f298242f968af6a024cb764f594194fb468184d93dd176e544314";
-export const RELEASE_COIN=3160,RELEASE_BACKUP=3163;
+export const RELEASE_SHA256="466a6273172526e6346ea4e410f08e725364c5e7b25e8f9dd85d09343f47ed42";
+export const RELEASE_COIN=3203,RELEASE_BACKUP=3206;
 
 export async function restoreRelease(chain,bytes,seq,row){
  if(!(bytes instanceof Uint8Array)||bytes.length>MAX_BYTES||hex(await sha(bytes))!==RELEASE_SHA256)return null;
@@ -132,8 +132,11 @@ export async function restoreRelease(chain,bytes,seq,row){
 
 // One authenticated ledger and the header window needed for the next epoch.
 const AUDIT_WINDOW=2113;
+// Audit migration only. This hash is never valid for loading a release.
+const PREVIOUS_AUDIT_PIN="9c981debc56f298242f968af6a024cb764f594194fb468184d93dd176e544314";
 export function auditCache(storage,secret,genesis,revision){
- const domain=encoder.encode(JSON.stringify(["audit-v1",genesis,revision,RELEASE_SHA256]));
+ const auditDomain=pin=>encoder.encode(JSON.stringify(["audit-v1",genesis,revision,pin]));
+ const domain=auditDomain(RELEASE_SHA256);
  const slot="chainstate:audit";
  const receiptSlot=slot+":receipt";
  function serialize(chain,tip,complete){
@@ -145,12 +148,12 @@ export function auditCache(storage,secret,genesis,revision){
   return encoder.encode(JSON.stringify({complete:complete===true,height:head.height,work:String(head.work),target:String(head.target),
    recent,issued:String(issued),pendingMiner,coins:Array.from(coins,([id,c])=>[id,c.owner,String(c.atoms),c.unlock])}));
  }
- async function valid(row){
+ async function valid(row,binding=domain){
   return row?.data instanceof Uint8Array&&row.data.length<=MAX_BYTES&&
    row.tag instanceof ArrayBuffer&&row.tag.byteLength===32&&
-   await crypto.subtle.verify("HMAC",secret,row.tag,concat(domain,row.data));
+   await crypto.subtle.verify("HMAC",secret,row.tag,concat(binding,row.data));
  }
- async function rebuild(active){
+ async function rebuild(active,binding){
   const receipt=await storage.checkpoint(receiptSlot);
   if(!(receipt?.tag instanceof ArrayBuffer)||receipt.tag.byteLength!==32||
      typeof receipt.complete!=="boolean"||typeof receipt.tip!=="string"||
@@ -160,7 +163,7 @@ export function auditCache(storage,secret,genesis,revision){
      active.ancestor(active.tip,head.height).id!==receipt.tip)return null;
   // Never sign the foreground ledger. It must reproduce the original audit MAC.
   const row={data:serialize(active,receipt.tip,receipt.complete),tag:receipt.tag};
-  return await valid(row)?row:null;
+  return await valid(row,binding)?row:null;
  }
  return {
   async save(chain,complete=false){
@@ -173,16 +176,29 @@ export function auditCache(storage,secret,genesis,revision){
   },
   async restore(chain,active){
    let row=await storage.checkpoint(slot);
+   let migrated=false;
    if(!await valid(row)){
-    row=active&&await rebuild(active);
-    if(!row)return null;
+    if(!active||active.id!==genesis)return null;
+    const current=await rebuild(active,domain);
+    if(current)row=current;
+    else{
+     const previous=auditDomain(PREVIOUS_AUDIT_PIN);
+     if(!await valid(row,previous))row=await rebuild(active,previous);
+     if(!row)return null;
+     migrated=true;
+    }
    }
    const s=JSON.parse(new TextDecoder().decode(row.data));
+   if(migrated){
+    const tip=active.entries.get(active.tip);
+    if(!tip||s.height>tip.height||active.ancestor(active.tip,s.height)?.id!==s.recent[0]?.[0])return null;
+   }
    if(s.recent.length!==Math.min(s.height,AUDIT_WINDOW))return null;
    for(const [i,[id,parent,time]] of s.recent.entries())
     chain.entries.set(id,{id,parent,timestamp:BigInt(time),height:s.height-i});
    chain.tip=s.recent[0][0];
-   chain.auditComplete=s.complete===true;
+   // A previous release can establish progress, never completion of this release.
+   chain.auditComplete=!migrated&&s.complete===true;
    const head=chain.entries.get(chain.tip);
    head.target=BigInt(s.target);head.work=BigInt(s.work);
    head.state={issued:BigInt(s.issued),pendingMiner:s.pendingMiner,

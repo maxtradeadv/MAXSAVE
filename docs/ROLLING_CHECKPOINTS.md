@@ -215,3 +215,21 @@ Simulasi gateway untuk 1.000 entri kecil membutuhkan 17 halaman data
 dibanding 125 halaman lama, tanpa menghitung pemeriksaan status, batas
 checkpoint, dan halaman kosong terakhir. Jumlah pembacaan baris database
 dan biaya pemeriksaan RandomX tidak otomatis turun dengan rasio yang sama.
+
+## Pemulihan pada batas arsip
+
+Tinggi 10.000 berada di antara checkpoint 9.960 dan 10.020. Follower
+menyimpan slot arsip tepat di 10.000 meskipun halaman berlanjut. Bila
+progres rusak, miner mencoba cadangan sah yang paling tinggi lebih dulu
+dan mencocokkan leluhur. Follower memakai slot lokal terautentikasi
+terbaru, memeriksa jumlah baris segmen yang belum lengkap, lalu menghapus
+hanya ekor staging sesudah titik tersebut untuk diunduh dan diverifikasi
+lagi. Bila seluruh slot rusak, follower berhenti dan mempertahankan staging.
+Selama pergantian peer, transaksi halaman yang gagal dibatalkan hingga
+simpanan terakhir. Jurnal mining dan arsip permanen tetap utuh.
+
+Untuk menyiapkan checkpoint rilis berikutnya lihat
+[prosedur rilis](MINING_CHECKPOINT.md#preparing-the-next-aligned-candidate).
+Penyiapan ini membutuhkan verifikasi penuh di mesin pembuat rilis.
+Tidak ada kunci operator, pemungutan suara, atau penerimaan otomatis
+saldo dari relay.
