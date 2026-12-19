@@ -20,6 +20,26 @@ from pow_header_candidate import ResearchHeader
 from maxsave.public_mempool import package_bytes, package_id
 
 MAX_PAGE=8
+CHECKPOINT_INTERVAL=60
+
+
+def branch_checkpoint(chain, tip):
+    """Header locator only. Never reconstruct a ledger or import peer state."""
+    height = tip.height - tip.height % CHECKPOINT_INTERVAL
+    if not height:
+        return {}
+    ident = chain.ancestor_header(tip.block_id, height).block_id.hex()
+    return {"checkpoint":{"height":height,"id":ident}}
+
+
+def check_boundary(chain, tip, message):
+    if "checkpoint" not in message:
+        return  # Legacy peer
+    hint = message["checkpoint"]
+    if (not isinstance(hint,dict) or type(hint.get("height")) is not int
+            or hint != branch_checkpoint(chain, tip).get("checkpoint")):
+        raise ValueError("peer checkpoint does not match verified branch")
+
 MAX_BODY=800000
 PUBLIC_BACKUP_URL = "https://mobile.maxsave.workers.dev/backup/api/v2/"
 
@@ -275,21 +295,24 @@ class PeerClient:
         """Sparse recent-to-old local active IDs, always ending at genesis."""
         chain=journal.chain
         tip=chain._header_entry(chain.tip)
-        out=[]
+        heights=[]
         height=tip.height
         step=1
-        while height>0 and len(out)<11:
-            out.append(chain.ancestor_header(tip.block_id,height).block_id.hex())
-            if len(out) >= 6:
+        while height>0 and len(heights)<11:
+            heights.append(height)
+            if len(heights) >= 6:
                 # Spend the remaining slots across older history, even when
                 # the chain is too long for fixed doubling to reach it.
                 height = max(0, height - max(step, (height + 1) // 2))
             else:
                 height = max(0, height - step)
-            if 3 <= len(out) < 6:
+            if 3 <= len(heights) < 6:
                 step *= 2
-        out.append(self.genesis)
-        return out
+        # Include the nearest 60-block boundary without exceeding 12 IDs.
+        boundary=tip.height-tip.height%CHECKPOINT_INTERVAL
+        if boundary:heights.append(boundary)
+        heights=sorted(set(heights),reverse=True)[:11]
+        return [chain.ancestor_header(tip.block_id,h).block_id.hex() for h in heights]+[self.genesis]
 
     def sync_branch(self,journal,url,now):
         """One bounded active suffix page; never changes sequence cursor."""
@@ -315,6 +338,8 @@ class PeerClient:
             if header.parent!=parent or header.block_id.hex()!=row["id"]:raise ValueError("branch linkage")
             journal.accept(raw[:120],raw[120:],local_time=now)
             parent=header.block_id
+        if "checkpoint" in response and response.get("tip")==parent.hex():
+            check_boundary(journal.chain,journal.chain._header_entry(parent),response)
 
     def recover_ancestors(self,journal,parent,now,budget):
         """Bounded hash-addressed backfill from configured sources only."""
@@ -361,7 +386,10 @@ class PeerClient:
         if len(block_id) != 32:
             return False
         # A valid peer can be behind or on another validated branch.
-        return journal.chain._header_entry(block_id).height == height
+        entry=journal.chain._header_entry(block_id)
+        if entry.height!=height:return False
+        check_boundary(journal.chain,entry,status)
+        return True
 
     def prepare_verified_gateway(self, journal, url, status):
         """Optional local bootstrap after checking network identity, before branch lookup."""

@@ -189,11 +189,11 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
 // A locator is a bandwidth hint, never a journal cursor or a work claim.
 export async function compareBranch(chain,read,now,check,anchor=chain.tip){
  if(!chain.entries.has(anchor))anchor=chain.tip;
- const ids=[];
- for(let h=chain.entries.get(anchor).height;h>0&&ids.length<11;){
-  ids.push(chain.ancestor(anchor,h).id);
-  h-=2**(ids.length-1);
- }
+ const height=chain.entries.get(anchor).height;
+ const heights=new Set();
+ for(let h=height;h>0&&heights.size<11;h-=2**(heights.size-1))heights.add(h);
+ if(height>=60)heights.add(height-height%60);
+ const ids=[...heights].sort((a,b)=>b-a).slice(0,11).map(h=>chain.ancestor(anchor,h).id);
  ids.push(chain.id);
  const page=await read("branch?"+ids.map(id=>"id="+id).join("&"));
  check();
@@ -212,5 +212,12 @@ export async function compareBranch(chain,read,now,check,anchor=chain.tip){
   parent=row.id;
  }
  if(parent!==page.tip&&!page.blocks.length)throw Error("Incomplete branch page");
+ if(parent===page.tip&&"checkpoint" in page){
+  const h=chain.entries.get(parent).height;
+  const expected=h-h%60;
+  if(!expected||page.checkpoint?.height!==expected||
+     page.checkpoint.id!==chain.ancestor(parent,expected).id)
+   throw Error("Peer checkpoint mismatch");
+ }
  return {anchor:parent,more:parent!==page.tip};
 }

@@ -253,6 +253,17 @@ test("shorter branch with higher work wins across locator pages",async()=>{
  assert.equal(local.tip,peer.tip);
  assert.ok(local.entries.get(local.tip).height<old.height);
  assert.ok(local.entries.get(local.tip).work>old.work);
+ const boundary=frames[59].id;
+ const known=checkpoint=>async path=>{
+  const ids=new URLSearchParams(path.split("?")[1]).getAll("id");
+  assert.ok(ids.includes(boundary)&&ids.length<=12);
+  return {common:peer.tip,genesis:peer.id,tip:peer.tip,blocks:[],checkpoint};
+ };
+ await compareBranch(local,known({height:60,id:boundary}),now,()=>{});
+ for(const bad of [null,{height:60,id:old.id},{height:61,id:peer.tip}]){
+  await assert.rejects(compareBranch(local,known(bad),now,()=>{}),/checkpoint mismatch/);
+  assert.equal(local.tip,peer.tip);
+ }
 });
 
 test("release bootstrap selects the cursor before the first page and retains newer positions",async t=>{
