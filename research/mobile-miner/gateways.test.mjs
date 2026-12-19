@@ -102,6 +102,36 @@ test("a single full gateway reports HTTP 507 and keeps its journal cursor",async
  }
 });
 
+for(const method of ["GET","POST"]){
+ test("iMac TLS failure after successful sync returns to Coin safely · "+method,async t=>{
+  const original=globalThis.fetch,calls=[];
+  t.after(()=>{globalThis.fetch=original;});
+  let cursor=0,failed=false;
+  globalThis.fetch=async(url,init)=>{
+   calls.push(init.method+" "+url);
+   if(failed&&url.startsWith("/backup/"))return new Response(null,{status:525});
+   return Response.json(url.endsWith("/status")?
+    {database_ok:true,emission_version:4,genesis:"expected"}:{blocks:[]});
+  };
+  const client=createGatewayClient(["/api/v2/","/backup/api/v2/"],{
+   genesis:()=>"expected",cursor:()=>cursor,signal:new AbortController().signal,
+   check(){},onSwitch(){cursor=0;},onRetry(){},sleep:()=>assert.fail("unexpected sleep")
+  });
+  await client.tryBackup();
+  await client.api("blocks",undefined,{retry:false});
+  cursor=32;
+  failed=true;
+  calls.length=0;
+  if(method==="POST"){
+   assert.equal(await client.api("blocks",{data:"candidate"},{retry:false}),null);
+   assert.deepEqual(calls,["POST /backup/api/v2/blocks"]);
+  }
+  assert.deepEqual(await client.api("blocks",undefined,{retry:false}),{blocks:[]});
+  assert.equal(client.base(),"/api/v2/");
+  assert.deepEqual(calls.slice(-2),["GET /api/v2/status","GET /api/v2/blocks?after=0"]);
+ });
+}
+
 test("primary outage immediately reads iMac backup and keeps healthy journal",async()=>{
  const original=globalThis.fetch,calls=[];
  let cursor=25,resets=0;
@@ -318,33 +348,3 @@ test("catch-up negotiates only bounded pages, downgrades old bridges and never j
   assert.deepEqual((await client.api("blocks")).blocks,[]);
  }
 });
-
-for(const method of ["GET","POST"]){
- test("iMac TLS failure after successful sync returns to Coin safely · "+method,async t=>{
-  const original=globalThis.fetch,calls=[];
-  t.after(()=>{globalThis.fetch=original;});
-  let cursor=0,failed=false;
-  globalThis.fetch=async(url,init)=>{
-   calls.push(init.method+" "+url);
-   if(failed&&url.startsWith("/backup/"))return new Response(null,{status:525});
-   return Response.json(url.endsWith("/status")?
-    {database_ok:true,emission_version:4,genesis:"expected"}:{blocks:[]});
-  };
-  const client=createGatewayClient(["/api/v2/","/backup/api/v2/"],{
-   genesis:()=>"expected",cursor:()=>cursor,signal:new AbortController().signal,
-   check(){},onSwitch(){cursor=0;},onRetry(){},sleep:()=>assert.fail("unexpected sleep")
-  });
-  await client.tryBackup();
-  await client.api("blocks",undefined,{retry:false});
-  cursor=32;
-  failed=true;
-  calls.length=0;
-  if(method==="POST"){
-   assert.equal(await client.api("blocks",{data:"candidate"},{retry:false}),null);
-   assert.deepEqual(calls,["POST /backup/api/v2/blocks"]);
-  }
-  assert.deepEqual(await client.api("blocks",undefined,{retry:false}),{blocks:[]});
-  assert.equal(client.base(),"/api/v2/");
-  assert.deepEqual(calls.slice(-2),["GET /api/v2/status","GET /api/v2/blocks?after=0"]);
- });
-}
