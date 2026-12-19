@@ -364,6 +364,13 @@ class CloudMinerRelay(PeerClient):
             self.cached_blocks = None
         return True
 
+def terminal_log(kind, message, paint):
+    codes = {"net":"97;44", "miner":"97;45", "cpu":"30;42", "error":"97;41", "bg":"30;46"}
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+    label = paint(kind.ljust(5), codes.get(kind, "0"))
+    print(f"[{timestamp}] {label} {message}", flush=True)
+
+
 def main():
     # Optional telemetry belongs to this invocation, not the interpreter lifetime.
     with ExitStack() as telemetry_resources:
@@ -449,9 +456,7 @@ def _main(telemetry_resources):
     print(MINER_INTRO)
     print("Miner CPU · MAXSAVE Online · "+a.address+" · Ctrl+C untuk berhenti")
     def log(kind,message):
-        codes={"net":"97;44","miner":"97;45","cpu":"30;42","error":"97;41"}
-        timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
-        print(f"[{timestamp}] {paint(kind.ljust(5),codes[kind])} {message}",flush=True)
+        terminal_log(kind, message, paint)
     mining_retry_delay=2
     def retry_mining(error):
         nonlocal mining_retry_delay
