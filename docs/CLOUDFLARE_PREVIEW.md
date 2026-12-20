@@ -50,3 +50,19 @@ yang sudah pernah mengunjunginya.
 
 [Dokumentasi aset statis Cloudflare](https://developers.cloudflare.com/workers/static-assets/)
 · [Dokumentasi perintah Wrangler](https://developers.cloudflare.com/workers/wrangler/commands/workers/)
+
+## Kuota preview cabang
+
+Integrasi Workers Builds pada Worker `maxsave` membuat preview untuk cabang
+PR. Preview dapat menyimpan namespace Durable Objects tersendiri untuk
+`DiscoveryRelay` dan `PublicTelemetry`, bahkan setelah PR di-merge.
+Worker lama `maxsave-preview` sudah dipensiunkan. Subdomain akun
+`maxsave.workers.dev` tetap digunakan oleh Coin dan Mobile.
+
+Jika build gagal karena batas namespace, periksa daftar preview pada Worker
+`maxsave`. Cocokkan nama cabang lengkap dengan PR yang sudah di-merge dan
+pastikan cabang belum digunakan kembali. Periksa objek tersimpan dan
+ketergantungan sebelum menghapus preview yang tidak dipakai. Penghapusan
+dapat menghilangkan data preview secara permanen. Periksa kembali jumlah
+namespace dan jalankan ulang build PR yang gagal. Pertahankan Worker induk
+dan namespace layanan aktif.
