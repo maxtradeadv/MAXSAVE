@@ -2,8 +2,8 @@
 import secrets
 import json
 from ipaddress import ip_network
-from archive_io import read_small
-from time import monotonic
+from archive_io import atomic, read_small
+from time import monotonic, time
 from urllib.parse import urlsplit
 
 from peer_discovery import (CommunityDiscovery, ENTRY_TTL, MAX_ADVERTISEMENTS,
@@ -51,11 +51,64 @@ class IndependentDirectory(CommunityDiscovery):
             own_url = independent_address(own_url)
         super().__init__(genesis, own_url=own_url, cache_path=cache_path)
         self.next_announcement = 0
+        self.penalty_path = cache_path.with_suffix(".penalties.json") if cache_path else None
+        self.saved = {}
+        self.restore_penalties()
         self.retry = {}
         self.roots_due = []
         self.limit = limit
         self.mapping = mapping
         self.rng = secrets.SystemRandom()
+
+    def restore_penalties(self):
+        """Restore only active exclusions. Never add an address or trust a tip."""
+        if self.penalty_path is None:
+            return
+        try:
+            record = json.loads(read_small(self.penalty_path, 65536))
+            if not isinstance(record, dict) or record.get("genesis") != self.network:
+                return
+            rows = record.get("rows")
+            wall, now = time(), monotonic()
+            saved = record.get("saved")
+            if (type(saved) is not int or not 0 <= wall-saved < 86400
+                    or not isinstance(rows, list) or len(rows) > 64):
+                return
+            active = {}
+            for row in rows:
+                if not isinstance(row, list) or len(row) != 3:
+                    return
+                url, count, end = row
+                if (not isinstance(url, str) or independent_address(url) != url
+                        or type(count) is not int or not 2 <= count <= 9
+                        or type(end) is not int or not 0 < end-saved <= min(86400, 900*2**(count-2))):
+                    return
+                if end > wall:
+                    active[url] = count, now+(end-wall)
+            self.policy.penalties.update(active)
+            self.saved = active
+        except (OSError, ValueError, RecursionError):
+            return
+
+    def save_penalties(self):
+        # Only the discovery worker writes, once per changed refresh at most.
+        if self.penalty_path is None:
+            return
+        now, wall = monotonic(), int(time())
+        with self.policy.lock:
+            active = {u: (n, end) for u, (n, end) in self.policy.penalties.items()
+                      if n >= 2 and end-now >= 1}
+        if active == self.saved:
+            return
+        rows = [[u, n, wall+min(int(end-now), 900*2**(n-2), 86400)]
+                for u, (n, end) in active.items()]
+        data = json.dumps(dict(genesis=self.network, saved=wall, rows=rows)).encode()
+        try:
+            if len(data) <= 65536:
+                atomic(self.penalty_path, data)
+                self.saved = active
+        except OSError:
+            pass
 
     def defer(self, url):
         # Transient unavailability is not evidence of invalid blocks.
@@ -90,10 +143,10 @@ class IndependentDirectory(CommunityDiscovery):
         if not self.roots_due:
             self.roots_due = list(dict.fromkeys(public))
             self.rng.shuffle(self.roots_due)
-        sources = self.roots_due[:2] + list(previous[:2])
+        sources = self.roots_due[:2] + [u for u in previous[:2] if not self.policy.blocked(u)]
         del self.roots_due[:2]
         # Interleave untrusted lists. Keep a slot for locally remembered peers.
-        lists = [list(offers)]
+        lists = []
         for source in sources:
             try:
                 items = list(self.read_list(source, "peers"))
@@ -101,6 +154,7 @@ class IndependentDirectory(CommunityDiscovery):
                 continue
             self.rng.shuffle(items)
             lists.append(items)
+        lists.append(list(offers))
         candidates = list(previous) + list(self.cached_hints())[:2]
         candidates.extend(items[i] for i in range(MAX_ADVERTISEMENTS)
                           for items in lists if i < len(items))
@@ -142,5 +196,6 @@ class IndependentDirectory(CommunityDiscovery):
                 self.defer(url)
         selected = self.policy.choose(alive, groups, self.limit)
         self.confirmed = {u: alive[u] for u in selected}
+        self.save_penalties()
         if groups:
             self.save_hints()

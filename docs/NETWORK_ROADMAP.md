@@ -85,7 +85,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 
 | ID | Lingkup | Status | Bukti atau syarat berikutnya |
 |---:|---|---|---|
-| 1 | Database peer | Parsial | Hint tujuh hari dan cache direktori, reputasi masih RAM |
+| 1 | Database peer | Parsial | Hint tujuh hari, penalti aktif tersimpan di mode gossip, skor positif di RAM |
 | 2 | P2P utama | Parsial | --peer atau --peer-seeds, belum default |
 | 3 | Bootstrap opsional | Kode | Mode mandiri memerlukan seed dan ZIP lokal |
 | 4 | Dua arah | Parsial | Listener loopback, belum kanal persisten |
@@ -183,3 +183,20 @@ dan dibatasi 64 alamat. Kegagalan sementara tidak dihitung sebagai blok palsu.
 Jika semua pemeriksaan gagal, cache di disk dipertahankan sesuai masa berlaku.
 Identitas baru bisa menghindari jeda per alamat. Keragaman jaringan dan
 pemeriksaan blok lokal tetap diperlukan.
+
+### Reputasi lokal setelah restart
+
+Dalam mode desktop `--gossip`, miner menyimpan blokir aktif setelah pelanggaran
+berulang ke `independent-peer-hints.penalties.json` di direktori lokal miner.
+Berkas memuat URL publik, hitungan, waktu kedaluwarsa dan identitas jaringan.
+Penulisan atomik terjadi saat isi berubah pada akhir putaran penemuan peer.
+Jika miner keluar sebelum putaran selesai, perubahan terakhir bisa hilang.
+Batasnya 64 alamat, 64 KiB dan 24 jam. Cache rusak, waktu simpan di masa depan
+atau jaringan berbeda diabaikan. Timeout tetap ditangani terpisah di RAM.
+
+Daftar dari seed konfigurasi mendapat giliran sebelum tawaran masuk dalam
+setiap putaran pemilihan kandidat. Alamat yang diblokir dilewati saat meminta
+daftar dari peer hasil penemuan. Reputasi positif harus dibangun ulang lewat
+verifikasi lokal. Pergantian URL bisa menghindari penalti dan satu pengelola
+bisa memakai beberapa subnet. Uji konsentrasi sintetis hanya menunjukkan
+pemulihan saat ada sumber lain yang memberikan alamat dari grup berbeda.

@@ -240,3 +240,50 @@ class PipelineTests(unittest.TestCase):
             for _ in range(3):
                 d.refresh(roots, ())
             self.assertCountEqual([call.args[0] for call in read.call_args_list], roots)
+
+    def test_penalties_survive_restart_without_promoting_peers(self):
+        from scripts.independent_directory import IndependentDirectory
+        path = self.root/"restart.json"
+        url = "https://a.example/api/v2/"
+        d = IndependentDirectory(GENESIS, path, 2)
+        d.policy.invalid(url)
+        d.save_penalties()
+        self.assertFalse(d.penalty_path.exists())
+        d.policy.invalid(url)
+        d.save_penalties()
+        restored = IndependentDirectory(GENESIS, path, 2)
+        self.assertTrue(restored.policy.blocked(url))
+        self.assertFalse(restored.known())
+        self.assertFalse(restored.policy.anchors())
+        with patch("scripts.independent_directory.atomic") as write:
+            restored.save_penalties()
+            write.assert_not_called()
+        self.assertFalse(IndependentDirectory(bytes(32), path, 2).policy.blocked(url))
+        with patch("scripts.independent_directory.time", return_value=time.time()+901):
+            self.assertFalse(IndependentDirectory(GENESIS, path, 2).policy.blocked(url))
+        for raw in (b"{", b"[]"*40000):
+            d.penalty_path.write_bytes(raw)
+            self.assertFalse(IndependentDirectory(GENESIS, path, 2).policy.blocked(url))
+
+    def test_concentrated_gossip_recovers_independent_group(self):
+        from scripts.independent_directory import IndependentDirectory
+        from peer_policy import subnet
+        class Status(dict):
+            pass
+        d = IndependentDirectory(GENESIS, None, 2)
+        aliases = ["https://a%d.example/api/v2/" % i for i in range(8)]
+        other = "https://other.example/api/v2/"
+        def status(url, route):
+            reply = Status(genesis=GENESIS.hex(), database_ok=True, emission_version=4,
+                           branch_locator=True, local_height=10)
+            reply.group = subnet("9.9.9.9" if url == other else "8.8.8.8")
+            return reply
+        with patch("scripts.independent_directory.public_json", side_effect=status), patch.object(
+                d, "read_list", return_value=[]):
+            d.refresh([], aliases)
+            self.assertTrue(d.policy.concentrated)
+            with patch.object(d, "read_list", return_value=[other]):
+                d.refresh(["https://seed.example/api/v2/"], aliases)
+            self.assertIn(other, d.known())
+            self.assertFalse(d.policy.concentrated)
+            self.assertFalse(d.policy.anchors())
