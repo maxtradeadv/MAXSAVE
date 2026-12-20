@@ -1,4 +1,4 @@
-"""Opt-in timing for one desktop miner. No extra network requests or wallet access."""
+"""Desktop miner with timing, configured peer transport and optional public gossip."""
 import argparse
 from collections import defaultdict
 from contextlib import ExitStack
@@ -49,21 +49,49 @@ class Timing:
         return timed
 
 
-def main():
+def main(*, mesh_only=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mine", required=True)
     parser.add_argument("--threads", type=int, choices=range(1, 5), default=1)
     parser.add_argument("--light", action="store_true")
-    parser.add_argument("--hemat", action="store_true", help="Reduce redundant cloud reads")
+    if not mesh_only:
+        parser.add_argument("--hemat", action="store_true", help="Reduce redundant cloud reads")
+    else:
+        parser.set_defaults(hemat=False)
     parser.add_argument("--overlap", action="store_true", help="Overlap status, mempool and delivery with hashing")
     parser.add_argument("--peer", action="append", default=[], help="Independent peer, disables official gateways")
     parser.add_argument("--peer-seeds", type=Path, help="Local JSON array of independent peer URLs")
     parser.add_argument("--serve-peer", type=int, help="Explicit loopback listener port")
     parser.add_argument("--resume-offline", action="store_true")
-    parser.add_argument("--gossip", action="store_true", help="Exchange public HTTPS peer addresses with independent peers")
+    parser.add_argument("--gossip", action="store_true", help="Exchange public HTTPS peer addresses and relay public blocks on outage")
     parser.add_argument("--asn-map", type=Path, help="Optional local prefix-to-ASN JSON for discovery")
     parser.add_argument("--announce-url", help="Opt in to sharing your existing public HTTPS peer address")
+    parser.add_argument("--peer-kib", type=int, help="Aggregate miner peer payload KiB/s, 16..65536")
+    parser.add_argument("--lan", action="store_true", help="Resolve maxsave.local over system mDNS with HTTPS")
+    parser.add_argument("--browse-lan", action="store_true", help="Discover up to two local HTTPS peers via DNS-SD")
     args = parser.parse_args()
+    if args.browse_lan:
+        from scripts.mesh_lan import browse
+        try:
+            discovered = browse()
+        except ImportError:
+            parser.error("--browse-lan requires optional zeroconf (see NETWORK_ROADMAP.md)")
+        if not discovered and not (args.peer or args.peer_seeds or args.lan):
+            parser.error("No local MAXSAVE services found")
+        args.peer.extend(discovered)
+    if args.lan:
+        args.peer.append("https://maxsave.local:8443/api/v2/")
+    if not args.peer and not args.peer_seeds and not args.hemat:
+        from maxsave.network import default_data_dir
+        seeds = default_data_dir("discovery")/"peer-seeds-v2.json"
+        if seeds.exists() or seeds.is_symlink():
+            args.peer_seeds = seeds
+    if mesh_only and not (args.peer or args.peer_seeds):
+        parser.error("Configure --peer, --peer-seeds, --lan or a local peer-seeds-v2.json")
+    if args.peer or args.peer_seeds:
+        args.overlap = True
+    if args.peer_kib is not None and (not (args.peer or args.peer_seeds) or not 16 <= args.peer_kib <= 65536):
+        parser.error("--peer-kib needs independent peers and 16..65536 KiB/s")
     if args.announce_url and not (args.gossip and args.serve_peer):
         parser.error("--announce-url requires --gossip and --serve-peer")
     if args.asn_map and not args.gossip:
@@ -112,7 +140,8 @@ def main():
             from scripts.peer_pipeline import install
             from scripts.independent_directory import load_groups
             relay = stack.enter_context(install(node, independent, gossip=args.gossip,
-                                                mapping=load_groups(args.asn_map), own_url=args.announce_url))
+                                                mapping=load_groups(args.asn_map, precise=True), own_url=args.announce_url,
+                                                rate=(args.peer_kib or 1024)*1024))
             print("[profil] overlap · " + ("peer" if independent else "hemat"))
         elif args.hemat:
             from scripts.low_traffic import LowTrafficRelay

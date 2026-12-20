@@ -19,7 +19,7 @@ def independent_address(value):
     return url
 
 
-def load_groups(path):
+def load_groups(path, *, precise=False):
     """Optional local prefix-to-ASN map. Never query an external lookup service."""
     if path is None:
         return ()
@@ -29,14 +29,28 @@ def load_groups(path):
     groups = []
     for prefix, asn in rows.items():
         net = ip_network(prefix)
-        if (net.prefixlen > (16 if net.version == 4 else 32)
+        if ((not precise and net.prefixlen > (16 if net.version == 4 else 32))
                 or type(asn) is not int or not 0 < asn < 2**32):
-            raise ValueError("expected IPv4 /16 or IPv6 /32 or broader with a positive ASN")
+            raise ValueError("invalid network prefix or ASN")
         groups.append((net, asn))
     return sorted(groups, key=lambda pair: pair[0].prefixlen, reverse=True)
 
 
+def address_group(address, mapping):
+    """Use the IP observed on the screened TLS connection, never an advertised ASN."""
+    from ipaddress import ip_address
+    from peer_policy import subnet
+    ip = ip_address(address)
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    for prefix, asn in mapping:
+        if ip in prefix:
+            return asn
+    return subnet(ip)
+
+
 def network_group(group, mapping):
+    if type(group) is int:
+        return group
     if group is not None:
         for prefix, asn in mapping:
             if prefix.version == group.version and group.subnet_of(prefix):
@@ -54,11 +68,47 @@ class IndependentDirectory(CommunityDiscovery):
         self.penalty_path = cache_path.with_suffix(".penalties.json") if cache_path else None
         self.saved = {}
         self.restore_penalties()
+        self.tried = self.restore_tried()
         self.retry = {}
         self.roots_due = []
         self.limit = limit
         self.mapping = mapping
         self.rng = secrets.SystemRandom()
+
+    def restore_tried(self):
+        # Persist addresses only. Every restart requires fresh local validation.
+        if self.cache_path is None:
+            return {}
+        try:
+            record = json.loads(read_small(self.cache_path.with_suffix(".tried.json")))
+            if not isinstance(record, dict) or record.get("genesis") != self.network:
+                return {}
+            rows = record.get("tried")
+            if not isinstance(rows, dict) or len(rows) > 8:
+                return {}
+            return {independent_address(u): stamp for u, stamp in rows.items()
+                    if type(stamp) is int and 0 <= time()-stamp < 7*86400}
+        except (OSError, ValueError, RecursionError):
+            return {}
+
+    def remember(self):
+        now = int(time())
+        with self.policy.lock:
+            recent = [u for u, (_, _, gap) in self.policy.good.items()
+                      if gap <= 2 and monotonic()-self.policy.last_seen[u] < 600]
+        rows = {u: t for u, t in self.tried.items()
+                if 0 <= now-t < 7*86400 and not self.policy.blocked(u)}
+        for u in recent:
+            if u not in rows or now-rows[u] >= 3600:
+                rows[u] = now
+        rows = dict(sorted(rows.items(), key=lambda item: -item[1])[:8])
+        if self.cache_path and rows != self.tried:
+            try:
+                atomic(self.cache_path.with_suffix(".tried.json"),
+                       json.dumps(dict(genesis=self.network, tried=rows)).encode())
+            except OSError:
+                return
+        self.tried = rows
 
     def restore_penalties(self):
         """Restore only active exclusions. Never add an address or trust a tip."""
@@ -155,7 +205,10 @@ class IndependentDirectory(CommunityDiscovery):
             self.rng.shuffle(items)
             lists.append(items)
         lists.append(list(offers))
-        candidates = list(previous) + list(self.cached_hints())[:2]
+        self.remember()
+        tried = [u for u in self.tried if u not in previous and u not in configured]
+        self.rng.shuffle(tried)
+        candidates = list(previous) + tried[:2] + list(self.cached_hints())[:1]
         candidates.extend(items[i] for i in range(MAX_ADVERTISEMENTS)
                           for items in lists if i < len(items))
         checked = configured
@@ -194,7 +247,9 @@ class IndependentDirectory(CommunityDiscovery):
                 self.retry.pop(url, None)
             else:
                 self.defer(url)
-        selected = self.policy.choose(alive, groups, self.limit)
+        order = list(alive)
+        self.rng.shuffle(order)
+        selected = self.policy.choose(order, groups, self.limit)
         self.confirmed = {u: alive[u] for u in selected}
         self.save_penalties()
         if groups:

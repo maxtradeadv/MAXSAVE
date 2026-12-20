@@ -1,6 +1,6 @@
 """Optional desktop network overlap. Only the caller accesses the chain or SQLite."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from time import monotonic
 from unittest.mock import patch
 
@@ -121,7 +121,7 @@ class Pipeline:
             if url not in self.sends:
                 rows = tuple(journal.pending_peer_delivery(url, limit=8))
                 if rows:
-                    self.sends[url] = self.pool.submit(deliver, self.sender, url, rows)
+                    self.sends[url] = getattr(self, "delivery_pool", self.pool).submit(deliver, self.sender, url, rows)
         if finalize:
             journal.finish_peer_deliveries(urls)
         if isinstance(self, LowTrafficRelay) and journal.pending_peer_delivery(self.url, limit=1):
@@ -178,12 +178,14 @@ class PeerPipeline(Pipeline, PeerClient):
 
 
 @contextmanager
-def install(node, independent, *, gossip=False, mapping=(), own_url=None):
+def install(node, independent, *, gossip=False, mapping=(), own_url=None, rate=1048576):
     owner = []
-    base = PeerPipeline if independent else CloudPipeline
+    from scripts.desktop_mesh import DesktopMesh
+    base = DesktopMesh if independent else CloudPipeline
 
     class Active(base):
         def __init__(self, *args, **kwargs):
+            self.rate = rate
             super().__init__(*args, **kwargs)
             owner.append(self)
             if gossip:
@@ -204,12 +206,34 @@ def install(node, independent, *, gossip=False, mapping=(), own_url=None):
     try:
         with patch.object(node, "PeerClient" if independent else "CloudMinerRelay", Active), \
                 patch.object(node.MiningScheduler, "run_slice", run_slice):
-            if gossip:
+            if independent:
                 import peer_service
-                original_service = peer_service.PeerService
+                import history_audit
+                from scripts.peer_listener import Listener
+                from scripts.desktop_mesh import adaptive_audit
+                auditor = history_audit.audit
                 def serve(*args, **kwargs):
-                    return original_service(*args, discovery=owner[0].directory, **kwargs)
-                with patch.object(peer_service, "PeerService", serve):
+                    return Listener(*args, pipeline=owner[0], discovery=owner[0].directory, **kwargs)
+                with ExitStack() as hooks:
+                    hooks.enter_context(patch.object(peer_service, "PeerService", serve))
+                    hooks.enter_context(patch.object(history_audit, "audit", adaptive_audit(auditor)))
+                    if gossip:
+                        import peer_discovery
+                        import peer_v2
+                        from scripts.independent_directory import address_group
+
+                        class Metered(peer_v2.PeerConnection):
+                            def fetch(self, url, path, data):
+                                budget = owner[0].sessions.budget
+                                budget.charge(len(data or b""))
+                                raw = super().fetch(url, path, data)
+                                budget.charge(len(raw))
+                                return raw
+
+                        hooks.enter_context(patch.object(peer_discovery, "PeerConnection", Metered))
+                        hooks.enter_context(patch.object(peer_v2, "PeerConnection", Metered))
+                        hooks.enter_context(patch.object(peer_discovery, "subnet",
+                                                         lambda ip: address_group(ip, mapping)))
                     yield Active
             else:
                 yield Active
