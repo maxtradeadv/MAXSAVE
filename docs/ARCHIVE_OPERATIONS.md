@@ -202,3 +202,74 @@ dan komunikasi relay. Transaksi mencakup pengambilan paket. Kirim mencakup
 antrean pengiriman. Lain mencakup penggantian job dan pemrosesan lokal.
 Jika batch terputus, hitungan hanya mencakup batch yang mengembalikan hasil.
 Pengukuran ini tidak mengubah telemetri maupun frekuensi polling.
+
+## 5. Salinan checkpoint pada volume terpisah
+
+`scripts/archive_guard.py` adalah alat opsional di luar LaunchAgent. Tidak
+mengubah database sumber, memulai miner, atau membuka port. Gunakan setelah
+memeriksa bahwa arsip lokal benar dan punya kandidat pada batas 60 blok.
+Siapkan direktori privat pada volume independen yang mendukung hard link,
+penguncian SQLite dan sinkronisasi disk. Gunakan filesystem lokal seperti
+APFS atau NTFS. Jangan menaruh database ini di folder sinkronisasi cloud.
+
+Contoh menggunakan direktori yang sudah ada. Periksa titik mount sebelum
+inisialisasi. Jalankan init hanya sekali. Watch memeriksa setiap lima menit
+dan hanya menulis saat checkpoint maju.
+
+```sh
+GUARD="/Volumes/BackupMSV/private-guard"
+.venv/bin/python scripts/archive_guard.py init --guard "$GUARD" --native ./maxsave-rx-light
+.venv/bin/python scripts/archive_guard.py watch --guard "$GUARD" --native ./maxsave-rx-light
+```
+
+Gunakan `update` untuk satu pemeriksaan. Root default adalah
+`~/.maxsave-archive`. Alat memeriksa progress, kandidat, receipt dan autentikasi
+lokal lalu mengganti satu baris dalam transaksi SQLite. Rekaman korup, volume
+hilang, penurunan tinggi checkpoint, cabang lain dan riwayat terlalu jauh
+menyebabkan proses berhenti. Simpan bukti dan periksa kedua salinan sebelum
+melanjutkan. Jangan menginisialisasi ulang otomatis. Reorganisasi sah juga
+bisa memerlukan peninjauan. Perbandingan memerlukan checkpoint lama dalam
+jendela konteks kandidat baru. Lompatan lebih dari 2.112 blok melampaui batas ini.
+
+Perlindungan terbatas pada checkpoint yang sudah tersimpan. Perubahan di
+antara batas 60 blok, rollback serentak kedua volume, atau kompromi kunci lokal
+tidak dapat dideteksi dengan mekanisme ini. Alat tidak menghentikan follower
+atau miner lain. Tetap simpan backup privat kunci dan database asli terpisah.
+
+### Salinan untuk node sukarela
+
+Gunakan direktori ekspor khusus yang kosong pada awalnya dan terpisah dari
+root sumber dan direktori guard. Jangan pernah menerbitkan file guard.
+Ekspor bisa memakai checkpoint privat terakhir meski database sumber mundur.
+Kunci lokal dan aturan asli harus tetap tersedia. Tanda mismatch memblokir ekspor.
+
+```sh
+.venv/bin/python scripts/archive_guard.py export --guard "$GUARD" \
+  --native ./maxsave-rx-light --public "$HOME/msv-replica"
+```
+
+Secara default hanya `ledger-latest.bin` yang diterbitkan. Jika arsip telah
+melewati segmen lengkap, tambahkan `--segments 1` hingga `--segments 16`.
+Batas segmen adalah 10.000 blok. Sumber harus menyimpan objek yang diperlukan
+dan, jika menyambungkan riwayat di luar jendela, frame staging yang lengkap.
+Alat berjalan mundur dari checkpoint yang terautentikasi, memeriksa parent,
+payload dan tip, lalu membangun ulang objek publik. Segmen lama tetap disimpan.
+Publikasi atomik berlaku per objek. Bila proses terputus, ulangi ekspor.
+
+Hanya isi direktori ekspor yang boleh disalin ke node lain. Node penerima dapat
+melayaninya melalui `--rolling-dir` yang ada. Node penerima tetap perlu bukti
+audit lokal sendiri untuk memulihkan snapshot dan wajib memverifikasi blok
+arsip. Tidak ada unggahan atau registrasi node otomatis.
+
+### Uji mandiri
+
+```sh
+python3 -B -m unittest discover -s tests -p test_archive_guard.py
+.venv/bin/python scripts/verify_archive_guard.py --native ./maxsave-rx-light
+```
+
+Pengujian pertama memakai data sementara dan penghentian paksa proses anak
+di sekitar commit. Uji segmen menggunakan batas kecil dan memerlukan zstandard.
+Perintah kedua memverifikasi 120 blok historis dengan RandomX, mengekspor
+checkpoint 60 dan 120, lalu membandingkan tip pemulihan pada masing-masing
+batas. Kedua perintah tidak memerlukan data iMac atau akses internet.

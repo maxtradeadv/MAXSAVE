@@ -21,7 +21,7 @@ def no_replay(*args):
     raise RuntimeError("inspection cannot validate new blocks")
 
 
-def inspect_progress(root, native, archive=False, *, rehearse=False):
+def inspect_progress(root, native, archive=False, *, rehearse=False, on_verified=None):
     directory = root / ("archive-audit" if archive else "historical-audit")
     if (directory/"mismatch").exists():
         raise ValueError("audit mismatch, preserve the original files")
@@ -64,6 +64,8 @@ def inspect_progress(root, native, archive=False, *, rehearse=False):
         if archive:
             # Verify publication against the authenticated receipt.
             publish_verified(store, chain, Path(tmp))
+        if on_verified is not None:
+            on_verified(store, chain, candidate)
         return chain.head.height, candidate.head.height if candidate else 0, chain.tip.hex()
 
 
