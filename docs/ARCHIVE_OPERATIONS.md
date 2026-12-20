@@ -158,3 +158,47 @@ setelah restart. Backend proof pengujian dipakai untuk blok sintetis.
 Tidak ada penulisan ke jaringan produksi. Waktu offline saja tidak mengubah
 target pertama. Penyesuaian berikutnya bergantung pada riwayat timestamp
 blok yang diterima. Tidak ada jaminan satu blok per menit.
+
+## Pemeriksaan progres dan waktu mining
+
+Dari root MAXSAVE gunakan terminal kedua saat miner aktif. Perintah ini membaca
+checkpoint tersimpan pada perangkat itu dan memverifikasi MAC pada salinan privat.
+Progres yang belum disimpan belum terlihat. Periksa kembali setelah 60 blok audit.
+
+```sh
+.venv/bin/python scripts/check_progress.py miner
+```
+
+Khusus iMac dengan LaunchAgent pengguna standar, jalankan sekali setelah
+memperbarui source. Pastikan ruang kosong cukup untuk salinan seluruh arsip.
+
+```sh
+.venv/bin/python scripts/upgrade_archive_agent.py
+.venv/bin/python scripts/check_progress.py archive
+```
+
+Alat pertama menguji migrasi pada salinan, menghentikan follower saja, mencadangkan
+direktori ke folder privat di home, memuat ulang LaunchAgent, lalu menunggu log
+baru dan memeriksa autentikasi progres serta receipt. Relay dan miner tetap berjalan.
+Jaga kerahasiaan backup karena berisi kunci lokal. Jika backup gagal setelah bootout,
+follower tetap berhenti. Perbaiki penyebabnya dan buat backup privat saat follower
+berhenti sebelum menjalankan ulang dengan perintah berikut.
+
+```sh
+launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/work.maxsave.archive.plist"
+```
+
+Untuk mengukur jeda pada sesi mining berikutnya, gunakan perintah ini sebagai
+pengganti peluncur standar untuk konfigurasi cloud satu thread. Jangan menjalankan
+dua miner pada direktori yang sama. Tambahkan --light untuk mode hemat memori.
+
+```sh
+.venv/bin/python scripts/profile_miner.py --mine ALAMAT_WALLET_PUBLIK --threads 1
+```
+
+Setiap minimal 60 detik sejak batch pertama, baris [profil] membandingkan hash
+per detik riil dengan hash per detik batch. Waktu sync mencakup validasi blok
+dan komunikasi relay. Transaksi mencakup pengambilan paket. Kirim mencakup
+antrean pengiriman. Lain mencakup penggantian job dan pemrosesan lokal.
+Jika batch terputus, hitungan hanya mencakup batch yang mengembalikan hasil.
+Pengukuran ini tidak mengubah telemetri maupun frekuensi polling.
