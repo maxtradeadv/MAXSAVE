@@ -36,3 +36,33 @@ test("bounded input, no sharing after stop or without a public block",async()=>{
  ctl.abort();
  await assert.rejects(audit.api.offer(),/unavailable/);
 });
+
+test("transport error after receipt preserves the queued block",async t=>{
+ const {chain,data}=await fixture();
+ let pc;
+ const previous=globalThis.RTCPeerConnection;
+ t.after(()=>{
+  if(previous===undefined)delete globalThis.RTCPeerConnection;
+  else globalThis.RTCPeerConnection=previous;
+ });
+ globalThis.RTCPeerConnection=class{
+  constructor(){pc=this;this.iceGatheringState="complete";}
+  setRemoteDescription(){}
+  createAnswer(){return {sdp:"a=candidate:test"};}
+  setLocalDescription(desc){this.localDescription=desc;}
+  close(){}
+ };
+ const ctl=new AbortController();
+ t.after(()=>ctl.abort());
+ const audit=manualAudit(ctl.signal,{charge(){}});
+ await audit.api.answer("m=application test");
+ const dc={label:"maxsave-block-v1",ordered:true,send:msg=>assert.equal(msg,"received")};
+ pc.ondatachannel({channel:dc});
+ dc.onmessage({data:data.buffer});
+ dc.onmessage({data:"end"});
+ dc.onerror();
+ assert.equal(audit.api.status(),"queued");
+ await audit.drain(chain,now);
+ assert.equal(audit.api.status().height,1);
+ assert.equal(chain.entries.size,1);
+});

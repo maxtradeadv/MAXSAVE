@@ -36,7 +36,9 @@ export function manualAudit(signal,budget){
   }
   function fail(){
    if(connection!==session)return;
-   result="closed";
+   // The peer can close immediately after the receipt. Transport events
+   // must not overwrite a complete block waiting for local validation.
+   if(!inbox)result="closed";
    close();
   }
   session.timer=setTimeout(fail,90000);
