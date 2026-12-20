@@ -23,7 +23,7 @@ export function validGateway(status, genesis) {
   status.database_ok === true && status.token_required !== true;
 }
 
-export async function readGatewayJSON(response, limit = 800000) {
+export async function readGatewayJSON(response, limit = 800000, budget) {
  if (!response.body) throw new TypeError("Empty gateway response");
  const reader = response.body.getReader(), decoder = new TextDecoder();
  let total = 0, text = "";
@@ -31,6 +31,7 @@ export async function readGatewayJSON(response, limit = 800000) {
   for (;;) {
    const {done, value} = await reader.read();
    if (done) return JSON.parse(text + decoder.decode());
+   try{budget?.charge(value.byteLength);}catch(error){void reader.cancel().catch(()=>{});throw error;}
    total += value.byteLength;
    if (total > limit) {
     void reader.cancel().catch(()=>{});
@@ -43,13 +44,15 @@ export async function readGatewayJSON(response, limit = 800000) {
  }
 }
 
-export async function requestGateway(base, path, {body, signal, genesis, verified, markVerified, announceBackup}) {
+export async function requestGateway(base, path, {body, signal, genesis, verified, markVerified, announceBackup, budget}) {
  const request=(route,data)=>fetch(base+route,{
   method:data?"POST":"GET",headers:data?{"Content-Type":"application/json"}:{},
   body:data?JSON.stringify(data):undefined,signal,cache:"no-store",
   credentials:"omit",redirect:"error",
  });
  async function read(route, data) {
+  budget?.check();
+  if(data)budget?.charge(new TextEncoder().encode(JSON.stringify(data)).length);
   const response = await request(route, data);
   if (base === "/api/v2/" && response.headers.get("X-MAXSAVE-Backup-Route") === "/backup/api/v2/") {
    announceBackup?.();
@@ -60,7 +63,7 @@ export async function requestGateway(base, path, {body, signal, genesis, verifie
    error.status = response.status;
    throw error;
   }
-  return readGatewayJSON(response);
+  return readGatewayJSON(response,800000,budget);
  }
  if (!verified || path === "status") {
   const status = await read("status");
@@ -73,19 +76,19 @@ export async function requestGateway(base, path, {body, signal, genesis, verifie
 
 // A health hint can only select a configured route or the fixed same-origin bridge.
 // Never load arbitrary peer URLs from browser storage.
-export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,onSwitch,onRetry,onFailover,health,prepareResume}) {
+export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,onSwitch,onRetry,onFailover,health,prepareResume,budget}) {
  const gateways=gatewayBases(values);
  let index=0, verified=false, catchupUntil=0;
  const base=()=>gateways[index];
  let failedPrimaryAt=0;
  const hintKey=()=>"maxsave-relay-v1:"+genesis();
  async function resumeRelay(){
-  if(!health||base()!=="/api/v2/")return;
+  if(!health)return;
   let hint;
   try{hint=JSON.parse(health.getItem(hintKey()));}catch{return;}
   const age=Date.now()-hint?.at;
   if(!Number.isSafeInteger(hint?.at)||age<0||age>=900000)return;
-  if(hint.base==="/backup/api/v2/"&&gateways.length===1)gateways.push(hint.base);
+  if(base()==="/api/v2/"&&hint.base==="/backup/api/v2/"&&gateways.length===1)gateways.push(hint.base);
   const next=gateways.indexOf(hint.base);
   if(next>0)await select(next);
  }
@@ -110,7 +113,7 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
   const attempted=new Set();
   for(;;){
    attempted.add(index);
-   check();
+   check();budget?.check();
    const controller=new AbortController(), abort=()=>controller.abort();
    signal.addEventListener("abort",abort,{once:true});
    if(signal.aborted)abort();
@@ -120,7 +123,7 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
     if(!verified&&prepareResume&&path==="blocks"&&!body){
      const status=await requestGateway(base(),"status",{
       signal:controller.signal,genesis:genesis(),verified:false,markVerified:()=>{verified=true;},
-      announceBackup:()=>{if(gateways.length===1)gateways.push("/backup/api/v2/");}
+      budget,announceBackup:()=>{if(gateways.length===1)gateways.push("/backup/api/v2/");}
      });
      clearTimeout(timer);
      const count=status.journal_sequence??status.cached_blocks;
@@ -139,7 +142,7 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
     const result=await requestGateway(base(),route,{
      body,signal:controller.signal,genesis:genesis(),verified,
      markVerified:()=>{verified=true;},
-     announceBackup:()=>{if(gateways.length===1)gateways.push("/backup/api/v2/");},
+     budget,announceBackup:()=>{if(gateways.length===1)gateways.push("/backup/api/v2/");},
     });
     if(reading&&result?.blocks?.length>(bulk?60:8))throw Error("Invalid relay page");
     return result;
@@ -176,15 +179,22 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
   }
  }
  // Only use the explicitly advertised same-origin bridge. Never POST here.
+ let comparison=0, alternateBase=null;
+ function rotate(){
+  const choices=gateways.filter(u=>u!==base());
+  if(!choices.length)return null;
+  alternateBase=choices[comparison++%choices.length];
+  return alternateBase;
+ }
  async function probe(route){
-  const other=base()==="/api/v2/"?"/backup/api/v2/":"/api/v2/";
+  const other=gateways[0]!=="/api/v2/"?(alternateBase??rotate()):base()==="/api/v2/"?"/backup/api/v2/":"/api/v2/";
   if(!gateways.includes(other))throw Error("No alternate relay");
   const ctl=new AbortController(),abort=()=>ctl.abort();
   check();
   signal.addEventListener("abort",abort,{once:true});
   const timer=setTimeout(abort,4000);
   try{
-   return await requestGateway(other,route,{signal:ctl.signal,genesis:genesis(),verified:true,markVerified(){}});
+   return await requestGateway(other,route,{signal:ctl.signal,genesis:genesis(),budget,verified:other.startsWith("/"),markVerified(){}});
   }finally{clearTimeout(timer);signal.removeEventListener("abort",abort);}
  }
  async function tryPrimary(){
@@ -193,7 +203,7 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
   await select(0);
   return true;
  }
- return {base,api,tryBackup,resumeRelay,synced,probe,tryPrimary,
+ return {base,api,rotate,tryBackup,resumeRelay,synced,probe,tryPrimary,
   hasBridge:()=>gateways.includes("/backup/api/v2/")&&gateways[0]==="/api/v2/"};
 }
 

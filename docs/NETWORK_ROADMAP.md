@@ -182,16 +182,16 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 47 | Pemilihan gateway | Parsial | Failover, keragaman belum terbukti |
 | 48 | Cache mobile | Parsial | Hint kesehatan sesi, belum direktori mandiri |
 | 49 | Resume mobile | Parsial | chainstate-cache.test.mjs |
-| 50 | Baterai dan data | Parsial | worker-policy.test.mjs, belum kuota data |
-| 51 | Lintas tab | Terbuka | Koordinasi pembaca dan writer origin yang sama |
-| 52 | Mobile tanpa Cloudflare | Terbuka | Perlu distribusi aplikasi dan gateway alternatif |
-| 53 | Telemetri terdistribusi | Parsial | public_telemetry, jalur publik masih satu origin |
+| 50 | Baterai dan data | Parsial | mesh.test.mjs, batas payload sesi dan baterai bila API tersedia |
+| 51 | Lintas tab | Parsial | Web Locks bila browser mendukung, fallback tanpa koordinasi
+| 52 | Mobile tanpa Cloudflare | Parsial | package-mesh.py, perlu uji gateway independen nyata
+| 53 | Telemetri terdistribusi | Parsial | Relay opt-in pada paket mandiri, tanpa agregasi lintas relay |
 | 54 | Terpisah dari konsensus | Kode | desktop_telemetry dan mode independen |
 | 55 | Pseudonim | Kode | Identitas telemetry lokal |
 | 56 | Retensi | Kode | public-telemetry-edge.test.mjs |
 | 57 | Laporan palsu | Parsial | Tanda tangan dan kuota tidak membuktikan H/s |
 | 58 | Korelasi IP | Parsial | Telemetry off mode mandiri, peer masih melihat IP |
-| 59 | Monitor mandiri | Parsial | API monitor lokal, UI publik masih terpusat |
+| 59 | Monitor mandiri | Parsial | Monitor statis dengan fallback gateway HTTPS pilihan |
 | 60 | Tiga layanan mati | Uji | peer_pipeline, tanpa HTTP pusat di loopback |
 | 61 | Miner baru | Uji | Journal kosong menarik blok dari peer |
 | 62 | Banyak peer mati | Uji | relay_simulation, perbandingan anggaran retry |
@@ -248,3 +248,16 @@ daftar dari peer hasil penemuan. Reputasi positif harus dibangun ulang lewat
 verifikasi lokal. Pergantian URL bisa menghindari penalti dan satu pengelola
 bisa memakai beberapa subnet. Uji konsentrasi sintetis hanya menunjukkan
 pemulihan saat ada sumber lain yang memberikan alamat dari grup berbeda.
+
+### Uji paket mobile mandiri
+
+Gunakan hasil kompilasi lokal tepercaya dari build mobile standar. Direktori build harus memuat mobile-probe.js, mobile-probe.wasm, online-wallet-policy.mjs, RandomX-LICENSE, SoftFloat-LICENSE dan icon-180.png.
+
+```sh
+python3 research/mobile-miner/package-mesh.py --compiled ./build --output ./site \
+  --gateway https://a.example --gateway https://b.example --session-mib 64
+```
+
+Ganti contoh dengan gateway HTTPS yang mendukung API v2, CORS untuk origin situs dan preflight POST JSON. Sajikan site di root HTTPS khusus dan terapkan aturan _headers pada server. Pastikan outbox kosong sebelum mengganti gateway pertama karena penyimpanan lokal terpisah per gateway utama. Instalasi awal memerlukan akses ke situs. Cache browser bisa dihapus.
+
+Paket mandiri mematikan telemetri secara default. Setiap origin yang ditambahkan lewat --telemetry menerima alamat publik dan laporan perangkat saat pelaporan aktif. Gateway dan relay dapat melihat IP. Pilihan beberapa domain tidak menjamin operator independen. Batas sesi menghitung payload API mining dan pembacaan checkpoint, di luar aset aplikasi, overhead jaringan, monitor dan telemetri. Web Locks dan Battery API bergantung pada browser.
