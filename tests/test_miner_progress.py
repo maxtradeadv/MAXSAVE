@@ -6,7 +6,7 @@ import unittest
 
 from scripts.check_progress import inspect_progress, AuditStore, ROOT
 from scripts.profile_miner import Timing
-from scripts.upgrade_archive_agent import backup, reload_follower
+from scripts.upgrade_archive_agent import backup, reload_follower, stop_follower
 from unittest.mock import patch
 from scripts.archive_transition import previous_rules
 from scripts.verify_dynamic_snapshot import trusted_base
@@ -15,11 +15,39 @@ from chainstate_store import runtime_checkpoint
 
 class ProgressTests(unittest.TestCase):
     def test_failed_backup_does_not_start_migration(self):
-        with patch("scripts.upgrade_archive_agent.subprocess.run") as run, patch(
+        with patch("scripts.upgrade_archive_agent.stop_follower") as stop, patch(
+                "scripts.upgrade_archive_agent.subprocess.run") as run, patch(
                 "scripts.upgrade_archive_agent.backup", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
                 reload_follower("launchctl", "agent", "gui", None, None, None, None)
-        run.assert_called_once_with(["launchctl", "bootout", "agent"], check=True)
+        stop.assert_called_once_with("launchctl", "agent", "gui")
+        run.assert_not_called()
+
+    def test_async_bootout_and_retry(self):
+        def status(code):
+            return SimpleNamespace(returncode=code, stderr="")
+        with patch("scripts.upgrade_archive_agent.time.sleep") as sleep, patch(
+                "scripts.upgrade_archive_agent.subprocess.run") as run:
+            run.side_effect = map(status, [0, 36, 0, 113, 0])
+            stop_follower("launchctl", "agent", "gui")
+            sleep.assert_called_once_with(1)
+            self.assertEqual([c.args[0][1] for c in run.call_args_list],
+                             ["print", "bootout", "print", "print", "print"])
+            run.reset_mock()
+            run.side_effect = map(status, [113, 0])
+            stop_follower("launchctl", "agent", "gui")
+            self.assertEqual([c.args[0] for c in run.call_args_list],
+                             [["launchctl", "print", "agent"], ["launchctl", "print", "gui"]])
+
+    def test_unknown_status_and_stop_timeout_fail_closed(self):
+        with patch("scripts.upgrade_archive_agent.time.sleep"), patch(
+                "scripts.upgrade_archive_agent.backup") as save, patch(
+                "scripts.upgrade_archive_agent.subprocess.run") as run:
+            for code in (1, 0):
+                run.return_value = SimpleNamespace(returncode=code, stderr="")
+                with self.assertRaises(SystemExit):
+                    reload_follower("launchctl", "agent", "gui", None, None, None, None)
+            save.assert_not_called()
 
     def test_profile_excludes_startup_and_counts_gaps(self):
         clock = iter([0, 50, 51, 71, 71, 85, 91, 111])
