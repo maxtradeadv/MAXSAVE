@@ -34,6 +34,13 @@ class DesktopMesh(PeerPipeline):
         self.wall = time()
         self.spacing = 120
         self.stalled = self.skew = False
+        self.health = None
+        self.next_recovery = 0
+
+    def prepare_verified_gateway(self, journal, url, status):
+        from scripts.mesh_release import bootstrap
+        if bootstrap(journal, lambda route: self.request(url, route), status):
+            print("[net] checkpoint rilis lokal · pemeriksaan jurnal peer", flush=True)
 
     def close(self):
         self.sessions.close()
@@ -188,6 +195,20 @@ class DesktopMesh(PeerPipeline):
             print("[net] tip stagnan · memeriksa jalur alternatif", flush=True)
             self.next_compare = 0
         self.stalled = stalled
+        from scripts.mesh_health import condition
+        from scripts.independent_directory import address_group
+        with self.sessions.lock:
+            addresses = dict(self.sessions.observed)
+        groups = {u: address_group(ip, getattr(self, "mapping", ())) for u, ip in addresses.items()}
+        state = condition(journal.chain, self.verified_tips, groups, stalled)
+        if self.health != state:
+            print("[net] jalur peer utama · "+state, flush=True)
+            self.health = state
+        if state in ("isolated", "fork", "stalled") and tick >= self.next_recovery:
+            self.next_recovery = tick+30
+            self.next_compare = self.full_due = 0
+            if self.directory:
+                self.directory.next_refresh = 0
         stable = (ready == len(self.urls) and not self.skew and not stalled and
                   all(self.verified_tips.get(u) == tip for u in self.urls))
         self.interval = min(15, self.interval+5) if stable and tip == before else 5

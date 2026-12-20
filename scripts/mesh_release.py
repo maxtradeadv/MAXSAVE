@@ -1,0 +1,114 @@
+"""Share only the public release bytes and authenticate them before parsing."""
+import argparse
+import base64
+from functools import lru_cache
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT/"engine-v2")]
+from archive_io import CHUNK, atomic, read_small
+from online_node import GENESIS
+from peer_v2 import PeerClient
+from scripts.independent_directory import independent_address
+import release_checkpoint as release
+
+LIMIT = 4*1024*1024
+ROUTE = "mining-release?digest="+release.PIN+"&offset="
+
+
+def cache_path():
+    return Path.home()/".maxsave-online"/"public-release-v1.json"
+
+
+def checked(raw):
+    if not 0 < len(raw) <= LIMIT or hashlib.sha256(raw).hexdigest() != release.PIN:
+        raise ValueError("release pin mismatch")
+    return raw
+
+
+@lru_cache(maxsize=1)
+def public_bytes():
+    for path in (release.FILE, cache_path()):
+        try:
+            return checked(read_small(path, LIMIT))
+        except (OSError, ValueError):
+            continue
+    raise ValueError("pinned release unavailable")
+
+
+def page(path):
+    if not path.startswith(ROUTE):
+        raise ValueError("unknown pin")
+    offset = int(path[len(ROUTE):])
+    raw = public_bytes()
+    if path != ROUTE+str(offset) or offset % CHUNK or not 0 <= offset < len(raw):
+        raise ValueError("invalid offset")
+    return dict(offset=offset, size=len(raw), genesis=GENESIS.hex(),
+                data=base64.b64encode(raw[offset:offset+CHUNK]).decode("ascii"))
+
+
+def fetch(request):
+    raw = bytearray()
+    size = LIMIT
+    while len(raw) < size:
+        row = request(ROUTE+str(len(raw)))
+        if (not isinstance(row, dict) or row.get("genesis") != GENESIS.hex()
+                or type(row.get("size")) is not int or not 0 < row["size"] <= LIMIT
+                or (raw and row["size"] != size) or type(row.get("offset")) is not int
+                or row["offset"] != len(raw)):
+            raise ValueError("invalid release range")
+        size = row["size"]
+        expected = min(CHUNK, size-len(raw))
+        data = row.get("data")
+        if not isinstance(data, str) or len(data) != 4*((expected+2)//3):
+            raise ValueError("invalid release length")
+        part = base64.b64decode(data, validate=True)
+        if len(part) != expected:
+            raise ValueError("truncated release")
+        raw.extend(part)
+    return checked(bytes(raw))
+
+
+def bootstrap(journal, request, status):
+    # Never assign another journal's cursor. The regular sync still checks
+    # branches, sequence numbers and all frames outside the installed release.
+    if (journal.chain.anchor_id != GENESIS or journal.chain.tip != GENESIS
+            or getattr(journal, "checkpoint", None) is None
+            or status.get("branch_locator") is not True
+            or status.get("genesis") != GENESIS.hex()
+            or status.get("database_ok") is not True or status.get("emission_version") != 4
+            or journal.db.execute("SELECT 1 FROM lab_blocks LIMIT 1").fetchone()):
+        return False
+    try:
+        snapshot = json.loads(public_bytes())
+        tip = snapshot["tip"]
+        branch = request("branch?id="+tip+"&id="+GENESIS.hex())
+        if (not isinstance(branch, dict) or branch.get("genesis") != GENESIS.hex()
+                or branch.get("common") != tip or snapshot["genesis"] != GENESIS.hex()):
+            return False
+    except (OSError, ValueError, RecursionError):
+        return False
+    return release.install(journal, snapshot)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--peer", type=independent_address, action="append", required=True)
+    args = parser.parse_args()
+    client = PeerClient(args.peer, GENESIS, public_only=True)
+    for url in client.urls:
+        try:
+            raw = fetch(lambda route: client.request(url, route))
+        except (OSError, ValueError, RecursionError):
+            continue
+        atomic(cache_path(), raw)
+        print("Verified release", release.PIN)
+        return
+    raise SystemExit("No peer supplied the pinned release")
+
+
+if __name__ == "__main__":
+    main()

@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT/"engine-v2")]
 from scripts.check_progress import inspect_progress, no_replay
 from chainstate_store import rules_fingerprint
-from rolling_state import resume, unpack, INTERVAL, LIMIT, block_id
+from rolling_state import encode, resume, unpack, INTERVAL, LIMIT, block_id
 from archive_io import read_small
 import ledger_snapshot
 import rolling_archive as archive
@@ -41,6 +41,8 @@ def compare(old, new):
         raise ValueError("checkpoint rollback detected")
     if old.tip not in new.entries or new.entries[old.tip].height != h:
         raise ValueError("branch conflict or guard outside retained history")
+    if h == new.head.height and encode(old, old.tip) != encode(new, new.tip):
+        raise ValueError("checkpoint state conflict")
     return h < new.head.height
 
 
@@ -135,7 +137,7 @@ def export(db, root, native, directory, segments):
     if len(secret) != 32:
         raise ValueError("invalid key")
     chain, blob = load(db, secret, rules_fingerprint(native))
-    if segments:
+    if segments and chain.head.height >= archive.SEGMENT:
         mirror(root, chain, directory, segments)
     raw = unpack(blob[32:])
     header = ledger_snapshot.describe(chain, raw)
@@ -152,7 +154,17 @@ def export(db, root, native, directory, segments):
     ledger_snapshot.publish(directory, header, raw)
     if read_small(path, LIMIT+len(header)) != header+raw:
         raise ValueError("public snapshot readback failed")
+    from scripts.state_commitment import commitment
+    print("replica state", chain.head.height, commitment(chain), flush=True)
     return chain.head.height
+
+
+def replicate_once(root, native, folder, public, segments=0):
+    """Publish only after comparing local progress to the external high-water mark."""
+    if public is None or not 0 <= segments <= 16:
+        raise ValueError("invalid replica options")
+    operate(root, native, folder, "update", public)
+    return operate(root, native, folder, "export", public, segments)
 
 
 def operate(root, native, folder, action, public=None, segments=0):
@@ -212,22 +224,26 @@ def operate(root, native, folder, action, public=None, segments=0):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["init","update","watch","export"])
+    p.add_argument("action", choices=["init","update","watch","export","replicate","watch-replica"])
     p.add_argument("--root", type=Path, default=Path.home()/".maxsave-archive")
     p.add_argument("--native", type=Path, required=True)
     p.add_argument("--guard", type=Path, required=True)
     p.add_argument("--public", type=Path)
     p.add_argument("--segments", type=int, default=0, help="Include up to 16 latest completed segments")
     a = p.parse_args()
-    if (a.action == "export") != bool(a.public):
-        p.error("--public is required only for export")
+    replica = a.action in ("replicate", "watch-replica")
+    if (a.action == "export" or replica) != bool(a.public):
+        p.error("--public is required for export and replication only")
     last = None
     while True:
-        height = operate(a.root, a.native, a.guard, a.action, a.public, a.segments)
+        if replica:
+            height = replicate_once(a.root, a.native, a.guard, a.public, a.segments)
+        else:
+            height = operate(a.root, a.native, a.guard, a.action, a.public, a.segments)
         if height != last:
             print("archive guard", a.action, height, flush=True)
             last = height
-        if a.action != "watch":
+        if a.action not in ("watch", "watch-replica"):
             return
         sleep(300)
 

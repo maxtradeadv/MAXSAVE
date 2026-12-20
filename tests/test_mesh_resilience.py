@@ -1,0 +1,149 @@
+"""Controlled journals use a proof fixture. No connection to public services."""
+from contextlib import contextmanager
+from pathlib import Path
+import random
+from tempfile import TemporaryDirectory
+from threading import Thread, Event
+from time import time
+from unittest import TestCase
+from unittest.mock import Mock, patch
+
+from scripts import mesh_release as release
+from scripts.desktop_mesh import DesktopMesh
+from scripts.peer_listener import Listener
+from scripts.mesh_health import condition, select_routes
+from scripts.state_commitment import commitment
+from peer_policy import Policy
+from peer_v2 import PeerClient
+from test_community_peer_network import journal, append, online_node, GENESIS, ResearchJournal
+from test_rolling_audit import frames, LinearAudit, oracle
+
+
+@contextmanager
+def serve(db):
+    with Listener(("127.0.0.1",0), db, GENESIS, pipeline=Mock()) as server:
+        server.timeout = .03
+        stop = Event()
+        def worker():
+            while not stop.is_set():
+                server.handle_request()
+        thread = Thread(target=worker, daemon=True)
+        thread.start()
+        try:
+            yield "http://127.0.0.1:%d/api/v2/" % server.server_port
+        finally:
+            stop.set()
+            thread.join(3)
+
+
+class Resilience(TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def test_real_http_distribution_and_tamper(self):
+        with journal(self.root/"source") as source, serve(source) as url:
+            client = PeerClient([url],GENESIS)
+            data = release.fetch(lambda route: client.request(url, route))
+            self.assertEqual(data,release.release.FILE.read_bytes())
+        def bad(path):
+            row = release.page(path)
+            row["data"] = "AAAA"+row["data"][4:]
+            return row
+        with self.assertRaisesRegex(ValueError,"pin mismatch"):
+            release.fetch(bad)
+        for path in (release.ROUTE+"1",release.ROUTE+"-1",release.ROUTE+"0&x=1"):
+            with self.assertRaises(ValueError):
+                release.page(path)
+        with self.assertRaises(ValueError):
+            release.fetch(lambda path:dict(release.page(path),size=release.LIMIT+1))
+
+    def test_empty_secure_journal_branch_match_no_borrowed_cursor(self):
+        def no_hash(*args):
+            self.fail("repeated release proof")
+        status=dict(genesis=GENESIS.hex(),database_ok=True,emission_version=4,branch_locator=True)
+        snapshot=release.release.read_release(GENESIS)
+        with ResearchJournal(self.root/"new",GENESIS,online_node.GENESIS_TIME,
+                online_node.INITIAL_TARGET,no_hash,pow_limit=online_node.POW_LIMIT,disk_index=True,
+                checkpoint=(bytes(32),bytes(32)),checkpoint_interval=60) as db:
+            self.assertFalse(release.bootstrap(db,lambda _:dict(status,common=GENESIS.hex()),status))
+            self.assertEqual(db.chain.tip,GENESIS)
+            self.assertTrue(release.bootstrap(db,lambda _:dict(status,common=snapshot["tip"]),status))
+            self.assertEqual(db.chain.tip.hex(),snapshot["tip"])
+            self.assertEqual(db.db.execute("SELECT count(*) FROM peer_progress").fetchone()[0],0)
+            self.assertFalse(release.bootstrap(db,lambda _:self.fail(),status))
+            self.assertFalse(db.pending_delivery())
+
+    def test_cold_sync_over_http_authenticates_suffix_only(self):
+        snapshot = release.release.read_release(GENESIS)
+        calls = []
+        def verify(key, raw):
+            calls.append(raw)
+            return oracle(key,raw)
+        with journal(self.root/"src") as source, ResearchJournal(
+                self.root/"dst",GENESIS,online_node.GENESIS_TIME,online_node.INITIAL_TARGET,
+                verify,pow_limit=online_node.POW_LIMIT,disk_index=True,
+                checkpoint=(bytes(32),bytes(32)),checkpoint_interval=60) as dest:
+            self.assertTrue(release.release.install(source,snapshot))
+            append(source,int(time()))
+            with serve(source) as url:
+                mesh=DesktopMesh([url],GENESIS,timeout=5)
+                try:
+                    self.assertTrue(mesh.sync(dest,int(time()),max_pages=80))
+                    self.assertEqual(dest.chain.tip,source.chain.tip)
+                    self.assertEqual(mesh.cursors[url],len(snapshot["frames"])+1)
+                    self.assertEqual(len(calls),1)
+                    self.assertEqual(commitment(dest.chain),commitment(source.chain))
+                finally:
+                    mesh.close()
+
+    def test_rolling_state_vector(self):
+        chain=LinearAudit(oracle)
+        for frame in frames()[:60]:
+            chain.accept(frame[:120],frame[120:],local_time=2**32)
+        self.assertEqual(commitment(chain),"a9b84b0a372621adb3ebdd665ec97407d420511873b087d73e93afa416a666ce")
+
+    def test_adaptive_aliases_do_not_replace_validated_anchor(self):
+        rng=random.Random(43)
+        policy=Policy()
+        anchor="anchor"
+        policy.validated(anchor,Mock(cumulative_work=50,block_id=b"a",height=5),Mock(height=5))
+        for epoch in range(100):
+            aliases=[str(epoch)+"-"+str(i) for i in range(6)]
+            order=aliases+[anchor,"independent"]
+            rng.shuffle(order)
+            groups=dict.fromkeys(order,epoch%3)
+            groups["independent"]=9
+            self.assertEqual(select_routes(policy,order,groups,2,rng),[anchor,"independent"])
+            self.assertEqual(select_routes(policy,order,{},2,rng),[anchor])
+            groups["independent"]=None
+            self.assertEqual(select_routes(policy,order,groups,2,rng),[anchor])
+            self.assertTrue(policy.concentrated)
+
+    def test_partition_isolation_and_work_recovery(self):
+        now=int(time())
+        with journal(self.root/"a") as a, journal(self.root/"b") as b:
+            append(a,now)
+            from hashlib import sha256
+            data=online_node.encode_payload("b"*64,0,[])
+            header=online_node.ResearchHeader(GENESIS,sha256(data).digest(),
+                       b.chain.context(GENESIS)[0],online_node.GENESIS_TIME+60,3)
+            b.accept(header.encode(),data,local_time=now)
+            append(b,now)
+            with serve(b) as url:
+                c=DesktopMesh([url],GENESIS,timeout=2)
+                self.addCleanup(c.close)
+                with patch.object(c.sessions,"request",side_effect=TimeoutError):
+                    self.assertFalse(c.sync(a,now))
+                    self.assertEqual(c.health,"isolated")
+                old=a.chain.tip
+                self.assertTrue(c.sync(a,now))
+                self.assertEqual(a.chain.tip,b.chain.tip)
+                self.assertIn(old,a.chain.entries)
+                tips={"one":old,"two":a.chain.tip}
+                groups={"one":1,"two":2}
+                self.assertEqual(condition(a.chain,tips,groups,False),"fork")
+                tips["one"]=a.chain.tip
+                self.assertEqual(condition(a.chain,tips,groups,False),"diverse")
+                self.assertEqual(condition(a.chain,tips,groups,True),"stalled")

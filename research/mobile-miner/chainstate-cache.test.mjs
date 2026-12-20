@@ -115,6 +115,9 @@ test("release pin restores the exact journal boundary with no historical proof c
  assert.equal(chain.tip,chain.id);
  assert.equal(await restoreRelease(chain,data,RELEASE_COIN,row),snapshot.cursor);
  const tip=chain.entries.get(chain.tip);
+ const {stateCommitment}=await import("./chainstate-cache.mjs");
+ const vector={id:chain.id,entries:chain.entries,tip:chain.ancestor(chain.tip,60).id};
+ assert.equal(await stateCommitment(vector),"a9b84b0a372621adb3ebdd665ec97407d420511873b087d73e93afa416a666ce");
  assert.equal(tip.height,expected.height);
  assert.equal(tip.state.issued,BigInt(expected.issued));
  assert.equal(chain.entries.size,snapshot.entries.length+1);

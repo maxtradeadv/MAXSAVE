@@ -49,6 +49,7 @@ class Sessions:
         self.lock = Lock()
         self.pending, self.idle, self.failures = {}, {}, {}
         self.closed = False
+        self.observed = {}
 
     def close(self):
         with self.lock:
@@ -108,12 +109,15 @@ class Sessions:
         url = lane[0]
         http = conn.connection
         error = None
+        address = None
         try:
             self.budget.charge(len(data or b""))
             target = urlsplit(url+path)
             http.request("GET" if data is None else "POST",
                          target.path+("?" + target.query if target.query else ""),
                          body=data, headers={"Content-Type":"application/json", "Accept":"application/json"})
+            # Bind a successful status observation to the socket, never reply fields.
+            address = http.sock.getpeername()[0] if path == "status" and http.sock is not None else None
             with http.getresponse() as response:
                 if 300 <= response.status < 400:
                     raise ValueError("peer redirect rejected")
@@ -141,6 +145,11 @@ class Sessions:
             error = ValueError("invalid peer frame") if isinstance(exc, (HTTPException, RecursionError)) else exc
         finally:
             with self.lock:
+                if error is None and path == "status" and address:
+                    self.observed.pop(url, None)
+                    if len(self.observed) >= 64:
+                        self.observed.pop(next(iter(self.observed)))
+                    self.observed[url] = address
                 if error is None and not self.closed and not conn.expired and http.sock is not None:
                     if len(self.idle) >= 8:
                         oldest = min(self.idle, key=lambda k: self.idle[k][1])

@@ -186,6 +186,7 @@ def install(node, independent, *, gossip=False, mapping=(), own_url=None, rate=1
     class Active(base):
         def __init__(self, *args, **kwargs):
             self.rate = rate
+            self.mapping = mapping
             super().__init__(*args, **kwargs)
             owner.append(self)
             if gossip:
