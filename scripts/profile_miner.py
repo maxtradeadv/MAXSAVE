@@ -55,25 +55,77 @@ def main():
     parser.add_argument("--threads", type=int, choices=range(1, 5), default=1)
     parser.add_argument("--light", action="store_true")
     parser.add_argument("--hemat", action="store_true", help="Reduce redundant cloud reads")
+    parser.add_argument("--overlap", action="store_true", help="Overlap status, mempool and delivery with hashing")
+    parser.add_argument("--peer", action="append", default=[], help="Independent peer, disables official gateways")
+    parser.add_argument("--peer-seeds", type=Path, help="Local JSON array of independent peer URLs")
+    parser.add_argument("--serve-peer", type=int, help="Explicit loopback listener port")
+    parser.add_argument("--resume-offline", action="store_true")
+    parser.add_argument("--gossip", action="store_true", help="Exchange public HTTPS peer addresses with independent peers")
+    parser.add_argument("--asn-map", type=Path, help="Optional local prefix-to-ASN JSON for discovery")
+    parser.add_argument("--announce-url", help="Opt in to sharing your existing public HTTPS peer address")
     args = parser.parse_args()
+    if args.announce_url and not (args.gossip and args.serve_peer):
+        parser.error("--announce-url requires --gossip and --serve-peer")
+    if args.asn_map and not args.gossip:
+        parser.error("--asn-map requires --gossip")
+    independent = bool(args.peer or args.peer_seeds)
+    if (args.serve_peer is not None or args.resume_offline) and not independent:
+        parser.error("Specify an independent peer first")
+    if args.gossip and not (independent and args.overlap):
+        parser.error("--gossip requires --overlap and independent peers")
+    if args.hemat and independent:
+        parser.error("--hemat selects the cloud comparison mode")
     from maxsave.online_wallet import ensure_native, native_path, node
-    ensure_native()
+    if independent:
+        from peer_discovery import configured_peers
+        from urllib.parse import urlsplit
+        endpoints = configured_peers(args.peer, args.peer_seeds, exclude_port=args.serve_peer)
+        if not endpoints:
+            parser.error("An independent seed is required")
+        for url in endpoints:
+            host = urlsplit(url).hostname.rstrip(".")
+            if host.endswith((".maxsave.workers.dev", ".githubusercontent.com")) or host == "github.com":
+                parser.error("Use an independent endpoint")
+        from maxsave import native_release
+        # Keep signature verification. Never download on the independent path.
+        with patch.object(native_release, "download_archive",
+                          side_effect=RuntimeError("Local verified engine ZIP required for peer mode")):
+            ensure_native()
+    else:
+        ensure_native()
     timing = Timing()
     argv = [sys.argv[0], "--address", args.mine, "--threads", str(args.threads),
             "--native", str(native_path())]
     if args.light:
         argv.append("--light")
+    if independent:
+        argv.append("--no-cloudflare")
+        for url in endpoints:
+            argv.extend(["--peer", url])
+        if args.serve_peer is not None:
+            argv.extend(["--serve-peer", str(args.serve_peer)])
+        if args.resume_offline:
+            argv.append("--resume-offline")
     with ExitStack() as stack:
         stack.enter_context(patch.object(sys, "argv", argv))
-        if args.hemat:
+        if args.overlap:
+            from scripts.peer_pipeline import install
+            from scripts.independent_directory import load_groups
+            relay = stack.enter_context(install(node, independent, gossip=args.gossip,
+                                                mapping=load_groups(args.asn_map), own_url=args.announce_url))
+            print("[profil] overlap · " + ("peer" if independent else "hemat"))
+        elif args.hemat:
             from scripts.low_traffic import LowTrafficRelay
             stack.enter_context(patch.object(node, "CloudMinerRelay", LowTrafficRelay))
             print("[profil] mode hemat", flush=True)
+            relay = LowTrafficRelay
+        else:
+            relay = node.PeerClient if independent else node.CloudMinerRelay
         for cls, method, label in (
                 (node.MiningScheduler, "run_slice", "hash"),
-                (node.CloudMinerRelay, "sync", "sync"),
-                (node.CloudMinerRelay, "packages", "packages"),
-                (node.CloudMinerRelay, "flush_deliveries", "send")):
+                (relay, "sync", "sync"),
+                (relay, "packages", "packages"),
+                (relay, "flush_deliveries", "send")):
             stack.enter_context(patch.object(cls, method, timing.measure(label, getattr(cls, method))))
         return node.main()
 

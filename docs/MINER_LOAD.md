@@ -34,7 +34,7 @@ desktop aktif dengan Coin di bawah kapasitas dan backup tersinkronisasi:
   lanjutan menambah trafik di luar model. Latensi bisa menurunkan jumlah polling.
 - 6 pemeriksaan mempool per menit, masing-masing 2 sumber atau 1 bergantian.
 - 1 daftar peer backup per menit. Direktori mobile dan GitHub masing-masing
-  per menit di mode standar. Mode hemat menyimpan hasil dalam memori sesi
+  per menit di mode standar. Mode hemat menyimpan hasil dalam cache lokal lintas sesi
   selama 1 jam dan 24 jam ditambah jitter hingga 10% yang diabaikan pada tabel.
   Saat direktori gagal, percobaan ulang setelah 15 hingga 20 menit.
 - Telemetri sukses 1 kali per jam mencakup descriptor, challenge dan submit.
@@ -47,8 +47,8 @@ Untuk 1 juta miner stabil dan satu polling penuh per menit, model menghasilkan
 106,632 miliar request Cloudflare per hari pada mode standar dan 49,056 miliar
 pada mode hemat. Dua polling penuh menghasilkan 53,376 miliar pada mode hemat.
 Jika satu juta sesi baru dimulai merata dalam 60 detik, setiap direktori tetap
-menerima sekitar 16.667 request/detik selama startup. Cache sesi hilang saat
-restart. Unduhan GitHub untuk engine hanya diperlukan ketika paket lokal yang
+menerima sekitar 16.667 request/detik selama startup. Cache direktori tetap tersedia setelah
+restart selama belum kedaluwarsa. --restarts menghitung restart tanpa cache valid. Unduhan GitHub untuk engine hanya diperlukan ketika paket lokal yang
 valid tidak tersedia.
 
 ## Batas skala

@@ -1,5 +1,8 @@
 """Opt-in desktop polling policy. Only verified unchanged tips can skip empty pages."""
+import json
 import random
+from time import time
+from archive_io import atomic, read_small
 from time import monotonic
 
 from online_node import CloudMinerRelay, GENESIS, PUBLIC_BACKUP_URL, coin_at_capacity
@@ -11,6 +14,24 @@ class CachedDirectories(CommunityDiscovery):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.list_cache = {}
+        if self.cache_path:
+            for url in DIRECTORIES:
+                try:
+                    record = json.loads(read_small(self.file_for(url), 16384))
+                    if not isinstance(record, dict) or record.get("url") != url:
+                        continue
+                    left = record["expires"] - time()
+                    if 0 < left <= self.lifetime(url)*1.1:
+                        self.list_cache[url] = monotonic()+left, tuple(self.parse_list(record))
+                except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
+                    continue
+
+    @staticmethod
+    def lifetime(url):
+        return 86400 if url.startswith("https://raw.githubusercontent.com/") else 3600
+
+    def file_for(self, url):
+        return self.cache_path.with_name("directory-%d.json" % DIRECTORIES.index(url))
 
     def read_list(self, url, route):
         if route or url not in DIRECTORIES:
@@ -25,8 +46,16 @@ class CachedDirectories(CommunityDiscovery):
             # Do not hammer an unavailable directory. Cached hints still need fresh status.
             self.list_cache[url] = now + random.uniform(900, 1200), entries
             return entries
-        hours = 24 if url.startswith("https://raw.githubusercontent.com/") else 1
-        self.list_cache[url] = now + 3600 * hours * random.uniform(1, 1.1), entries
+        ttl = self.lifetime(url) * random.uniform(1, 1.1)
+        self.list_cache[url] = now + ttl, entries
+        if self.cache_path:
+            try:
+                raw = json.dumps(dict(genesis=self.network, url=url, expires=time()+ttl,
+                                      peers=entries)).encode()
+                if len(raw) <= 16384:
+                    atomic(self.file_for(url), raw)
+            except (ValueError, OSError, RecursionError):
+                pass
         return entries
 
 
