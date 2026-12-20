@@ -54,6 +54,7 @@ def main():
     parser.add_argument("--mine", required=True)
     parser.add_argument("--threads", type=int, choices=range(1, 5), default=1)
     parser.add_argument("--light", action="store_true")
+    parser.add_argument("--hemat", action="store_true", help="Reduce redundant cloud reads")
     args = parser.parse_args()
     from maxsave.online_wallet import ensure_native, native_path, node
     ensure_native()
@@ -64,6 +65,10 @@ def main():
         argv.append("--light")
     with ExitStack() as stack:
         stack.enter_context(patch.object(sys, "argv", argv))
+        if args.hemat:
+            from scripts.low_traffic import LowTrafficRelay
+            stack.enter_context(patch.object(node, "CloudMinerRelay", LowTrafficRelay))
+            print("[profil] mode hemat", flush=True)
         for cls, method, label in (
                 (node.MiningScheduler, "run_slice", "hash"),
                 (node.CloudMinerRelay, "sync", "sync"),
