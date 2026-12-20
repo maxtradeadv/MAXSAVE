@@ -173,9 +173,9 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 38 | Multi-sumber | Kode | mesh_restore bergilir per rentang, fallback sumber tunggal dan batas terverifikasi |
 | 39 | Audit latar | Kode | rolling_audit dan restart MacBook |
 | 40 | Pruning | Parsial | archive_operations, kebijakan otomatis terbatas |
-| 41 | Rollback | Parsial | Bandingkan slot, rollback seluruh disk belum terdeteksi |
-| 42 | Listrik mati | Parsial | SQLite dan file atomik, belum uji daya fisik |
-| 43 | Replika arsip | Terbuka | Perlu operator node independen sukarela |
+| 41 | Rollback | Parsial | Guard eksternal opsional mendeteksi kemunduran checkpoint jika volume terpisah tetap utuh |
+| 42 | Listrik mati | Parsial | Uji crash proses sebelum dan sesudah commit guard, belum uji daya fisik |
+| 43 | Replika arsip | Parsial | Ekspor checkpoint dan segmen terverifikasi, belum uji node sukarela terpisah |
 | 44 | State commitment | Kajian | PEER_RESILIENCE.md, tanpa perubahan konsensus |
 | 45 | WebRTC | Terbuka | Perlu signaling dan pertimbangan privasi |
 | 46 | Multi-gateway persisten | Parsial | gateways.mjs mendukung beberapa URL |
@@ -199,7 +199,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 64 | Isolasi | Parsial | Seed hilang dan fallback, belum isolasi seluruh jalur |
 | 65 | Partisi | Parsial | rolling_exchange dan pemulihan fork |
 | 66 | Korupsi | Uji | ledger_snapshot, miner_progress dan rolling_exchange |
-| 67 | Mati saat simpan | Parsial | Slot rusak dan fallback, belum chaos test |
+| 67 | Mati saat simpan | Parsial | Crash SQLite pada guard dan interupsi publikasi diuji, belum semua penulis |
 | 68 | Startup massal | Uji | Distribusi waktu mulai sintetis |
 | 69 | 10 ribu sampai sejuta | Uji | relay_simulation, hanya penyebaran inventory |
 | 70 | Pertumbuhan | Parsial | journal_growth, belum soak test multi-tahun |
