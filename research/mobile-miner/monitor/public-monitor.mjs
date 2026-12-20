@@ -1,4 +1,4 @@
-import {verifyReport} from "../public-telemetry-mobile.mjs";
+import {verifyReport,readReplica,TELEMETRY_ROUTES,MONITOR_ROUTES} from "../public-telemetry-mobile.mjs";
 
 const GENESIS="c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389";
 const HOURS=72,RETENTION=HOURS*3600,ONLINE=2*3600,PAGE_SIZE=20;
@@ -8,7 +8,7 @@ const dateTime=new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"sh
 let statsEtag=null,statsData=null,statsAt=0,reportCursor=null,loading=false;
 const seen=new Set();
 let walletFilter=null;
-const base="/telemetry/v1";
+
 // Native Canvas only; no animation, external dependencies, or proof replay.
 function drawLines(canvas,series,labels=["Awal","Sekarang"]){
  const width=Math.max(240,Math.min(860,canvas.clientWidth||320)),height=220;
@@ -94,9 +94,9 @@ function showStats(v,cached=false){
 }
 async function refreshStats(signal){
  const headers=statsEtag?{"If-None-Match":statsEtag}:{};
- const response=await fetch("/backup/api/v2/monitor-stats",{headers,cache:"no-store",credentials:"omit",redirect:"error",signal});
+ const response=await readReplica(MONITOR_ROUTES,"monitor-stats",{headers,cache:"no-store",credentials:"omit",redirect:"error",signal});
  if(response.status===404){
-  const legacy=await fetch("/backup/api/v2/status",{cache:"no-store",credentials:"omit",redirect:"error",signal});
+  const legacy=await readReplica(MONITOR_ROUTES,"status",{cache:"no-store",credentials:"omit",redirect:"error",signal});
   if(!legacy.ok)throw Error("Legacy node status HTTP "+legacy.status);
   const raw=await legacy.text();if(raw.length>8192)throw Error("Legacy node status too large");
   statsData=legacyStats(JSON.parse(raw));statsEtag=null;
@@ -128,7 +128,7 @@ async function readReports(cursor,signal){
  if(!wallet)throw Error("Wallet required");
  params.set("wallet",wallet);
  const now=Math.floor(Date.now()/1000);
-  const response=await fetch(base+"/snapshot?"+params.toString(),{cache:"no-store",credentials:"omit",redirect:"error",signal});
+  const response=await readReplica(TELEMETRY_ROUTES,"/snapshot?"+params.toString(),{cache:"no-store",credentials:"omit",redirect:"error",signal});
   if(!response.ok)throw Error("Public telemetry HTTP "+response.status);
   const raw=await response.text();if(raw.length>262144)throw Error("Public telemetry page too large");
   const data=JSON.parse(raw);
@@ -240,7 +240,7 @@ async function loadHistory(latest,container,scoped){
  const {identity,wallet,timestamp}=latest.report;
  const signal=AbortSignal.timeout(15000);
  const now=Math.floor(Date.now()/1000);
-  const response=await fetch(base+"/history?identity="+encodeURIComponent(identity)+(scoped?"&wallet="+encodeURIComponent(wallet):""),{cache:"no-store",credentials:"omit",redirect:"error",signal});
+  const response=await readReplica(TELEMETRY_ROUTES,"/history?identity="+encodeURIComponent(identity)+(scoped?"&wallet="+encodeURIComponent(wallet):""),{cache:"no-store",credentials:"omit",redirect:"error",signal});
   if(!response.ok)throw Error("History unavailable");
   const raw=await response.text();if(raw.length>262144)throw Error("History too large");
   const data=JSON.parse(raw);
@@ -367,7 +367,7 @@ async function refreshHistory(wallet,p,signal,force){
  }else clearHistory(kind,"Memuat snapshot historis…");
  try{
   const q=new URLSearchParams({period:p});if(wallet)q.set("wallet",wallet);
-  const response=await fetch("/backup/api/v2/monitor-history?"+q,{cache:"no-store",credentials:"omit",redirect:"error",signal});
+  const response=await readReplica(MONITOR_ROUTES,"monitor-history?"+q,{cache:"no-store",credentials:"omit",redirect:"error",signal});
   if(!response.ok)throw Error("History HTTP "+response.status);
   const raw=await response.text();if(raw.length>16384)throw Error("History response too large");
   const v=JSON.parse(raw);if(!validHistory(v,wallet,p))throw Error("Invalid monitoring snapshot");

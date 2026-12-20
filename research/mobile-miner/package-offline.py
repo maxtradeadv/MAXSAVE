@@ -21,6 +21,8 @@ worker_digests = json.dumps({name: proof_digests[name].hex() for name in worker_
     f"export const PROOF_WORKER_DIGESTS = {worker_digests};\n", encoding="utf-8",
 )
 template = Path(__file__).with_name("offline-sw.js").read_text(encoding="utf-8")
+if "--cache-release" in sys.argv[2:]:
+    template = template.replace("const ASSETS = [", "const ASSETS = [\n \"mining-checkpoint-v1.json\",")
 revision = sha256(template.encode("utf-8"))
 integrity = {}
 for asset in sorted(directory.rglob("*")):

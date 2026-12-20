@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {singleMiner,powerPolicy,sessionBudget} from "./worker-policy.mjs";
+import {readGatewayJSON,createGatewayClient} from "./gateways.mjs";
+import {readReplica} from "./public-telemetry-mobile.mjs";
+
+test("session budget includes streamed payloads across requests",async()=>{
+ const budget=sessionBudget(5);
+ assert.deepEqual(await readGatewayJSON(new Response("{}"),100,budget),{});
+ await assert.rejects(readGatewayJSON(new Response("true"),100,budget),/Batas/);
+ assert.throws(budget.check,/Batas/);
+});
+test("lock contention cannot start a second miner",async()=>{
+ const locks={request:(name,opts,callback)=>{
+  assert.deepEqual(opts,{mode:"exclusive",ifAvailable:true});
+  return callback(null);
+ }};
+ await assert.rejects(singleMiner(locks,()=>assert.fail()),/tab lain/);
+ assert.equal(await singleMiner(undefined,()=>42),42);
+});
+test("power stop ignores charging and cleans listeners on stop",async()=>{
+ const battery=Object.assign(new EventTarget(),{level:.2,charging:true});
+ const ctl=new AbortController();
+ let n=0;
+ await powerPolicy({getBattery:async()=>battery},ctl.signal,()=>n++);
+ battery.charging=false;
+ battery.dispatchEvent(new Event("chargingchange"));
+ ctl.abort();
+ battery.dispatchEvent(new Event("levelchange"));
+ assert.equal(n,1);
+});
+test("only configured peers rotate and untrusted health hints are ignored",async()=>{
+ const bases=["a","b","c"].map(name=>"https://"+name+".example/api/v2/");
+ const client=createGatewayClient(bases,{genesis:()=>"g",health:{getItem:()=>JSON.stringify({at:Date.now(),base:"https://unknown.example/api/v2/"})}});
+ await client.resumeRelay();
+ assert.equal(client.base(),bases[0]);
+ assert.deepEqual([client.rotate(),client.rotate(),client.rotate()],[bases[1],bases[2],bases[1]]);
+});
+test("monitor fails over without credentials and respects disabled telemetry",async()=>{
+ const routes=["https://a.example","https://b.example"];
+ const request=async(url,options)=>{
+  assert.equal(options.credentials,"omit");
+  assert.equal(options.redirect,"error");
+  return new Response(url,{status:url.startsWith(routes[0])?503:200});
+ };
+ assert.equal(await (await readReplica(routes,"/status",{},request)).text(),routes[1]+"/status");
+ await assert.rejects(readReplica([],"/status",{},()=>assert.fail()),/dikonfigurasi/);
+});

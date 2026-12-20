@@ -133,9 +133,23 @@ async function run(){
     await page.locator("#online-stop").click();
     assert.match(await page.locator("#summary-text").textContent(),/Worker mode: 1 \(cache offline\)/);
     await page.reload();
-    await start();
-    await page.waitForFunction(()=>document.querySelector("#online-status").textContent.includes("Mining online"),null,{timeout:15000});
-    await page.locator("#online-stop").click();
+    // The fixture solves every job. Stop at readiness before another synthetic
+    // winner can race the checkpoint write during the next reload.
+    async function checkResume(){
+     await page.evaluate(()=>{
+      const status=document.querySelector("#online-status");
+      const observer=new MutationObserver(()=>{
+       if(!status.textContent.includes("Mining online"))return;
+       observer.disconnect();
+       document.querySelector("#online-stop").click();
+       window.resumeChecked=true;
+      });
+      observer.observe(status,{childList:true,subtree:true});
+     });
+     await start();
+     await page.waitForFunction(()=>window.resumeChecked,null,{timeout:15000});
+    }
+    await checkResume();
     const summary=await page.locator("#summary-text").textContent();
     assert.match(summary,/RandomX request startup: — · 0 hash/);
     assert.match(summary,/Replay: [^\n]+ · 0 frame/);
@@ -145,9 +159,7 @@ async function run(){
     });
     await page.reload();
     assert.equal(await page.evaluate(()=>navigator.serviceWorker.controller===null),true);
-    await start();
-    await page.waitForFunction(()=>document.querySelector("#online-status").textContent.includes("Mining online"),null,{timeout:15000});
-    await page.locator("#online-stop").click();
+    await checkResume();
     const uncontrolledSummary=await page.locator("#summary-text").textContent();
     assert.match(uncontrolledSummary,/Replay: [^\n]+ · 0 frame/);
     assert.match(uncontrolledSummary,/RandomX request startup: — · 0 hash/);

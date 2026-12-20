@@ -1,3 +1,19 @@
+// Replaced only in explicit self-hosted builds, before asset integrity stamping.
+export const TELEMETRY_ROUTES = ["/telemetry/v1"];
+export const MONITOR_ROUTES = ["/backup/api/v2/"];
+export async function readReplica(routes,path,options,request=globalThis.fetch){
+ let failure;
+ for(const route of routes){
+  if(options.signal?.aborted)break;
+  try{
+   const response=await request(route+path,{...options,referrerPolicy:"no-referrer",credentials:"omit",redirect:"error"});
+   if(response.ok||response.status===304||response.status===404&&routes.length===1)return response;
+   failure=Error("HTTP "+response.status);
+   await response.body?.cancel();
+  }catch(error){failure=error;}
+ }
+ throw failure??Error("Layanan tidak dikonfigurasi");
+}
 // Signed public telemetry. Schema 2 includes only the public mining address, never wallet secrets.
 const GENESIS="c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389";
 const encoder=new TextEncoder();
@@ -57,7 +73,7 @@ const nonceBytes=value=>{
 const fromHex=value=>Uint8Array.from(value.match(/../g),part=>parseInt(part,16));
 export async function publishReport(identity,rate,device=detectDeviceLabel(),{
   crypto=globalThis.crypto,fetchImpl=globalThis.fetch,clock=()=>Date.now(),maxAttempts=8192,wallet=null,
-  relays=["/telemetry/v1"],isCurrent=()=>true
+  relays=TELEMETRY_ROUTES,isCurrent=()=>true
 }={}){
   if(typeof fetchImpl!=="function"||!Number.isSafeInteger(maxAttempts)||maxAttempts<1||maxAttempts>65536||!Array.isArray(relays)||!relays.length||relays.length>4)throw new Error("Telemetry transport unavailable");
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
@@ -68,7 +84,7 @@ export async function publishReport(identity,rate,device=detectDeviceLabel(),{
       if(controller.signal.aborted||!isCurrent())break;
       try{
         const challengeResponse=await fetchImpl(base+"/challenge",{method:"POST",body:raw,
-          headers:{"Content-Type":"application/json"},cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+          headers:{"Content-Type":"application/json"},cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer",redirect:"error",signal:controller.signal});
         if(!challengeResponse.ok)continue;
         const challenge=await challengeResponse.json();
         if(!challenge||challenge.bits!==10||!Number.isSafeInteger(challenge.epoch)||typeof challenge.tag!=="string"||!/^[a-f0-9]{64}$/.test(challenge.tag))continue;
@@ -83,7 +99,7 @@ export async function publishReport(identity,rate,device=detectDeviceLabel(),{
         if(nonce===null||!isCurrent())continue;
         const response=await fetchImpl(base+"/submit",{method:"POST",
           headers:{"Content-Type":"application/json"},body:JSON.stringify({raw,challenge,nonce}),
-          cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+          cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer",redirect:"error",signal:controller.signal});
         if(!response.ok)continue;
         const result=await response.json();
         if(result?.accepted===true)accepted++;

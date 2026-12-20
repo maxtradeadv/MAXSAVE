@@ -1,11 +1,11 @@
 import {recordLocalBlock,localDeviceIdentity} from "./public-device-local.mjs";
-import {publishReport,TelemetryCadence,TelemetryWindow} from "./public-telemetry-mobile.mjs";
+import {TELEMETRY_ROUTES,publishReport,TelemetryCadence,TelemetryWindow} from "./public-telemetry-mobile.mjs";
 // Explicit foreground opt-in. All accepted blocks use actual consensus and proof.
 import {HeaderChain,decode,hex,unhex,sha,concat,bytes,integer} from "./header-chain.mjs";
 import {nextLedger,balance,selectPackages} from "./ledger.mjs";
 import {onlineWalletPolicy} from "./online-wallet-policy.mjs";
 import {openCache,OUTBOX_LIMIT} from "./block-cache.mjs";
-import {serialProof,dualAllowed,keepDual,proofPair} from "./worker-policy.mjs";
+import {singleMiner,sessionBudget,powerPolicy,serialProof,dualAllowed,keepDual,proofPair} from "./worker-policy.mjs";
 import {replayPair} from "./parallel-replay.mjs";
 import {GATEWAY_BASES,compareBranch,createGatewayClient,readGatewayJSON,requestGateway} from "./gateways.mjs";
 import {auditCache,auditRelease,AuditMismatch,RELEASE_SHA256,chainstateCache,reuseVerifiedHistory,matchesBoundary,restoreRelease,RELEASE_COIN,RELEASE_BACKUP} from "./chainstate-cache.mjs";
@@ -17,6 +17,7 @@ const b64=b=>btoa(Array.from(b,x=>String.fromCharCode(x)).join(""));
 const from64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const SYNC_INTERVAL_MS=10000, MAX_SYNC_RETRY_MS=60000;
+const SESSION_BYTES = 0;
 let active=null,warm=null;
 const rememberKey=address=>"maxsave-mobile-balance-v4-"+address;
 function restoreBalance(address){try{const b=JSON.parse(localStorage.getItem(rememberKey(address)));if(b&&/^\d+\.\d{8}$/.test(b.amount)&&Number.isSafeInteger(b.height)&&b.height>=0){el("online-balance").textContent=b.amount+" MSV · cache";el("online-height").textContent=b.height+" · cache";}}catch{}}
@@ -25,7 +26,7 @@ function display(text){el("online-status").textContent=text;}
 const fmt=n=>String(n/100000000n)+"."+String(n%100000000n).padStart(8,"0");
 const duration=ms=>[Math.floor(ms/3600000),Math.floor(ms/60000)%60,Math.floor(ms/1000)%60].map(x=>String(x).padStart(2,"0")).join(":");
 function maybePublishTelemetry(state){
- if(state.cancelled||document.hidden)return;
+ if(!TELEMETRY_ROUTES.length||state.cancelled||document.hidden)return;
  const rate=state.telemetryWindow.rate();
  if(rate===null||navigator.onLine===false||!state.telemetryCadence.begin())return;
  const generation=state.telemetryWindow.generation;
@@ -96,10 +97,12 @@ function stop(reason="Dihentikan"){
 }
 if(el("copy-summary"))el("copy-summary").onclick=async()=>{try{await navigator.clipboard.writeText(el("summary-text").textContent);el("copy-status").textContent="Disalin";}catch{el("copy-status").textContent="Pilih dan salin teks summary secara manual.";}};
 async function run(state,address){
- const check=()=>{if(state.cancelled||document.hidden)throw Error("Stopped");};
+ const budget=sessionBudget(SESSION_BYTES);
+ const check=()=>{budget.check();if(state.cancelled||document.hidden)throw Error("Stopped");};
  let seq=0,worker=null,chain,cursor=0,cache=null,nextSync=0,retryDelay=SYNC_INTERVAL_MS;
  const m=state.metrics,ownBlocks=new Set();
  let nextComparison=0,branchAnchor=null;
+ const alternateAnchors=new Map();
  let lastId=null,checkBoundary=false;
  let checkpointFor=null,pendingPayload=null,storage=null,online=false;
  const outbox=new Map(),deferred=new Map(),echoed=new Set(),acknowledged=new Set();
@@ -115,7 +118,7 @@ async function run(state,address){
      const {value,done}=await reader.read();
      if(done)break;
      if(size+value.length>bytes.length){await reader.cancel();return null;}
-     bytes.set(value,size);size+=value.length;
+     budget.charge(value.byteLength);bytes.set(value,size);size+=value.length;
     }
     check();
     releaseData=bytes.subarray(0,size);
@@ -125,19 +128,19 @@ async function run(state,address){
     display("Memeriksa checkpoint rilis MAXSAVE");
     return restoreRelease(chain,await releaseBytes(signal),positionHint,row);
  }
- const gateway=createGatewayClient(GATEWAY_BASES,{
+ const gateway=createGatewayClient(GATEWAY_BASES,{budget,
   health:{getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value),removeItem:key=>localStorage.removeItem(key)},
   onFailover(from,to,error){m.switches++;m.switchReason=error.message;},
   genesis:()=>chain.id, cursor:()=>checkBoundary?cursor-1:cursor, signal:state.abort.signal, check, sleep,
   async prepareResume(base,status){
-   const backup=base==="/backup/api/v2/";
+   const backup=base==="/backup/api/v2/"||base.startsWith("https://")&&Number.isSafeInteger(status.journal_sequence);
    const positionHint=backup?RELEASE_BACKUP:RELEASE_COIN;
    const count=backup?status.journal_sequence:status.cached_blocks;
-   if((!backup&&base!=="/api/v2/")||cursor>=positionHint||!Number.isSafeInteger(count)||count<positionHint)return;
+   if(cursor>=positionHint||!Number.isSafeInteger(count)||count<positionHint)return;
    try{
     const signal=AbortSignal.timeout(15000);
     const page=await requestGateway(base,"blocks?after="+(positionHint-1),{
-     genesis:chain.id,verified:true,signal
+     genesis:chain.id,verified:true,signal,budget
     });
     check();
     if(!Array.isArray(page?.blocks)||page.blocks.length>8||page.blocks[0]?.seq!==positionHint)return;
@@ -231,12 +234,12 @@ async function run(state,address){
  let lookupProof=null,checkpoint=null,savedCursor=0;
  const verifyProof=(key,raw)=>lookupProof?lookupProof(key,raw,hash):hash(key,raw);
  const verifyExtra=(key,raw)=>lookupProof?lookupProof(key,raw,extraHash):extraHash(key,raw);
- let dual=dualAllowed(state.dual,navigator.deviceMemory,navigator.hardwareConcurrency);
+ let dual=dualAllowed(state.dual&&!navigator.connection?.saveData,navigator.deviceMemory,navigator.hardwareConcurrency);
  const fresh=await HeaderChain.create(verifyProof,verifyLedger);
  chain=fresh;
  if(warm&&warm.chain.id===fresh.id&&warm.gateway===gateway.base()){chain=warm.chain;cursor=warm.cursor;lastId=warm.lastId;chain.hash=verifyProof;}
  warm=null;
- const cacheOpening=openCache(chain.id).catch(()=>null);
+ const cacheOpening=openCache(GATEWAY_BASES[0]==="/api/v2/"?chain.id:chain.id+"@"+GATEWAY_BASES[0]).catch(()=>null);
  function report(){
   const tip=chain.entries.get(chain.tip),b=balance(tip,address);
 
@@ -288,7 +291,7 @@ async function run(state,address){
   if(online){
    gateway.synced();
    m.relay=gateway.base()==="/api/v2/"?"Coin":gateway.base()==="/backup/api/v2/"?"Cadangan":"Komunitas";
-   retryDelay=SYNC_INTERVAL_MS;
+   retryDelay=navigator.connection?.saveData?30000:SYNC_INTERVAL_MS;
   }
   nextSync=performance.now()+retryDelay;
   if(!online)retryDelay=Math.min(retryDelay*2,MAX_SYNC_RETRY_MS);
@@ -297,9 +300,11 @@ async function run(state,address){
   if(online||chain.tip!==chain.id)report();
  }
  async function compareRelays(){
-  if(!gateway.hasBridge()||performance.now()<nextComparison)return;
+  const external=GATEWAY_BASES.length>1&&GATEWAY_BASES.every(u=>u.startsWith("https://"));
+  if((!external&&!gateway.hasBridge())||performance.now()<nextComparison)return;
   nextComparison=performance.now()+30000;
-  if(gateway.base()!=="/api/v2/")return;
+  const other=external?gateway.rotate():null;
+  if(external){branchAnchor=alternateAnchors.get(other)??null;}else if(gateway.base()!=="/api/v2/")return;
   const before=chain.entries.size;
   try{
    // Bound catch-up per round, continuing from the last locally accepted ID.
@@ -314,6 +319,7 @@ async function run(state,address){
    branchAnchor=null;
    console.warn("Secondary relay comparison unavailable",error.name);
   }
+  if(external)alternateAnchors.set(other,branchAnchor);
   if(chain.entries.size!==before){
    pendingPayload=null;
    // Include verified alternate entries even if Coin's cursor did not advance.
@@ -541,7 +547,7 @@ async function run(state,address){
     try{
      const res=await fetch(gateway.base()+"mempool?after="+after,{cache:"no-store",signal:ctl.signal,credentials:"omit",redirect:"error"});
      if(!res.ok)break;
-     value=await readGatewayJSON(res,750000);
+     value=await readGatewayJSON(res,750000,budget);
     }finally{clearTimeout(timer);state.abort.signal.removeEventListener("abort",abort);}
     if(value.genesis!==chain.id||!Array.isArray(value.packages)||value.packages.length>8)break;
     if(!value.packages.length)break;
@@ -626,7 +632,8 @@ if(el("online-start"))el("online-start").onclick=()=>{
  el("online-start").disabled=true;el("online-stop").disabled=false;el("online-address").disabled=true;if(el("dual-worker"))el("dual-worker").disabled=true;el("summary").hidden=true;
  el("online-height").textContent="—";el("online-balance").textContent="Belum disinkronkan";restoreBalance(address);el("session-reward").textContent="—";
  state.clock=setInterval(()=>{if(active===state)render(state);},1000);render(state);display("Menghubungkan ke jaringan MAXSAVE…");
- run(state,address).catch(e=>{if(active===state){state.metrics.lastError=e.message;stop("Berhenti: "+e.message);}});
+ void powerPolicy(navigator,state.abort.signal,()=>{if(active===state)stop("Baterai rendah");});
+ singleMiner(navigator.locks,()=>{if(active===state)return run(state,address);}).catch(e=>{if(active===state){state.metrics.lastError=e.message;stop("Berhenti: "+e.message);}});
 };
 if(el("online-stop"))el("online-stop").onclick=stop;
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stop("Dihentikan karena halaman tersembunyi");else if(secureMining&&!active&&el("online-start"))el("online-start").disabled=false;});
