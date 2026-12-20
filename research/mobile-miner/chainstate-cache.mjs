@@ -113,8 +113,8 @@ function restoreVerified(chain,genesis,snapshot){
   return cursor;
  }
 
-export const RELEASE_SHA256="466a6273172526e6346ea4e410f08e725364c5e7b25e8f9dd85d09343f47ed42";
-export const RELEASE_COIN=3203,RELEASE_BACKUP=3206;
+export const RELEASE_SHA256="8db9c2ba2f8ab61680ece12a31f7f02441f6d8049028ea1d7def57394b59e514";
+export const RELEASE_COIN=3383,RELEASE_BACKUP=3386;
 
 export async function restoreRelease(chain,bytes,seq,row){
  if(!(bytes instanceof Uint8Array)||bytes.length>MAX_BYTES||hex(await sha(bytes))!==RELEASE_SHA256)return null;
@@ -133,7 +133,7 @@ export async function restoreRelease(chain,bytes,seq,row){
 // One authenticated ledger and the header window needed for the next epoch.
 const AUDIT_WINDOW=2113;
 // Audit migration only. This hash is never valid for loading a release.
-const PREVIOUS_AUDIT_PIN="9c981debc56f298242f968af6a024cb764f594194fb468184d93dd176e544314";
+const PREVIOUS_AUDIT_PIN="466a6273172526e6346ea4e410f08e725364c5e7b25e8f9dd85d09343f47ed42";
 export function auditCache(storage,secret,genesis,revision){
  const auditDomain=pin=>encoder.encode(JSON.stringify(["audit-v1",genesis,revision,pin]));
  const domain=auditDomain(RELEASE_SHA256);

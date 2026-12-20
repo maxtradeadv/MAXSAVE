@@ -100,6 +100,28 @@ class AdvanceTests(unittest.TestCase):
         self.assertEqual(release.height(json.loads(result)),180)
         self.assertEqual(len(self.calls),180)
 
+    def test_bulk_transport_only_changes_number_of_reads(self):
+        seen = []
+        def read(url, route):
+            seen.append((url, route))
+            if not route.endswith("&limit=60"):
+                return self.request(url, route)
+            start = int(route.split("=")[1].split("&")[0])
+            rows = []
+            for after in range(start, start+60, 8):
+                rows.extend(self.request(url, "blocks?after="+str(after))["blocks"])
+            return dict(blocks=rows[:60])
+
+        statuses = {url: {"block_page_limit": 60}
+                    for url in (release.URL, release.PUBLIC_BACKUP_URL)}
+        raw = release.advance(self.start, read, self.build, self.verify, 180, statuses)
+        self.assertEqual(len(seen), 6)
+        self.assertEqual(len(self.calls), 180)
+        self.assertEqual(raw, release.advance(self.start, self.request, self.build, self.verify, 180))
+        with self.assertRaises(ValueError):
+            release.advance(self.start, lambda *_: dict(blocks=[{}]*61),
+                            self.build, self.verify, 180, statuses)
+
     def test_guards_before_rebuild(self):
         for target in [60,61,True,4140]:
             with self.assertRaises(ValueError):

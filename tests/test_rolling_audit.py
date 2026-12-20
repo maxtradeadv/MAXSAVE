@@ -1,5 +1,6 @@
 """Real block frames and consensus transitions. Unit-test proof oracle, no mining."""
 import base64
+import json
 from contextlib import closing
 from hashlib import sha256
 from pathlib import Path
@@ -47,7 +48,7 @@ class RollingTest(unittest.TestCase):
                 self.assertEqual(chain.context(chain.tip),other.context(other.tip))
                 chain = other
         self.assertEqual(chain.tip.hex(),read_release(node.GENESIS)["tip"])
-        self.assertEqual(chain.head.state.issued,1345976528245)
+        self.assertEqual(chain.head.state.issued,json.loads(Path(__file__).with_name("release_expectations.json").read_text())["issued"])
         self.assertLess(len(chain.entries),2200)
         self.assertEqual(sum(e.state is not None for e in chain.entries.values()),1)
         with self.assertRaises(ValueError):

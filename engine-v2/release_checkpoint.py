@@ -5,9 +5,9 @@ import json
 from pathlib import Path
 import sys
 
-PIN = "466a6273172526e6346ea4e410f08e725364c5e7b25e8f9dd85d09343f47ed42"
-COIN_SEQUENCE = 3203
-BACKUP_SEQUENCE = 3206
+PIN = "8db9c2ba2f8ab61680ece12a31f7f02441f6d8049028ea1d7def57394b59e514"
+COIN_SEQUENCE = 3383
+BACKUP_SEQUENCE = 3386
 ROOT = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[1]
 FILE = ROOT / "maxsave" / "mining-checkpoint-v1.json"
 

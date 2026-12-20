@@ -6,12 +6,12 @@ authenticated local checkpoint for each relay. They check the boundary at
 records, including side branches. It is independent of the best chain height
 and of the local SQLite sequence.
 
-The bundled checkpoint covers the Online network through height 3,060.
-Coin sequence 3,203 and backup sequence 3,206 end at block
-`fc143b1ca239d1bea447a5723c8138f1dcaf59bb30cad972b70779d2b1adea97`.
+The bundled checkpoint covers the Online network through height 3,240.
+Coin sequence 3,383 and backup sequence 3,386 end at block
+`7a37956458bf74fca034fcbafbd14e0de327e2ae1cac780f09843b40537fb466`.
 The backup includes three extra verified side-branch entries. Each gateway
 uses its own order and boundary. The pinned SHA-256 of the exact file is
-`466a6273172526e6346ea4e410f08e725364c5e7b25e8f9dd85d09343f47ed42`.
+`8db9c2ba2f8ab61680ece12a31f7f02441f6d8049028ea1d7def57394b59e514`.
 
 ## Trust and recovery
 
@@ -61,8 +61,8 @@ additional backup frames. Store zero-based frame indexes in backup order.
 Update both clients' pins, gateway sequences, tests and the packaged file
 together. Re-audit the checkpoint on consensus or validation changes.
 
-This is a bounded research snapshot. The current release transfers about
-2.62 MB uncompressed and reconstructs historical state in memory or SQLite.
+This is a bounded research snapshot. The current release transfers under
+4 MiB uncompressed and reconstructs historical state in memory or SQLite.
 It does not implement pruning or constant-size sync. A new release is needed
 to move the trusted boundary. The 4,096-entry Coin archive, 10,000-entry
 legacy in-memory chain and 4 MiB release file limits need separate work before long-term use.
@@ -120,3 +120,26 @@ must still pass. The candidate is written in the output directory, flushed
 and hard-linked into place on a filesystem that supports hard links.
 Existing files are never replaced. The command does not publish the file,
 change installed pins or start a scheduled service.
+
+## Preparing both clients together
+
+For a reviewable update to the latest available 60-block boundary, run
+
+```sh
+python scripts/prepare_release_bundle.py --native ./maxsave-rx-light ./review-next
+```
+
+Use an unused directory. The command reads both statuses, requests up to
+60 frames per page when advertised and validates both ordered extensions.
+It recomputes the entire release from raw frames with the local native
+verifier before writing the snapshot, desktop and browser pin files, release
+test expectations and this document under the review directory. An idle
+check does not launch RandomX. The local archive publisher also uses the
+advertised page size while preparing candidates.
+
+Review the changed boundaries and issued amount, reproduce the snapshot
+independently, and run the release, rolling audit and browser tests before
+merging the five files together. The previous browser pin authenticates only
+prior local audit progress on the same branch. It never authorizes a snapshot.
+No operator key, remote update, automated PR or deploy is involved.
+A release can lag the local archive by more than 60 blocks.

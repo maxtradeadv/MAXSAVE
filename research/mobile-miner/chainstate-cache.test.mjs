@@ -1,3 +1,5 @@
+import {readFileSync} from "node:fs";
+const expected=JSON.parse(readFileSync(new URL("../../tests/release_expectations.json",import.meta.url)));
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {HeaderChain,bytes,concat,sha,unhex} from "./header-chain.mjs";
@@ -111,13 +113,13 @@ test("release pin restores the exact journal boundary with no historical proof c
  const corrupt=data.slice();corrupt[50]^=1;
  assert.equal(await restoreRelease(chain,corrupt,RELEASE_COIN,row),null);
  assert.equal(chain.tip,chain.id);
- assert.equal(await restoreRelease(chain,data,RELEASE_COIN,row),3203);
+ assert.equal(await restoreRelease(chain,data,RELEASE_COIN,row),snapshot.cursor);
  const tip=chain.entries.get(chain.tip);
- assert.equal(tip.height,3060);
- assert.equal(tip.state.issued,1345976528245n);
- assert.equal(chain.entries.size,3207);
+ assert.equal(tip.height,expected.height);
+ assert.equal(tip.state.issued,BigInt(expected.issued));
+ assert.equal(chain.entries.size,snapshot.entries.length+1);
  assert.equal(await restoreRelease(chain,data,RELEASE_BACKUP,row),null);
- assert.equal(await restoreRelease(chain,data,RELEASE_BACKUP,{...row,seq:3206}),3206);
+ assert.equal(await restoreRelease(chain,data,RELEASE_BACKUP,{...row,seq:snapshot.backupOrder.length}),snapshot.backupOrder.length);
  assert.equal(chain.entries.get(chain.tip),tip);
 });
 
@@ -169,7 +171,7 @@ test("independent audit resumes at 60 and compares release ledger",async()=>{
  assert.equal(restored.entries.size,2114);
  assert.equal([...restored.entries.values()].filter(e=>e.state).length,1);
  assert.equal(await auditRelease(data,active,await fresh(),slot,()=>{},()=>{}),true);
- assert.equal(calls,3060);
+ assert.equal(calls,expected.height);
  const noDownload=()=>assert.fail("completed audit should not download the release");
  assert.equal(await auditRelease(noDownload,active,await fresh(),slot,()=>{},()=>{}),true);
  const completed=saved;
@@ -179,7 +181,7 @@ test("independent audit resumes at 60 and compares release ledger",async()=>{
  active.entries.get(active.tip).state.issued++;
  await assert.rejects(auditRelease(noDownload,active,await fresh(),slot,()=>{},()=>{}),AuditMismatch);
  await assert.rejects(auditRelease(data,active,await fresh(),slot,()=>{},()=>{}),AuditMismatch);
- assert.equal(calls,3060);
+ assert.equal(calls,expected.height);
  saved.data[0]^=1;
  assert.equal(await slot.restore(await fresh()),null);
 });
@@ -197,18 +199,18 @@ test("previous release audit resumes on the same branch without claiming complet
  const secret=await crypto.subtle.generateKey({name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
  const storage={saveCheckpoint:r=>{saved=r;},checkpoint:key=>key==="chainstate:audit"?saved:null};
  const slot=auditCache(storage,secret,active.id,"test");
- const oldTip=active.ancestor(active.tip,3017).id;
+ const oldTip=active.ancestor(active.tip,expected.previousHeight).id;
  await slot.save({tip:oldTip,entries:active.entries},true);
- const previous="9c981debc56f298242f968af6a024cb764f594194fb468184d93dd176e544314";
+ const previous=expected.previousPin;
  const domain=new TextEncoder().encode(JSON.stringify(["audit-v1",active.id,"test",previous]));
  saved.tag=await crypto.subtle.sign("HMAC",secret,concat(domain,saved.data));
  const audit=await fresh();
  assert.equal(await slot.restore(audit,{id:active.id,entries:active.entries,tip:active.id}),null);
  assert.equal(audit.tip,audit.id);
- assert.equal(await slot.restore(audit,active),3017);
+ assert.equal(await slot.restore(audit,active),expected.previousHeight);
  assert.equal(audit.auditComplete,false);
  assert.equal(await auditRelease(()=>data,active,await fresh(),slot,()=>{},()=>{}),true);
- assert.equal(calls,43);
+ assert.equal(calls,expected.height-expected.previousHeight);
  assert.equal(await auditRelease(()=>assert.fail("should reuse completion"),active,await fresh(),slot,()=>{},()=>{}),true);
 });
 
