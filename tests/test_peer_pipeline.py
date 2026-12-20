@@ -202,3 +202,41 @@ class PipelineTests(unittest.TestCase):
                 d.refresh([root, own], ())
             send.assert_called_once_with(root, "peers", {"genesis": GENESIS.hex(), "url":own})
             self.assertEqual(d.known(), ())
+
+    def test_offline_hints_yield_budget_then_recover(self):
+        from scripts.independent_directory import IndependentDirectory
+        d = IndependentDirectory(GENESIS, None, 2)
+        urls = ["https://p%d.example/api/v2/" % i for i in range(9)]
+        active = {urls[0]}
+        def status(url, route):
+            if url not in active:
+                raise TimeoutError()
+            return dict(genesis=GENESIS.hex(), database_ok=True, emission_version=4,
+                        branch_locator=True, local_height=10)
+        with patch.object(d, "read_list", return_value=[]), patch(
+                "scripts.independent_directory.public_json", side_effect=status) as probe:
+            d.refresh([], urls)
+            self.assertEqual(probe.call_count, 8)
+            self.assertEqual(d.known(), (urls[0],))
+            active.clear()
+            active.add(urls[-1])
+            d.refresh([], urls[1:])
+            self.assertEqual(probe.call_count, 10)
+            self.assertEqual(d.known(), (urls[-1],))
+            active.add(urls[0])
+            d.retry[urls[0]] = (1, 0)
+            d.refresh([], urls)
+            self.assertIn(urls[0], d.known())
+            self.assertNotIn(urls[0], d.retry)
+        for i in range(100):
+            d.defer(str(i))
+        self.assertEqual(len(d.retry), 64)
+
+    def test_each_configured_source_gets_a_turn_during_outage(self):
+        from scripts.independent_directory import IndependentDirectory
+        d = IndependentDirectory(GENESIS, None, 2)
+        roots = ["https://seed%d.example/api/v2/" % i for i in range(5)]
+        with patch.object(d, "read_list", side_effect=TimeoutError()) as read:
+            for _ in range(3):
+                d.refresh(roots, ())
+            self.assertCountEqual([call.args[0] for call in read.call_args_list], roots)

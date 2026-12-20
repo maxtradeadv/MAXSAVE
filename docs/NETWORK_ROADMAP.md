@@ -107,7 +107,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 20 | Konsentrasi | Kode | peer_policy dan peer_pipeline |
 | 21 | Karantina | Parsial | Kesalahan identitas tertentu, sementara |
 | 22 | Proteksi discovery | Parsial | Batas ukuran, genesis, TLS, pemeriksaan IP dan TTL |
-| 23 | Pemulihan isolasi | Parsial | Alternatif saat seed gagal, jalur kirim ke seed tetap |
+| 23 | Pemulihan isolasi | Parsial | Rotasi seed, jeda adaptif saat peer gagal, pengiriman tetap ke seed |
 | 24 | Waktu | Parsial | Validasi timestamp lokal, perlu uji clock drift |
 | 25 | Reuse koneksi | Terbuka | Ukur keep-alive dan penutupan timeout |
 | 26 | Heartbeat adaptif | Terbuka | Belum ada kanal persisten |
@@ -171,3 +171,15 @@ Dengan `--online 10` hanya 4 dari 100.555 node aktif terjangkau. Menambah
 `--attempts 48` menjangkau 99.666 dengan 4.708.041 percobaan pengiriman.
 Angka ini menggambarkan biaya pencarian ulang dalam model acak sederhana.
 Tidak ada lalu lintas internet atau perubahan parameter produksi.
+
+### Pemulihan peer desktop dalam mode gossip
+
+Setiap putaran membaca daftar dari maksimal dua seed konfigurasi. Semua seed
+mendapat giliran sebelum siklus acak berikutnya. Pemeriksaan status untuk
+kandidat tetap dibatasi delapan per putaran. Kandidat yang tidak menjawab
+melepas slot setelah putaran selesai. Jeda sebelum percobaan berikutnya dimulai
+pada 90–110 detik dan berlipat sampai 720–880 detik. Catatan jeda hanya di RAM
+dan dibatasi 64 alamat. Kegagalan sementara tidak dihitung sebagai blok palsu.
+Jika semua pemeriksaan gagal, cache di disk dipertahankan sesuai masa berlaku.
+Identitas baru bisa menghindari jeda per alamat. Keragaman jaringan dan
+pemeriksaan blok lokal tetap diperlukan.

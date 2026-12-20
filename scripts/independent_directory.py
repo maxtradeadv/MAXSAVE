@@ -51,9 +51,18 @@ class IndependentDirectory(CommunityDiscovery):
             own_url = independent_address(own_url)
         super().__init__(genesis, own_url=own_url, cache_path=cache_path)
         self.next_announcement = 0
+        self.retry = {}
+        self.roots_due = []
         self.limit = limit
         self.mapping = mapping
         self.rng = secrets.SystemRandom()
+
+    def defer(self, url):
+        # Transient unavailability is not evidence of invalid blocks.
+        count = min(4, self.retry.pop(url, (0, 0))[0]+1)
+        if len(self.retry) >= 64:
+            del self.retry[min(self.retry, key=lambda u: self.retry[u][1])]
+        self.retry[url] = count, monotonic()+self.rng.uniform(90, 110)*2**(count-1)
 
     def accept_offer(self, url):
         return super().accept_offer(independent_address(url))
@@ -76,8 +85,13 @@ class IndependentDirectory(CommunityDiscovery):
                 except (OSError, ValueError, RecursionError):
                     pass
         previous = self.known()
-        self.rng.shuffle(public)
-        sources = public[:2] + list(previous[:2])
+        # Sample without replacement so an offline pair cannot starve another seed.
+        self.roots_due = [u for u in self.roots_due if u in configured]
+        if not self.roots_due:
+            self.roots_due = list(dict.fromkeys(public))
+            self.rng.shuffle(self.roots_due)
+        sources = self.roots_due[:2] + list(previous[:2])
+        del self.roots_due[:2]
         # Interleave untrusted lists. Keep a slot for locally remembered peers.
         lists = [list(offers)]
         for source in sources:
@@ -92,29 +106,40 @@ class IndependentDirectory(CommunityDiscovery):
                           for items in lists if i < len(items))
         checked = configured
         groups = {}
-        alive = {u: self.confirmed[u] for u in previous if u not in checked}
+        alive = {}
         budget = MAX_ADVERTISEMENTS
         for hint in candidates:
             try:
                 url = independent_address(hint)
                 if url == self.own_url or url in checked or self.policy.blocked(url):
                     continue
+                if self.retry.get(url, (0, 0))[1] > monotonic():
+                    continue
                 if not budget:
                     break
                 checked.add(url)
                 budget -= 1
-                reply = public_json(url, "status")
             except (ValueError, OSError, RecursionError):
+                continue
+            try:
+                reply = public_json(url, "status")
+                if not isinstance(reply, dict):
+                    raise ValueError("invalid status")
+            except (ValueError, OSError, RecursionError):
+                self.defer(url)
                 continue
             if reply.get("genesis") != self.network:
                 self.policy.invalid(url)
-                alive.pop(url, None)
+                self.defer(url)
                 continue
             if (reply.get("database_ok") is True and reply.get("branch_locator") is True
                     and reply.get("emission_version") == 4 and type(reply.get("local_height")) is int
                     and reply["local_height"] > 0):
                 groups[url] = network_group(getattr(reply, "group", None), self.mapping)
                 alive[url] = monotonic()+ENTRY_TTL
+                self.retry.pop(url, None)
+            else:
+                self.defer(url)
         selected = self.policy.choose(alive, groups, self.limit)
         self.confirmed = {u: alive[u] for u in selected}
         if groups:
