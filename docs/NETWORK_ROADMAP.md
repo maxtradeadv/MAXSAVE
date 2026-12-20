@@ -1,5 +1,7 @@
 # MAXSAVE — kemandirian jaringan
 
+[Petunjuk uji dua perangkat dan pemulihan multisumber](OFFLINE_RECOVERY.md)
+
 ## P0 desktop
 
 Jalur baru ada di `scripts/mesh_miner.py`. Proses ini mengutamakan P2P dan
@@ -139,7 +141,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 6 | Pengumuman blok | Kode | Outbox dan penerusan tip baru, polling cadangan untuk pemulihan |
 | 7 | Gossip transaksi | Kode | Push paket tervalidasi dari listener, deduplikasi 64 ID dan revisi mempool |
 | 8 | Antrean persisten | Kode | peer_delivery, peer_outbox, peer_pipeline |
-| 9 | Tanpa pusat | Uji | RandomX dua proses di loopback, belum dua perangkat fisik |
+| 9 | Tanpa pusat | Uji | Mode dua perangkat tersedia di OFFLINE_RECOVERY.md, hasil fisik belum ada |
 | 10 | LAN dan manual | Kode | DNS-SD opsional, nama lokal atau URL manual, TLS wajib di LAN |
 | 11 | Subnet | Kode | peer_policy, preferensi /16 dan /32 |
 | 12 | ASN | Kode | Peta lokal prefix terpanjang pada IP TLS, fallback subnet |
@@ -166,9 +168,9 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 33 | Prioritas blok | Kode | Pool pengiriman terpisah, cadangan slot blok dan urutan ancestor |
 | 34 | Hashrate efektif | Kode | profile_miner, target 90% belum terukur |
 | 35 | Checkpoint 60 | Kode | rolling_audit |
-| 36 | Berbagi snapshot | Parsial | ledger_snapshot, wajib basis tepercaya |
+| 36 | Berbagi snapshot | Parsial | mesh_restore memerlukan bukti audit lokal, belum bootstrap snapshot untuk miner baru |
 | 37 | Segmen 10.000 | Kode | rolling_exchange, belum batas nyata |
-| 38 | Multi-sumber | Parsial | Rotasi dan failover dengan batas tepercaya |
+| 38 | Multi-sumber | Kode | mesh_restore bergilir per rentang, fallback sumber tunggal dan batas terverifikasi |
 | 39 | Audit latar | Kode | rolling_audit dan restart MacBook |
 | 40 | Pruning | Parsial | archive_operations, kebijakan otomatis terbatas |
 | 41 | Rollback | Parsial | Guard eksternal opsional mendeteksi kemunduran checkpoint jika volume terpisah tetap utuh |
