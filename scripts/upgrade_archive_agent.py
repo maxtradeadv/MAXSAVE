@@ -44,8 +44,37 @@ def main():
     reload_follower(launch, service, domain, plist, root, native, log)
 
 
+def registered(launch, service, domain):
+    result = subprocess.run([launch, "print", service], capture_output=True, text=True)
+    if result.returncode == 0:
+        return True
+    # Reject permission errors and missing GUI sessions. Some macOS versions
+    # use ESRCH instead of launchd's service-not-found status.
+    missing = result.returncode == 113 or (
+        result.returncode == 3 and "Could not find service" in result.stderr)
+    if not missing:
+        raise SystemExit(f"Cannot check {service} ({result.returncode}): {result.stderr.strip()}")
+    subprocess.run([launch, "print", domain], stdout=subprocess.DEVNULL, check=True)
+    return False
+
+
+def stop_follower(launch, service, domain):
+    if not registered(launch, service, domain):
+        return  # An earlier invocation may already have completed bootout.
+    result = subprocess.run([launch, "bootout", service], capture_output=True, text=True)
+    if result.returncode not in (0, 36, 113):
+        raise SystemExit(f"Bootout failed ({result.returncode}): {result.stderr.strip()}")
+    # Darwin EINPROGRESS may return before launchd unregisters the service.
+    # Backup also acquires the writer lock before copying any files.
+    for _ in range(60):
+        if not registered(launch, service, domain):
+            return
+        time.sleep(1)
+    raise SystemExit("Follower still registered after 60s. No backup or restart attempted.")
+
+
 def reload_follower(launch, service, domain, plist, root, native, log):
-    subprocess.run([launch, "bootout", service], check=True)
+    stop_follower(launch, service, domain)
     try:
         saved = backup(root)
         before = inspect_progress(saved, native, True, rehearse=True)
