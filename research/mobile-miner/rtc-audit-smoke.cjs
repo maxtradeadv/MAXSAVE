@@ -4,7 +4,18 @@ const assert=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path");
 const root=process.argv[2]||__dirname;
 async function run(){
- const browser=await chromium.launch({executablePath:process.env.MAXSAVE_CHROMIUM_PATH});
+ // On CI both tabs run on the same machine. Avoid depending on multicast
+ // DNS between virtual interfaces. Only exchange loopback candidates.
+ const local=process.env.GITHUB_ACTIONS==="true";
+ const browser=await chromium.launch({executablePath:process.env.MAXSAVE_CHROMIUM_PATH,
+  args:local?["--allow-loopback-in-peer-connection","--disable-features=WebRtcHideLocalIpsWithMdns"]:[]});
+ function signal(sdp){
+  if(!local)return sdp;
+  const lines=sdp.split("\r\n").filter(line=>!line.startsWith("a=candidate:")||
+   / udp \d+ (127\.0\.0\.1|::1) /i.test(line));
+  if(!lines.some(line=>line.startsWith("a=candidate:")))throw Error("No loopback candidate");
+  return lines.join("\r\n");
+ }
  try{
   const context=await browser.newContext();
   const [a,b]=await Promise.all([context.newPage(),context.newPage()]);
@@ -31,8 +42,8 @@ async function run(){
     audit.remember({raw,payload});
    });
   }
-  const offer=await a.evaluate(()=>audit.api.offer());
-  const answer=await b.evaluate(sdp=>audit.api.answer(sdp),offer);
+  const offer=signal(await a.evaluate(()=>audit.api.offer()));
+  const answer=signal(await b.evaluate(sdp=>audit.api.answer(sdp),offer));
   await a.evaluate(sdp=>audit.api.finish(sdp),answer);
   await b.waitForFunction(()=>audit.api.status()==="queued",null,{timeout:15000});
   await a.waitForFunction(()=>audit.api.status()==="sent",null,{timeout:5000});
@@ -44,4 +55,4 @@ async function run(){
   console.log("PASS WebRTC maximum block, receipt, budget and isolated validation");
  }finally{await browser.close();}
 }
-run().catch(e=>{console.error(e);process.exitCode=1;});
+run().catch(e=>{console.error("::error title=WebRTC audit::"+e.message.split("\n")[0]);process.exitCode=1;});
