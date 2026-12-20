@@ -163,6 +163,40 @@ async function run(){
     const uncontrolledSummary=await page.locator("#summary-text").textContent();
     assert.match(uncontrolledSummary,/Replay: [^\n]+ · 0 frame/);
     assert.match(uncontrolledSummary,/RandomX request startup: — · 0 hash/);
+    // Reproduce a pre-upgrade browser with a short raw journal and no HMAC.
+    const release=JSON.parse(fs.readFileSync(path.join(root,"mining-checkpoint-v1.json"),"utf8"));
+    rows=release.frames.slice(0,3203).map((data,i)=>({seq:i+1,id:release.entries[i][0],data}));
+    const partial=await browser.newPage();
+    partial.on("dialog",dialog=>dialog.accept());
+    await partial.goto("http://127.0.0.1:"+server.address().port);
+    await partial.evaluate(async genesis=>{
+     const {openCache}=await import("./block-cache.mjs");
+     const cache=await openCache(genesis);
+     const release=await (await fetch("/mining-checkpoint-v1.json")).json();
+     try{
+      for(let i=0;i<2445;i+=100){
+       await Promise.all(release.frames.slice(i,Math.min(i+100,2445)).map((data,j)=>
+        cache.put({seq:i+j+1,id:release.entries[i+j][0],data})));
+      }
+      if(await cache.countAfter(0)!==2445)throw Error("Invalid partial fixture");
+     }finally{cache.close();}
+     const status=document.querySelector("#online-status");
+     const observer=new MutationObserver(()=>{
+      if(status.textContent.includes("Verifikasi cache lokal")||status.textContent.includes("Mining online")){
+       window.startupResult=status.textContent;
+       observer.disconnect();
+       document.querySelector("#online-stop").click();
+      }
+     });
+     observer.observe(status,{childList:true,subtree:true});
+    },genesis);
+    await partial.locator("#online-address").fill("a".repeat(64));
+    await partial.locator("#online-start").click();
+    await partial.waitForFunction(()=>window.startupResult,null,{timeout:30000});
+    assert.match(await partial.evaluate(()=>window.startupResult),/Mining online.*3061/);
+    assert.match(await partial.locator("#summary-text").textContent(),/Replay: [^\n]+ · 0 frame/);
+    await partial.close();
+    console.log(engine.name(),"PASS short journal 2445 resumes at release 3203 with zero replay");
     console.log(engine.name(),"PASS durable offline outbox and zero RandomX recomputations on verified reload");
    }finally{await browser.close();}
   }
