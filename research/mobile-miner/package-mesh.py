@@ -37,6 +37,7 @@ def main():
     p.add_argument("--gateway", action="append", required=True, type=origin)
     p.add_argument("--telemetry", action="append", default=[], type=origin)
     p.add_argument("--session-mib", type=int, default=64)
+    p.add_argument("--rtc-audit", action="store_true")
     a = p.parse_args()
     for values in (a.gateway,a.telemetry):
         if len(set(values)) != len(values) or len(values)>4:
@@ -70,6 +71,10 @@ def main():
             "TELEMETRY_ROUTES = "+json.dumps([u+"/telemetry/v1" for u in a.telemetry]))
     replace(out/"online-miner.mjs","const SESSION_BYTES = 0;",f"const SESSION_BYTES = {a.session_mib*1048576};")
     replace(out/"online-miner.mjs"," Buka https://mobile.maxsave.workers.dev.","")
+    if a.rtc_audit:
+        copyfile(HERE/"rtc-audit.mjs",out/"rtc-audit.mjs")
+        replace(out/"online-miner.mjs","const createAudit = null;",
+                'import {manualAudit as createAudit} from "./rtc-audit.mjs";')
     subprocess.run([sys.executable,str(HERE/"package-offline.py"),str(out),"--cache-release"],check=True)
 
 

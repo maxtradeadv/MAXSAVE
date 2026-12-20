@@ -18,6 +18,7 @@ const from64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const SYNC_INTERVAL_MS=10000, MAX_SYNC_RETRY_MS=60000;
 const SESSION_BYTES = 0;
+const createAudit = null;
 let active=null,warm=null;
 const rememberKey=address=>"maxsave-mobile-balance-v4-"+address;
 function restoreBalance(address){try{const b=JSON.parse(localStorage.getItem(rememberKey(address)));if(b&&/^\d+\.\d{8}$/.test(b.amount)&&Number.isSafeInteger(b.height)&&b.height>=0){el("online-balance").textContent=b.amount+" MSV · cache";el("online-height").textContent=b.height+" · cache";}}catch{}}
@@ -98,6 +99,13 @@ function stop(reason="Dihentikan"){
 if(el("copy-summary"))el("copy-summary").onclick=async()=>{try{await navigator.clipboard.writeText(el("summary-text").textContent);el("copy-status").textContent="Disalin";}catch{el("copy-status").textContent="Pilih dan salin teks summary secara manual.";}};
 async function run(state,address){
  const budget=sessionBudget(SESSION_BYTES);
+ const audit=createAudit?.(state.abort.signal,budget);
+ if(audit){
+  globalThis.maxsaveAudit=audit.api;
+  state.abort.signal.addEventListener("abort",()=>{
+   if(globalThis.maxsaveAudit===audit.api)delete globalThis.maxsaveAudit;
+  },{once:true});
+ }
  const check=()=>{budget.check();if(state.cancelled||document.hidden)throw Error("Stopped");};
  let seq=0,worker=null,chain,cursor=0,cache=null,nextSync=0,retryDelay=SYNC_INTERVAL_MS;
  const m=state.metrics,ownBlocks=new Set();
@@ -355,6 +363,7 @@ async function run(state,address){
    const frames=await Promise.all(result.blocks.map(prepareRow));
    const bySeq=new Map(result.blocks.map(row=>[row.seq,row]));
    await acceptFrames(frames,async frame=>{
+    audit?.remember(frame);
     const row=bySeq.get(frame.seq);
     const pending=outbox.has(row.id)||deferred.has(row.id);
     let persisted=false;
@@ -565,6 +574,7 @@ async function run(state,address){
  let singleMs=0,singleCount=0,dualMs=0,dualCount=0;
 
  while(true){
+  if(audit){check();await audit.drain(chain,now());}
   check();if(performance.now()>=nextSync)await reconcile();
   if((!online&&!storage)||pendingCount()>=OUTBOX_LIMIT){await sleep(1000);continue;}
   const parent=chain.entries.get(chain.tip),t=now();
