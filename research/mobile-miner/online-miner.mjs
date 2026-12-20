@@ -423,7 +423,20 @@ async function run(state,address){
   try{
    // Older installations may have raw frames but no compatible local HMAC.
    // Bind the position to the pinned release, then recheck it online.
-   const boundary=cursor<RELEASE_COIN&&await cache.frame(RELEASE_COIN);
+   let boundary=cursor<RELEASE_COIN&&await cache.frame(RELEASE_COIN);
+   // A partial journal may predate the pinned row. Try the relay before
+   // spending minutes proving a prefix already covered by the release.
+   // Never use the cache length as a cursor or skip offline recovery.
+   if(cursor<RELEASE_COIN&&!boundary&&await cache.countAfter(cursor)>0){
+    try{
+     display("Memeriksa batas checkpoint rilis MAXSAVE");
+     const page=await requestGateway(gateway.base(),"blocks?after="+(RELEASE_COIN-1),{
+      genesis:chain.id,verified:false,markVerified(){},signal:AbortSignal.timeout(15000),budget
+     });
+     check();
+     if(Array.isArray(page?.blocks)&&page.blocks.length<=8)boundary=page.blocks[0];
+    }catch(error){check();console.warn("Batas checkpoint tidak tersedia",error.name);}
+   }
    if(boundary){
     try{
      const restored=await loadRelease(RELEASE_COIN,boundary,AbortSignal.timeout(15000));
