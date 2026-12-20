@@ -1,5 +1,50 @@
 # MAXSAVE — kemandirian jaringan
 
+## P0 desktop
+
+Jalur baru ada di `scripts/mesh_miner.py`. Proses ini mengutamakan P2P dan
+berhenti jika tidak ada seed lokal. Perintah lama `maxsave.online` tetap
+tersedia dengan perilaku rilis sebelumnya. Siapkan ZIP engine terverifikasi.
+Contoh pertama membaca daftar URL JSON dari
+`~/.maxsave-discovery/peer-seeds-v2.json`. Ganti ALAMAT dengan alamat publik.
+
+```sh
+.venv/bin/python scripts/mesh_miner.py --mine ALAMAT --threads 1 --peer-kib 1024
+.venv/bin/python scripts/mesh_miner.py --mine ALAMAT --lan
+python3 -B -m unittest discover -s tests -p test_desktop_mesh.py
+```
+
+Untuk mencari layanan otomatis, instal paket opsional dengan
+`.venv/bin/python -m pip install zeroconf==0.132.2` dan gunakan `--browse-lan`.
+Opsi ini mengirim kueri multicast DNS-SD IPv4 untuk `_maxsave._tcp.local.`
+saat startup, menerima maksimal dua nama maxsave.local atau maxsave-NAMA.local
+pada port 8443 dan mengabaikan TXT. Gunakan hanya di LAN yang dipilih sendiri.
+OS harus bisa meresolusi nama tersebut. Pemilik jaringan perlu menyediakan
+layanan HTTPS dengan sertifikat tepercaya. Pencarian telah diuji dengan iklan
+DNS-SD di loopback. Sambungan dua komputer fisik masih perlu diuji.
+
+Dengan `--lan`, resolver sistem mencari maxsave.local pada port 8443.
+Koneksi memerlukan IPv4 privat dan sertifikat HTTPS yang dipercaya OS untuk
+nama tersebut. Perlu penyedia layanan LAN yang sudah mengiklankan nama ini.
+Tidak ada pemindaian subnet atau pembukaan port otomatis. Gunakan URL eksplisit
+untuk nama lain. Pada profil mandiri, `--serve-peer` mengaktifkan penerusan
+paket transaksi yang diterima listener ke peer konfigurasi setelah validasi.
+Saat semua sumber utama gagal, `--gossip` juga dapat mengirim blok publik
+tertunda ke peer HTTPS yang induk bloknya sudah diverifikasi lokal. Ini dapat
+mengungkap hubungan IP dan blok. Hanya ACK konfigurasi menghapus antrean asal.
+
+Batas `--peer-kib` berlaku per proses, 16 sampai 65.536 KiB/detik, default
+1.024. Token mengukur payload aplikasi dengan burst sebesar nilai terbesar
+antara jatah sedetik dan 931.072 byte. Listener dan discovery berbagi jatah.
+Header, DNS, TLS dan trafik gagal tidak seluruhnya terhitung. Respons discovery
+ditagih sesudah diterima. Ini bukan pembatas jaringan di tingkat OS.
+Kalau kuota habis, request ditolak atau dicoba lagi kemudian.
+Maksimal delapan operasi keluar ke peer konfigurasi, satu slot dicadangkan
+untuk pengiriman blok. Listener menyimpan sampai delapan koneksi GET idle.
+Antrean event dan cache transaksi masing-masing dibatasi 64 paket atau 4 MiB
+payload terserialisasi. Angka ini tidak mencakup RAM seluruh proses.
+POST ditutup setelah respons. Peer lama tetap dapat menutup tiap request.
+
 ## Cara menguji
 
 Jalankan dari checkout yang sudah memiliki paket engine resmi terverifikasi.
@@ -39,7 +84,8 @@ HTTPS konfigurasi sekitar setiap sepuluh menit dan ke pembaca daftar peer.
 Tidak membuat tunnel, firewall rule atau port publik secara otomatis.
 
 Opsional --asn-map memakai JSON lokal, misalnya {"192.0.0.0/16":64512}.
-Hanya prefix IPv4 /16 dan IPv6 /32 atau lebih luas, maksimum 4096 entri.
+Launcher memakai prefix terpanjang pada IP TLS, maksimum 4096 entri lokal.
+Tanpa kecocokan, gunakan grup IPv4 /16 atau IPv6 /32.
 Kelompok merupakan preferensi pemilihan, bukan bukti pemilik jaringan.
 Tidak ada permintaan lookup ASN. Data operator bisa kedaluwarsa.
 
@@ -53,7 +99,7 @@ mengukur waktu tunggu thread utama, bukan durasi transfer di thread jaringan.
 
 ## Bukti dan batas
 
-Uji loopback dengan dua blok historis dan RandomX asli serta tes dengan proof uji menghubungkan dua journal, memvalidasi blok,
+Uji loopback dua proses dengan dua blok historis dan RandomX asli serta tes dengan proof uji menghubungkan dua journal, memvalidasi blok,
 mengirim balik blok berikutnya dan mengecek ACK. Uji latensi sintetis dengan
 12 polling, 6 cek mempool dan jeda respons 25 ms menghasilkan 72, 33 dan 33
 request untuk standar, hemat dan overlap. Waktu tunggu pemanggil dalam satu
@@ -85,39 +131,39 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 
 | ID | Lingkup | Status | Bukti atau syarat berikutnya |
 |---:|---|---|---|
-| 1 | Database peer | Parsial | Hint tujuh hari, penalti aktif tersimpan di mode gossip, skor positif di RAM |
-| 2 | P2P utama | Parsial | --peer atau --peer-seeds, belum default |
+| 1 | Database peer | Kode | Dua cache alamat, TTL tujuh hari, penalti aktif, skor wajib dihitung ulang |
+| 2 | P2P utama | Kode | Launcher mesh mandiri, jalur rilis lama tetap tersedia |
 | 3 | Bootstrap opsional | Kode | Mode mandiri memerlukan seed dan ZIP lokal |
-| 4 | Dua arah | Parsial | Listener loopback, belum kanal persisten |
-| 5 | Overlap | Parsial | peer_pipeline, validasi dan catch-up tetap serial |
-| 6 | Pengumuman blok | Parsial | Push blok dari outbox, pembacaan masih polling |
-| 7 | Gossip transaksi | Parsial | peer_mempool_gossip, belum push inventory |
+| 4 | Dua arah | Kode | HTTP dua arah via listener loopback dan GET persisten, akses luar butuh HTTPS |
+| 5 | Overlap | Kode | Prefetch status, mempool dan maksimal dua halaman blok. Validasi tetap serial |
+| 6 | Pengumuman blok | Kode | Outbox dan penerusan tip baru, polling cadangan untuk pemulihan |
+| 7 | Gossip transaksi | Kode | Push paket tervalidasi dari listener, deduplikasi 64 ID dan revisi mempool |
 | 8 | Antrean persisten | Kode | peer_delivery, peer_outbox, peer_pipeline |
-| 9 | Tanpa pusat | Uji | Dua journal loopback, perlu jaringan lintas perangkat |
-| 10 | LAN dan manual | Parsial | peer_bootstrap, LAN manual, belum autodiscovery |
+| 9 | Tanpa pusat | Uji | RandomX dua proses di loopback, belum dua perangkat fisik |
+| 10 | LAN dan manual | Kode | DNS-SD opsional, nama lokal atau URL manual, TLS wajib di LAN |
 | 11 | Subnet | Kode | peer_policy, preferensi /16 dan /32 |
-| 12 | ASN | Parsial | Peta lokal opsional dan kasar |
-| 13 | Peer baru dan teruji | Parsial | Promosi berdasar tip lokal, belum bucket persisten |
-| 14 | Anchor | Parsial | Dua hint teruji, cek ulang tiap startup |
-| 15 | Acak | Parsial | Acak sumber dan daftar pada --gossip |
+| 12 | ASN | Kode | Peta lokal prefix terpanjang pada IP TLS, fallback subnet |
+| 13 | Peer baru dan teruji | Kode | Cache tried terpisah maksimal delapan peer berdasarkan validasi lokal |
+| 14 | Anchor | Kode | Muat ulang kandidat teruji tanpa mengimpor kepercayaan atau suara |
+| 15 | Acak | Kode | SystemRandom pada seed, kandidat, daftar dan cache tried |
 | 16 | Rotasi | Kode | peer_policy dan giliran perbandingan |
-| 17 | Kuota koneksi | Parsial | PeerService admission dan pool keluar terpisah |
+| 17 | Kuota koneksi | Kode | Batas operasi keluar, pool idle dan admission masuk |
 | 18 | Work | Kode | Journal dan peer_locator, tidak ada voting |
-| 19 | Stagnasi | Parsial | Deteksi tertinggal relatif, belum ambang waktu adaptif |
+| 19 | Stagnasi | Kode | Empat interval adaptif dari perubahan tip lokal |
 | 20 | Konsentrasi | Kode | peer_policy dan peer_pipeline |
-| 21 | Karantina | Parsial | Kesalahan identitas tertentu, sementara |
-| 22 | Proteksi discovery | Parsial | Batas ukuran, genesis, TLS, pemeriksaan IP dan TTL |
-| 23 | Pemulihan isolasi | Parsial | Rotasi seed, jeda adaptif saat peer gagal, pengiriman tetap ke seed |
-| 24 | Waktu | Parsial | Validasi timestamp lokal, perlu uji clock drift |
-| 25 | Reuse koneksi | Terbuka | Ukur keep-alive dan penutupan timeout |
-| 26 | Heartbeat adaptif | Terbuka | Belum ada kanal persisten |
-| 27 | Inventory | Parsial | Tip dan sequence menekan halaman kosong |
+| 21 | Karantina | Kode | Karantina sementara untuk pelanggaran yang dikenali, TTL maksimal 24 jam |
+| 22 | Proteksi discovery | Kode | Penyaringan IP publik, TTL, batas respons dan kandidat, sumber diblokir dilewati |
+| 23 | Pemulihan isolasi | Kode | Relay blok tertunda ke peer terverifikasi saat seed gagal, perlu jalur independen |
+| 24 | Waktu | Kode | Uji loncatan jam 90 detik dan kembali stabil. Jam peer tidak mengatur waktu lokal |
+| 25 | Reuse koneksi | Kode | Reuse GET dan kedaluwarsa socket idle. POST tidak diulang otomatis |
+| 26 | Heartbeat adaptif | Kode | Polling adaptif 5–15 detik dan rekonsiliasi berkala |
+| 27 | Inventory | Kode | Tip, sequence dan revisi mempool, pembacaan ulang setelah 60 detik |
 | 28 | Deduplikasi | Kode | ID blok dan paket, ACK per peer |
-| 29 | Penggabungan request | Parsial | Satu prefetch per route per siklus |
-| 30 | Bandwidth | Terbuka | Batas byte per detik per perangkat |
-| 31 | Batas memori | Parsial | Batch, deadline, halaman dan worker dibatasi |
-| 32 | Audit adaptif | Parsial | history_audit resource_pause dan throttle |
-| 33 | Prioritas blok | Parsial | Antrean berurutan, belum prioritas dinamis |
+| 29 | Penggabungan request | Kode | GET identik berbagi satu Future pada jalur konfigurasi |
+| 30 | Bandwidth | Kode | Token payload per proses, tidak mencakup seluruh trafik OS |
+| 31 | Batas memori | Kode | Batas frame, halaman, worker, sesi dan antrean. Uji 256 paket maksimal |
+| 32 | Audit adaptif | Kode | Throttle adaptif per batch audit, tetap validasi semua proof |
+| 33 | Prioritas blok | Kode | Pool pengiriman terpisah, cadangan slot blok dan urutan ancestor |
 | 34 | Hashrate efektif | Kode | profile_miner, target 90% belum terukur |
 | 35 | Checkpoint 60 | Kode | rolling_audit |
 | 36 | Berbagi snapshot | Parsial | ledger_snapshot, wajib basis tepercaya |
