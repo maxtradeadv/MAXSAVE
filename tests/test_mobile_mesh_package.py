@@ -27,3 +27,9 @@ class MobileMesh(unittest.TestCase):
             self.assertIn("TELEMETRY_ROUTES = []", (out/"public-telemetry-mobile.mjs").read_text())
             self.assertIn('const ASSETS = [\n "mining-checkpoint-v1.json"', (out/"offline-sw.js").read_text())
             self.assertIn("SESSION_BYTES = 67108864", (out/"online-miner.mjs").read_text())
+            self.assertFalse((out/"rtc-audit.mjs").exists())
+            rtc = root/"audit"
+            subprocess.run(cmd+["https://a.example", "--rtc-audit", "--output", str(rtc)], check=True)
+            self.assertTrue((rtc/"rtc-audit.mjs").exists())
+            self.assertIn("manualAudit as createAudit", (rtc/"online-miner.mjs").read_text())
+            self.assertIn('const ASSETS = [\n "rtc-audit.mjs"', (rtc/"offline-sw.js").read_text())

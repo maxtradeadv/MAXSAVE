@@ -177,7 +177,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 42 | Listrik mati | Parsial | Uji crash proses sebelum dan sesudah commit guard, belum uji daya fisik |
 | 43 | Replika arsip | Parsial | Ekspor checkpoint dan segmen terverifikasi, belum uji node sukarela terpisah |
 | 44 | State commitment | Kajian | PEER_RESILIENCE.md, tanpa perubahan konsensus |
-| 45 | WebRTC | Terbuka | Perlu signaling dan pertimbangan privasi |
+| 45 | WebRTC | Parsial | Audit manual satu blok via RTCDataChannel pada paket mandiri, tanpa sinkronisasi otomatis |
 | 46 | Multi-gateway persisten | Parsial | gateways.mjs mendukung beberapa URL |
 | 47 | Pemilihan gateway | Parsial | Failover, keragaman belum terbukti |
 | 48 | Cache mobile | Parsial | Hint kesehatan sesi, belum direktori mandiri |
@@ -261,3 +261,14 @@ python3 research/mobile-miner/package-mesh.py --compiled ./build --output ./site
 Ganti contoh dengan gateway HTTPS yang mendukung API v2, CORS untuk origin situs dan preflight POST JSON. Sajikan site di root HTTPS khusus dan terapkan aturan _headers pada server. Pastikan outbox kosong sebelum mengganti gateway pertama karena penyimpanan lokal terpisah per gateway utama. Instalasi awal memerlukan akses ke situs. Cache browser bisa dihapus.
 
 Paket mandiri mematikan telemetri secara default. Setiap origin yang ditambahkan lewat --telemetry menerima alamat publik dan laporan perangkat saat pelaporan aktif. Gateway dan relay dapat melihat IP. Pilihan beberapa domain tidak menjamin operator independen. Batas sesi menghitung payload API mining dan pembacaan checkpoint, di luar aset aplikasi, overhead jaringan, monitor dan telemetri. Web Locks dan Battery API bergantung pada browser.
+
+### Audit WebRTC eksperimental
+
+Tambahkan `--rtc-audit` saat membuat paket mandiri untuk mengaktifkan API konsol selama sesi mining di layar aktif. Versi standar tidak membuka koneksi. Jalankan hanya antarperangkat milik sendiri melalui kanal privat terautentikasi. SDP bisa mengungkap alamat jaringan. Jangan memublikasikan SDP atau memasukkan SDP dari pihak asing. Tanpa STUN/TURN, koneksi mungkin gagal antarjaringan atau bila UDP dibatasi.
+
+1. Setelah menerima blok baru dari relay, perangkat A menjalankan `await maxsaveAudit.offer()`. Kirim hasil teks ke B.
+2. B menjalankan `await maxsaveAudit.answer(offer)` dengan variabel string berisi teks dari A. Kirim hasilnya ke A.
+3. A menjalankan `await maxsaveAudit.finish(answer)` dengan string jawaban B. Selesaikan dalam 90 detik.
+4. Lihat `maxsaveAudit.status()` pada B setelah satu putaran mining. Gunakan `maxsaveAudit.cancel()` untuk membatalkan koneksi. Stop mining menutup koneksi.
+
+Status sent hanya menandai penerimaan byte. Hasil id, height dan known berasal dari pemeriksaan lokal di salinan chain. Blok yang sudah dikenal menggunakan validasi sebelumnya. Status unverified juga bisa berarti induk belum tersedia. Pengujian satu blok tidak menetapkan tip jaringan atau independensi peer. Tidak ada perubahan cursor, saldo, outbox atau checkpoint dari jalur ini.

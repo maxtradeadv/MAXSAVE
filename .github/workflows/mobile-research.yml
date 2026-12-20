@@ -98,7 +98,7 @@ jobs:
         timeout-minutes: 4
         run: |
           mkdir -p /tmp/mobile-browser-test
-          cp research/mobile-miner/{browser-smoke,checkpoint-browser}.cjs /tmp/mobile-browser-test/
+          cp research/mobile-miner/{browser-smoke,checkpoint-browser,rtc-audit-smoke}.cjs /tmp/mobile-browser-test/
           cd /tmp/mobile-browser-test
           npm install --no-save playwright@1.55.0
       - name: Install Chromium, WebKit and Firefox
@@ -109,6 +109,7 @@ jobs:
         timeout-minutes: 7
         working-directory: /tmp/mobile-browser-test
         run: |
+          node rtc-audit-smoke.cjs "$GITHUB_WORKSPACE/research/mobile-miner"
           node browser-smoke.cjs "$GITHUB_WORKSPACE/mobile-preview"
       - name: Package public online dashboard (remove internal test fixtures)
         run: |
