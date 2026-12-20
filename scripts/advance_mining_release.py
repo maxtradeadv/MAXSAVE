@@ -12,7 +12,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "engine-v2")]
 from online_node import GENESIS, URL
-from peer_v2 import MAX_BODY, MAX_PAGE, PUBLIC_BACKUP_URL, PeerClient
+from peer_v2 import MAX_BODY, PUBLIC_BACKUP_URL, PeerClient, blocks_route, page_limit
 from pow_header_candidate import ResearchHeader
 from release_checkpoint import read_release
 from rolling_state import INTERVAL
@@ -27,13 +27,14 @@ def height(snapshot):
     return heights[snapshot["tip"]]
 
 
-def suffix(fetch, sequence, boundary, parent, count):
+def suffix(fetch, sequence, boundary, parent, count, status=None):
     """Recheck the old cursor and consume only contiguous direct descendants."""
     after = sequence - 1
     frames = []
     while len(frames) < count:
-        rows = fetch("blocks?after=" + str(after))["blocks"]
-        if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_PAGE:
+        limit = page_limit(status or {}, sequence + count, after)
+        rows = fetch(blocks_route(after, limit))["blocks"]
+        if not isinstance(rows, list) or not 1 <= len(rows) <= limit:
             raise ValueError("checkpoint not ready or invalid page")
         for row in rows:
             after += 1
@@ -78,7 +79,7 @@ def mobile_request(url, path):
     return json.loads(raw)
 
 
-def ready_height(snapshot, request):
+def ready_height(snapshot, request, statuses=None):
     """Status is a scheduling hint only. Confirm the full path in advance()."""
     start = height(snapshot)
     cursor = snapshot["cursor"]
@@ -92,6 +93,8 @@ def ready_height(snapshot, request):
                 or reply.get("database_ok") is not True or reply.get("emission_version") != 4
                 or type(reply.get(key)) is not int or reply[key] < 0):
             raise ValueError("invalid relay status")
+        if statuses is not None:
+            statuses[url] = reply
         return reply
 
     count = status(URL, "cached_blocks")["cached_blocks"]
@@ -135,7 +138,7 @@ def write_candidate(output, data):
             temp.unlink()
 
 
-def advance(snapshot, request, rebuild, verify, target=None):
+def advance(snapshot, request, rebuild, verify, target=None, statuses=None):
     cursor = snapshot["cursor"]
     order = snapshot["backupOrder"]
     old = snapshot["frames"]
@@ -147,10 +150,11 @@ def advance(snapshot, request, rebuild, verify, target=None):
     count = target - start
     if cursor + count > 4096:
         raise ValueError("Coin capacity exceeded, review archive ordering")
+    statuses = statuses or {}
     frames, tip = suffix(lambda path: request(URL, path), cursor,
-                         old[cursor-1], snapshot["tip"], count)
+                         old[cursor-1], snapshot["tip"], count, statuses.get(URL))
     backup = suffix(lambda path: request(PUBLIC_BACKUP_URL, path), len(order),
-                    old[order[-1]], snapshot["tip"], count)
+                    old[order[-1]], snapshot["tip"], count, statuses.get(PUBLIC_BACKUP_URL))
     if (frames, tip) != backup:
         raise ValueError("relay suffixes disagree")
     # Keep backup-only side branches after the contiguous Coin prefix.
@@ -168,14 +172,14 @@ def advance(snapshot, request, rebuild, verify, target=None):
     return result
 
 
-def publish_once(snapshot, request, directory, build):
+def publish_once(snapshot, request, directory, build, statuses=None):
     """Publish one complete local candidate only after verifying a strict extension."""
     from archive_io import atomic, read_small
     path = directory/"candidate-latest.json"
     previous = snapshot
     if path.exists():
         previous = json.loads(read_small(path, LIMIT))
-    target = ready_height(snapshot, request)
+    target = ready_height(snapshot, request, statuses)
     if target is None or target <= max(height(previous), height(snapshot)):
         return False
     result = build(target)
@@ -194,7 +198,7 @@ def publish_once(snapshot, request, directory, build):
     return True
 
 
-def build_native(args, snapshot, request, target):
+def build_native(args, snapshot, request, target, statuses=None):
     from contextlib import ExitStack
     from randomx_native_session import NativeSession
     rebuild = runpy.run_path(str(ROOT / "scripts/build-mining-checkpoint.py"))["build"]
@@ -209,7 +213,7 @@ def build_native(args, snapshot, request, target):
                 resources.callback(session.close)
             return session(key, raw)
 
-        result = advance(snapshot, request, rebuild, verify, target)
+        result = advance(snapshot, request, rebuild, verify, target, statuses)
     return result
 
 
@@ -248,9 +252,10 @@ def main():
     target = wait_for_height(snapshot, request, args.watch) if args.watch else None
     if args.publish_dir:
         from maxsave.local import wallet_writer
+        statuses = {}
         with wallet_writer(args.publish_dir):
             publish_once(snapshot, request, args.publish_dir,
-                         lambda h: build_native(args, snapshot, request, h))
+                         lambda h: build_native(args, snapshot, request, h, statuses), statuses)
         return
     result = build_native(args, snapshot, request, target)
     data = json.loads(result)

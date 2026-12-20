@@ -165,7 +165,13 @@ async function run(){
     assert.match(uncontrolledSummary,/RandomX request startup: — · 0 hash/);
     // Reproduce a pre-upgrade browser with a short raw journal and no HMAC.
     const release=JSON.parse(fs.readFileSync(path.join(root,"mining-checkpoint-v1.json"),"utf8"));
-    rows=release.frames.slice(0,3203).map((data,i)=>({seq:i+1,id:release.entries[i][0],data}));
+    const parents=new Map(release.entries.map(([id,parent])=>[id,parent]));
+    let height=0;
+    for(let tip=release.tip;tip!==genesis;tip=parents.get(tip)){
+     assert.ok(parents.has(tip)&&height<parents.size);
+     height++;
+    }
+    rows=release.frames.slice(0,release.cursor).map((data,i)=>({seq:i+1,id:release.entries[i][0],data}));
     const partial=await browser.newPage();
     partial.on("dialog",dialog=>dialog.accept());
     await partial.goto("http://127.0.0.1:"+server.address().port);
@@ -193,10 +199,10 @@ async function run(){
     await partial.locator("#online-address").fill("a".repeat(64));
     await partial.locator("#online-start").click();
     await partial.waitForFunction(()=>window.startupResult,null,{timeout:30000});
-    assert.match(await partial.evaluate(()=>window.startupResult),/Mining online.*3061/);
+    assert.match(await partial.evaluate(()=>window.startupResult),new RegExp("Mining online.*"+(height+1)+"$"));
     assert.match(await partial.locator("#summary-text").textContent(),/Replay: [^\n]+ · 0 frame/);
     await partial.close();
-    console.log(engine.name(),"PASS short journal 2445 resumes at release 3203 with zero replay");
+    console.log(engine.name(),"PASS short journal 2445 resumes at release",release.cursor,"with zero replay");
     console.log(engine.name(),"PASS durable offline outbox and zero RandomX recomputations on verified reload");
    }finally{await browser.close();}
   }
