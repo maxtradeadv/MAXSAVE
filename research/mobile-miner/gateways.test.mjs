@@ -376,3 +376,36 @@ test("release tail is single-use and bound to the matching relay and cursor",asy
   }else assert.deepEqual(paths,[base+"status",base+"blocks?after=3160"]);
  }
 });
+
+test("standalone restart prefers a different host, rechecks genesis and expires outages",async t=>{
+ let now=2000000;
+ t.mock.method(Date,"now",()=>now);
+ const urls=["https://a.example/api/v2/","https://a.example:8443/api/v2/","https://b.example/api/v2/"];
+ const saved=new Map(), calls=[];
+ const health={getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
+ let down=true;
+ t.mock.method(globalThis,"fetch",async url=>{
+  calls.push(url);
+  if(down&&url.startsWith(urls[0]))throw new TypeError("offline");
+  return Response.json(url.endsWith("status")?{genesis:"test",database_ok:true,emission_version:4}:{blocks:[]});
+ });
+ async function start(values=urls){
+  calls.length=0;
+  let cursor=10;
+  const client=createGatewayClient(values,{health,genesis:()=>"test",cursor:()=>cursor,
+   signal:new AbortController().signal,check(){},sleep:async()=>assert.fail(),
+   onRetry(){},onSwitch(){cursor=0;}});
+  await client.resumeRelay();
+  await client.api("blocks");
+  client.synced();
+  return client.base();
+ }
+ assert.equal(await start(),urls[2]);
+ assert.equal(await start(),urls[2]);
+ assert.deepEqual(calls,[urls[2]+"status",urls[2]+"blocks?after=0"]);
+ assert.equal(await start(urls.slice(0,2)),urls[1]);
+ down=false;
+ now+=900000;
+ assert.equal(await start(),urls[0]);
+ assert.ok([...saved.values()].every(v=>!v.includes("https")));
+});

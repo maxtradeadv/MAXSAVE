@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,26 @@ class MobileMesh(unittest.TestCase):
                 self.assertNotEqual(subprocess.run(cmd+[bad], capture_output=True).returncode, 0)
                 self.assertFalse(out.exists())
             subprocess.run(cmd+["https://a.example", "--gateway", "https://b.example"], check=True)
+            if shutil.which("node"):
+                # Exercise the generated module, with no public network or DNS.
+                subprocess.run(["node", "--input-type=module", "-e", """
+                    import assert from "node:assert/strict";
+                    import {GATEWAY_BASES,createGatewayClient} from "./gateways.mjs";
+                    const calls=[];
+                    globalThis.fetch=async url=>{
+                      calls.push(url);
+                      if(!url.startsWith("https://b.example/"))throw new TypeError("offline");
+                      return Response.json(
+                        url.endsWith("status")?{genesis:"mesh",database_ok:true,emission_version:4}:{blocks:[]});
+                    };
+                    const client=createGatewayClient(GATEWAY_BASES,{
+                      genesis:()=>"mesh",cursor:()=>0,signal:new AbortController().signal,
+                      check(){},sleep:assert.fail,onRetry:assert.fail,onSwitch(){}
+                    });
+                    await client.api("blocks");
+                    assert.deepEqual(calls,["https://a.example/api/v2/status",
+                      "https://b.example/api/v2/status","https://b.example/api/v2/blocks?after=0"]);
+                """], cwd=out, check=True, timeout=15)
             self.assertFalse((out/"private.txt").exists())
             headers = (out/"_headers").read_text()
             self.assertNotIn("workers.dev", headers)

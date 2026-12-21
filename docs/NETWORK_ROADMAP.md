@@ -180,13 +180,13 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 43 | Replika arsip | Kode | watch-replica dan uji RandomX dua proses melalui loopback |
 | 44 | State commitment | Kajian | Vektor Python dan browser di luar konsensus |
 | 45 | WebRTC | Parsial | Audit manual satu blok via RTCDataChannel pada paket mandiri, tanpa sinkronisasi otomatis |
-| 46 | Multi-gateway persisten | Parsial | gateways.mjs mendukung beberapa URL |
-| 47 | Pemilihan gateway | Parsial | Failover, keragaman belum terbukti |
-| 48 | Cache mobile | Parsial | Hint kesehatan sesi, belum direktori mandiri |
-| 49 | Resume mobile | Parsial | chainstate-cache.test.mjs |
+| 46 | Multi-gateway persisten | Parsial | Paket menyimpan 1–4 URL tetap, riwayat lokal per genesis dan URL |
+| 47 | Pemilihan gateway | Parsial | Failover mengutamakan host berbeda yang tidak baru gagal, independensi operator belum terbukti |
+| 48 | Cache mobile | Parsial | Status lokal gateway selama 15 menit, tanpa menerima alamat dari penyimpanan |
+| 49 | Resume mobile | Parsial | Uji buka ulang, reset cursor dan pemeriksaan genesis per gateway, perlu uji perangkat |
 | 50 | Baterai dan data | Parsial | mesh.test.mjs, batas payload sesi dan baterai bila API tersedia |
 | 51 | Lintas tab | Parsial | Web Locks bila browser mendukung, fallback tanpa koordinasi
-| 52 | Mobile tanpa Cloudflare | Parsial | package-mesh.py, perlu uji gateway independen nyata
+| 52 | Mobile tanpa Cloudflare | Parsial | Paket hasil build diuji dengan dua gateway simulasi tanpa Cloudflare, perlu uji jaringan nyata
 | 53 | Telemetri terdistribusi | Parsial | Relay opt-in pada paket mandiri, tanpa agregasi lintas relay |
 | 54 | Terpisah dari konsensus | Kode | desktop_telemetry dan mode independen |
 | 55 | Pseudonim | Kode | Identitas telemetry lokal |
