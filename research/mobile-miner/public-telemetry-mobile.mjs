@@ -76,12 +76,16 @@ export async function publishReport(identity,rate,device=detectDeviceLabel(),{
   relays=TELEMETRY_ROUTES,isCurrent=()=>true
 }={}){
   if(typeof fetchImpl!=="function"||!Number.isSafeInteger(maxAttempts)||maxAttempts<1||maxAttempts>65536||!Array.isArray(relays)||!relays.length||relays.length>4)throw new Error("Telemetry transport unavailable");
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
-  try{
+  const deadline=Date.now()+15000;
+  {
     const envelope=await signReport(identity,rate,Math.floor(clock()/1000),crypto,device,wallet);
     const raw=JSON.stringify(envelope);let accepted=0;
-    for(const base of relays){
-      if(controller.signal.aborted||!isCurrent())break;
+    for(const [index,base] of relays.entries()){
+      const remaining=deadline-Date.now();
+      if(remaining<=0||!isCurrent())break;
+      // Reserve time for every remaining opt-in relay, including body reads.
+      const controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(),Math.ceil(remaining/(relays.length-index)));
       try{
         const challengeResponse=await fetchImpl(base+"/challenge",{method:"POST",body:raw,
           headers:{"Content-Type":"application/json"},cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer",redirect:"error",signal:controller.signal});
@@ -91,12 +95,12 @@ export async function publishReport(identity,rate,device=detectDeviceLabel(),{
         const prefix=fromHex(challenge.tag),target=1n<<BigInt(256-challenge.bits);
         let nonce=null;
         for(let i=0;i<maxAttempts;i++){
-          if(controller.signal.aborted)break;
+          if(controller.signal.aborted||!isCurrent())break;
           const input=new Uint8Array(40);input.set(prefix);input.set(nonceBytes(i),32);
           const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",input));
           if(BigInt("0x"+hex(digest))<target){nonce=i;break;}
         }
-        if(nonce===null||!isCurrent())continue;
+        if(nonce===null||controller.signal.aborted||!isCurrent())continue;
         const response=await fetchImpl(base+"/submit",{method:"POST",
           headers:{"Content-Type":"application/json"},body:JSON.stringify({raw,challenge,nonce}),
           cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer",redirect:"error",signal:controller.signal});
@@ -105,10 +109,10 @@ export async function publishReport(identity,rate,device=detectDeviceLabel(),{
         if(result?.accepted===true)accepted++;
       }catch{
         // Each relay is independent; a failure must not block the next destination.
-      }
+      }finally{clearTimeout(timer);}
     }
     return accepted>0;
-  }finally{clearTimeout(timer);}
+  }
 }
 
 // One in-flight delivery, hourly success cadence, and capped retry frequency.

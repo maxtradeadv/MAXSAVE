@@ -242,6 +242,12 @@ async function run(state,address){
  let lookupProof=null,checkpoint=null,savedCursor=0;
  const verifyProof=(key,raw)=>lookupProof?lookupProof(key,raw,hash):hash(key,raw);
  const verifyExtra=(key,raw)=>lookupProof?lookupProof(key,raw,extraHash):extraHash(key,raw);
+ function allowExtra(){
+  if(dual&&(state.conserve||navigator.connection?.saveData)){
+   dual=false;closeExtra();m.workerMode="1 (power/data)";
+  }
+  return dual;
+ }
  let dual=dualAllowed(state.dual&&!navigator.connection?.saveData,navigator.deviceMemory,navigator.hardwareConcurrency);
  const fresh=await HeaderChain.create(verifyProof,verifyLedger);
  chain=fresh;
@@ -273,7 +279,7 @@ async function run(state,address){
   for(let i=0;i<frames.length;){
    check();
    // Known headers still pass through chain.accept for payload and header checks.
-   if(dual&&i+1<frames.length&&!chain.entries.has(frames[i].id)&&!chain.entries.has(frames[i+1].id)){
+   if(allowExtra()&&i+1<frames.length&&!chain.entries.has(frames[i].id)&&!chain.entries.has(frames[i+1].id)){
     const pair=frames.slice(i,i+2);
     if(pair[0].seq<=cursor||pair[1].seq<=pair[0].seq)throw Error("Invalid relay sequence");
     await replayPair(chain,pair,verifyProof,verifyExtra,now,check,()=>{dual=false;closeExtra();m.workerMode="1 (replay worker fallback)";});
@@ -602,7 +608,7 @@ async function run(state,address){
    check();if(now()-t>=60n||performance.now()>=nextSync)break;
    const raw=concat(prefix,bytes(nonce,8)),begin=performance.now(),wallBegin=Date.now();
    let results;
-   const useDual=dual&&singleCount>=4&&n<31;
+   const useDual=allowExtra()&&singleCount>=4&&n<31;
    if(useDual){
     const second=concat(prefix,bytes((nonce+1n)%(1n<<64n),8));
     const pair=await proofPair(()=>hash(key,raw),()=>extraHash(key,second));
@@ -655,7 +661,7 @@ if(el("online-start"))el("online-start").onclick=()=>{
  el("online-start").disabled=true;el("online-stop").disabled=false;el("online-address").disabled=true;if(el("dual-worker"))el("dual-worker").disabled=true;el("summary").hidden=true;
  el("online-height").textContent="—";el("online-balance").textContent="Belum disinkronkan";restoreBalance(address);el("session-reward").textContent="—";
  state.clock=setInterval(()=>{if(active===state)render(state);},1000);render(state);display("Menghubungkan ke jaringan MAXSAVE…");
- void powerPolicy(navigator,state.abort.signal,()=>{if(active===state)stop("Baterai rendah");});
+ void powerPolicy(navigator,state.abort.signal,()=>{if(active===state)stop("Baterai rendah");},()=>{state.conserve=true;});
  singleMiner(navigator.locks,()=>{if(active===state)return run(state,address);}).catch(e=>{if(active===state){state.metrics.lastError=e.message;stop("Berhenti: "+e.message);}});
 };
 if(el("online-stop"))el("online-stop").onclick=stop;

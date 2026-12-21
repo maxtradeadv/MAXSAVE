@@ -184,10 +184,10 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 47 | Pemilihan gateway | Parsial | Failover mengutamakan host berbeda yang tidak baru gagal, independensi operator belum terbukti |
 | 48 | Cache mobile | Parsial | Status lokal gateway selama 15 menit, tanpa menerima alamat dari penyimpanan |
 | 49 | Resume mobile | Parsial | Uji buka ulang, reset cursor dan pemeriksaan genesis per gateway, perlu uji perangkat |
-| 50 | Baterai dan data | Parsial | mesh.test.mjs, batas payload sesi dan baterai bila API tersedia |
-| 51 | Lintas tab | Parsial | Web Locks bila browser mendukung, fallback tanpa koordinasi
+| 50 | Baterai dan data | Parsial | Worker kedua dilepas saat hemat data atau baterai ≤30% tanpa pengisian, berhenti ≤20% bila API tersedia. Perlu ukur konsumsi nyata |
+| 51 | Lintas tab | Parsial | Web Locks atau koordinasi BroadcastChannel. Tab beku atau tanpa kedua API masih bisa tumpang tindih |
 | 52 | Mobile tanpa Cloudflare | Parsial | Paket hasil build diuji dengan dua gateway simulasi tanpa Cloudflare, perlu uji jaringan nyata
-| 53 | Telemetri terdistribusi | Parsial | Relay opt-in pada paket mandiri, tanpa agregasi lintas relay |
+| 53 | Telemetri terdistribusi | Parsial | Relay opt-in berbagi batas kirim 15 detik. Agregasi lintas relay belum tersedia |
 | 54 | Terpisah dari konsensus | Kode | desktop_telemetry dan mode independen |
 | 55 | Pseudonim | Kode | Identitas telemetry lokal |
 | 56 | Retensi | Kode | public-telemetry-edge.test.mjs |
