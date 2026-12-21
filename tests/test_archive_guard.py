@@ -52,6 +52,21 @@ class GuardTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT count(*) FROM checkpoint").fetchone()[0],1)
             return guard.load(db,*self.auth)[0].head.height
 
+    def test_replication_rejects_rollback_and_keeps_last_public_state(self):
+        self.call("init")
+        def tick():
+            return guard.replicate_once(self.root,self.native,self.folder,self.public,1)
+        self.assertEqual(tick(),60)
+        self.save(120)
+        self.assertEqual(tick(),120)
+        path = self.public/ledger_snapshot.FILE
+        before = path.read_bytes()
+        self.assertEqual(tick(),120)
+        self.save(60)
+        with self.assertRaisesRegex(ValueError,"rollback"):
+            tick()
+        self.assertEqual(path.read_bytes(),before)
+
     def test_progress_and_rollback(self):
         self.assertEqual(self.call("init"),60)
         with self.assertRaises(FileExistsError):

@@ -4,6 +4,8 @@
 
 ## P0 desktop
 
+[Reproduksi dan batas uji P0](P0_MESH.md)
+
 Jalur baru ada di `scripts/mesh_miner.py`. Proses ini mengutamakan P2P dan
 berhenti jika tidak ada seed lokal. Perintah lama `maxsave.online` tetap
 tersedia dengan perilaku rilis sebelumnya. Siapkan ZIP engine terverifikasi.
@@ -168,15 +170,15 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 33 | Prioritas blok | Kode | Pool pengiriman terpisah, cadangan slot blok dan urutan ancestor |
 | 34 | Hashrate efektif | Kode | profile_miner, target 90% belum terukur |
 | 35 | Checkpoint 60 | Kode | rolling_audit |
-| 36 | Berbagi snapshot | Parsial | mesh_restore memerlukan bukti audit lokal, belum bootstrap snapshot untuk miner baru |
+| 36 | Berbagi snapshot | Kode | Bootstrap jurnal kosong dari snapshot rilis terikat hash, transfer via peer |
 | 37 | Segmen 10.000 | Kode | rolling_exchange, belum batas nyata |
 | 38 | Multi-sumber | Kode | mesh_restore bergilir per rentang, fallback sumber tunggal dan batas terverifikasi |
 | 39 | Audit latar | Kode | rolling_audit dan restart MacBook |
 | 40 | Pruning | Parsial | archive_operations, kebijakan otomatis terbatas |
-| 41 | Rollback | Parsial | Guard eksternal opsional mendeteksi kemunduran checkpoint jika volume terpisah tetap utuh |
+| 41 | Rollback | Kode | Guard eksternal memeriksa checkpoint sebelum replikasi selama volume tetap utuh |
 | 42 | Listrik mati | Parsial | Uji crash proses sebelum dan sesudah commit guard, belum uji daya fisik |
-| 43 | Replika arsip | Parsial | Ekspor checkpoint dan segmen terverifikasi, belum uji node sukarela terpisah |
-| 44 | State commitment | Kajian | PEER_RESILIENCE.md, tanpa perubahan konsensus |
+| 43 | Replika arsip | Kode | watch-replica dan uji RandomX dua proses melalui loopback |
+| 44 | State commitment | Kajian | Vektor Python dan browser di luar konsensus |
 | 45 | WebRTC | Parsial | Audit manual satu blok via RTCDataChannel pada paket mandiri, tanpa sinkronisasi otomatis |
 | 46 | Multi-gateway persisten | Parsial | gateways.mjs mendukung beberapa URL |
 | 47 | Pemilihan gateway | Parsial | Failover, keragaman belum terbukti |
@@ -195,9 +197,9 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 60 | Tiga layanan mati | Uji | peer_pipeline, tanpa HTTP pusat di loopback |
 | 61 | Miner baru | Uji | Journal kosong menarik blok dari peer |
 | 62 | Banyak peer mati | Uji | relay_simulation, perbandingan anggaran retry |
-| 63 | Banyak identitas | Parsial | Uji kelompok subnet dan ASN, belum model adaptif |
-| 64 | Isolasi | Parsial | Seed hilang dan fallback, belum isolasi seluruh jalur |
-| 65 | Partisi | Parsial | rolling_exchange dan pemulihan fork |
+| 63 | Banyak identitas | Uji | Rotasi alias adaptif dalam simulasi kelompok jaringan |
+| 64 | Isolasi | Kode | Deteksi kehilangan jalur dan pemicu pencarian ulang di mesh desktop |
+| 65 | Partisi | Uji | Simulasi pemulihan cabang menurut kerja setelah partisi |
 | 66 | Korupsi | Uji | ledger_snapshot, miner_progress dan rolling_exchange |
 | 67 | Mati saat simpan | Parsial | Crash SQLite pada guard dan interupsi publikasi diuji, belum semua penulis |
 | 68 | Startup massal | Uji | Distribusi waktu mulai sintetis |

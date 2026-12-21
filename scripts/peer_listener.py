@@ -21,6 +21,18 @@ class Frame(Handler):
     def do_GET(self):
         if self.headers.get_all("Content-Length") or self.headers.get_all("Transfer-Encoding"):
             return self.reply({"error":"unexpected request body"}, 400)
+        if self.path.startswith("/api/v2/mining-release?"):
+            self.reception_complete()
+            if not self.server.admit(self.client_address[0], write=False):
+                return self.reply({"error":"rate limit"}, 429)
+            from scripts.mesh_release import GENESIS, page
+            if self.server.genesis != GENESIS or len(self.path)>256:
+                return self.reply({"error":"unknown release"}, 404)
+            try:
+                result = page(self.path[len("/api/v2/"):])
+            except (OSError, ValueError):
+                return self.reply({"error":"release unavailable"}, 404)
+            return self.reply(result)
         super().do_GET()
 
     def do_POST(self):

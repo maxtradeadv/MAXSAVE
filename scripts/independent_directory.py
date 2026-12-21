@@ -249,7 +249,8 @@ class IndependentDirectory(CommunityDiscovery):
                 self.defer(url)
         order = list(alive)
         self.rng.shuffle(order)
-        selected = self.policy.choose(order, groups, self.limit)
+        from scripts.mesh_health import select_routes
+        selected = select_routes(self.policy, order, groups, self.limit, self.rng)
         self.confirmed = {u: alive[u] for u in selected}
         self.save_penalties()
         if groups:

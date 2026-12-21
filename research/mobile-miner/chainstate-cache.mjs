@@ -1,6 +1,6 @@
 // The checkpoint is local replay state, authenticated only within this PWA origin.
 import {BranchCoins} from "./ledger.mjs";
-import {concat,hex,sha} from "./header-chain.mjs";
+import {concat,hex,sha,unhex} from "./header-chain.mjs";
 
 const encoder=new TextEncoder();
 const MAX_BYTES=4*1024*1024;
@@ -271,4 +271,18 @@ function compareAudit(audit,expected){
  }
 
  return true;
+}
+
+// Diagnostic only. Match the desktop ledger_bytes encoding for validated state.
+export async function stateCommitment(chain){
+ const tip=chain.entries.get(chain.tip);
+ if(!tip?.state||!Number.isSafeInteger(tip.height)||tip.height<1||
+    ![chain.id,chain.tip].every(id=>/^[0-9a-f]{64}$/.test(id)))throw Error("invalid ledger context");
+ const {issued,pendingMiner,coins}=tip.state;
+ const rows=Array.from(coins,([id,c])=>[id,c.owner,String(c.atoms),c.unlock]);
+ rows.sort(([a],[b])=>a<b?-1:a>b?1:0);
+ const payload=encoder.encode(JSON.stringify([tip.height,String(issued),pendingMiner,rows]));
+ if(payload.length>16*1024*1024)throw Error("snapshot capacity");
+ return hex(await sha(concat(encoder.encode("MAXSAVE/state-comparison/v1\0"),
+  unhex(chain.id),unhex(chain.tip),payload)));
 }

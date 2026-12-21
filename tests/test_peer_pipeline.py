@@ -207,12 +207,16 @@ class PipelineTests(unittest.TestCase):
         from scripts.independent_directory import IndependentDirectory
         d = IndependentDirectory(GENESIS, None, 2)
         urls = ["https://p%d.example/api/v2/" % i for i in range(9)]
+        class Reply(dict):
+            pass
         active = {urls[0]}
         def status(url, route):
             if url not in active:
                 raise TimeoutError()
-            return dict(genesis=GENESIS.hex(), database_ok=True, emission_version=4,
+            reply = Reply(genesis=GENESIS.hex(), database_ok=True, emission_version=4,
                         branch_locator=True, local_height=10)
+            reply.group = urls.index(url) + 1  # distinct observed networks
+            return reply
         with patch.object(d, "read_list", return_value=[]), patch(
                 "scripts.independent_directory.public_json", side_effect=status) as probe:
             d.refresh([], urls)
