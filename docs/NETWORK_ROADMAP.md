@@ -213,7 +213,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 64 | Isolasi | Kode | Deteksi kehilangan jalur dan pemicu pencarian ulang di mesh desktop |
 | 65 | Partisi | Uji | Simulasi pemulihan cabang menurut kerja setelah partisi |
 | 66 | Korupsi | Uji | ledger_snapshot, miner_progress dan rolling_exchange |
-| 67 | Mati saat simpan | Parsial | Crash guard, publikasi dan pemangkasan di antara dua commit diuji, belum semua penulis |
+| 67 | Mati saat simpan | Parsial | Crash guard, publikasi, pemangkasan dan cache bootstrap mesh diuji, belum semua penulis |
 | 68 | Startup massal | Uji | Simulasi antrean FIFO selama 60 detik dan 24 jam, lihat OFFLINE_RECOVERY.md |
 | 69 | 10 ribu sampai sejuta | Uji | relay_simulation dan startup_capacity, tanpa beban jaringan nyata |
 | 70 | Pertumbuhan | Parsial | storage_trend dan journal_growth, perlu sampel nyata 7 dan 30 hari serta uji jangka panjang |
@@ -432,3 +432,14 @@ lanjutan. Angka bukan pengukuran independen H/s atau jumlah perangkat fisik.
 Gateway HTTPS paket mandiri memeriksa urutan halaman sebelum replay.
 Jika format atau urutan salah, gateway berikutnya memulai pemeriksaan
 jaringan dan pemulihan cursor sendiri. Ini tidak menggantikan validasi blok.
+
+### Restart saat menyimpan checkpoint mesh (#42, #67)
+
+Jalankan `python -B -m unittest discover -s tests -p test_mesh_release_crash.py`.
+Uji memakai checkpoint rilis yang diperiksa terhadap pin, respons peer
+terkompresi dalam memori dan direktori sementara. Proses berhenti paksa
+tepat sebelum atau setelah penggantian file cache. Sebelum penggantian,
+cache usang tetap utuh dan proses baru harus mengambil ulang checkpoint.
+Sesudah penggantian, proses baru dapat membaca checkpoint tanpa membuka
+sesi peer. Uji ini tidak mengukur ketahanan terhadap kehilangan daya fisik
+atau menjamin pembersihan file sementara setelah proses mati.
