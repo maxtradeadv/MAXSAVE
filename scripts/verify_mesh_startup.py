@@ -1,0 +1,164 @@
+"""Time a fresh desktop mesh on loopback with a signed local ZIP (POSIX)."""
+import argparse
+from contextlib import ExitStack
+import json
+from multiprocessing import get_context
+import os
+import platform
+from pathlib import Path
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from time import monotonic, sleep
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from scripts.verify_peer_pipeline import GENESIS, Listener, Receiver, open_journal, stop
+from maxsave.native_release import PLATFORMS, find_archive, install_native, signed_digest
+import release_checkpoint
+
+
+def serve_release(native, path, pipe, traffic):
+    with ExitStack() as stack:
+        journal = open_journal(stack, native, path)
+        snapshot = release_checkpoint.read_release(GENESIS)
+        if not release_checkpoint.install(journal, snapshot):
+            raise RuntimeError("cannot seed temporary journal")
+        receiver = Receiver()
+        charge = receiver.budget.charge
+
+        def count(size):
+            charge(size)
+            traffic.value += size
+
+        receiver.budget.charge = count
+        server = stack.enter_context(Listener(("127.0.0.1", 0), journal, GENESIS,
+                                              pipeline=receiver))
+        server.timeout = .1
+        height = journal.chain.entries[journal.chain.tip].height
+        pipe.send((server.server_port, height, len(snapshot["frames"])))
+        while not pipe.poll():
+            server.handle_request()
+
+
+class Startup:
+    """Read launcher markers in order. Never include wallet or peer data."""
+
+    def __init__(self, height):
+        self.height = height
+        self.aligned = None
+        self.audit = False
+
+    def receive(self, line):
+        if not line.startswith("[mesh] "):
+            match = re.search(r"verifikasi historis · [0-9]+/([0-9]+)$", line)
+            if match and int(match[1]) == self.height:
+                self.audit = True
+            return None
+        event = json.loads(line[7:])
+        if "first_alignment_s" in event:
+            self.aligned = event["first_alignment_s"]
+        if "first_batch_s" not in event:
+            return None
+        if self.aligned is None:
+            raise RuntimeError("batch without peer alignment")
+        if not self.audit:
+            raise RuntimeError("no background audit marker for release height before batch")
+        return dict(first_batch_s=event["first_batch_s"], within_60s=event["within_60s"],
+                    first_alignment_s=self.aligned, audit_started=True)
+
+
+def measure(folder, port, height, light, timeout):
+    cmd = [sys.executable, "-Bu", "scripts/mesh_miner.py", "--mine", secrets.token_hex(32),
+           "--peer", f"http://127.0.0.1:{port}/api/v2/", "--mesh-metrics"]
+    if light:
+        cmd.append("--light")
+    log = folder / "launcher.log"
+    env = dict(os.environ, HOME=str(folder), PYTHONIOENCODING="utf-8")
+    deadline = monotonic() + timeout
+    with log.open("w") as output, log.open(encoding="utf-8") as stream:
+        proc = subprocess.Popen(cmd, cwd=folder, env=env, stdout=output,
+                                stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            startup = Startup(height)
+            buffered = ""
+            while monotonic() < deadline:
+                line = stream.readline()
+                if not line:
+                    if proc.poll() is not None:
+                        raise RuntimeError(f"launcher exited with status {proc.returncode}")
+                    sleep(.1)
+                    continue
+                buffered += line
+                if not buffered.endswith("\n"):
+                    continue
+                line, buffered = buffered, ""
+                result = startup.receive(line)
+                if result is not None:
+                    return dict(result, light=light)
+            raise TimeoutError("first batch not observed")
+        finally:
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGINT)
+                try:
+                    proc.wait(10)
+                except subprocess.TimeoutExpired:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.wait()
+
+
+def run(archive, light, timeout):
+    variant = PLATFORMS[platform.system()]
+    filename = f"maxsave-engine-{variant}.zip"
+    data = find_archive([archive], signed_digest(filename))
+    if data is None:
+        raise ValueError("expected the archive matching the signed release")
+    with TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        # Only launcher sources and public package inputs enter the fresh home.
+        for directory in ("scripts", "maxsave", "engine-v2"):
+            (folder / directory).mkdir()
+            for source in (ROOT / directory).glob("*.py"):
+                shutil.copyfile(source, folder / directory / source.name)
+        for name in ("mining-checkpoint-v1.json", "online-wallet-upgrade.mjs"):
+            shutil.copyfile(ROOT / "maxsave" / name, folder / "maxsave" / name)
+        shutil.copytree(ROOT / "maxsave/native-release", folder / "maxsave/native-release")
+        (folder / "Downloads").mkdir()
+        (folder / "Downloads" / filename).write_bytes(data)
+        with patch.dict(os.environ, HOME=tmp), patch(
+                "maxsave.native_release.download_archive",
+                side_effect=RuntimeError("local archive required")):
+            native = install_native(folder / "maxsave-rx-light")
+        ctx = get_context("spawn")
+        parent, child = ctx.Pipe()
+        traffic = ctx.Value("Q", 0)
+        server = ctx.Process(target=serve_release, args=(native, folder / "peer.db", child, traffic))
+        server.start()
+        child.close()
+        try:
+            if not parent.poll(90):
+                raise TimeoutError("starting local peer")
+            port, height, frames = parent.recv()
+            result = measure(folder, port, height, light, timeout)
+            return dict(result, height=height, frames=frames, network="loopback",
+                        peer_payload_bytes=traffic.value)
+        finally:
+            stop(server, parent)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive", type=Path, required=True)
+    parser.add_argument("--light", action="store_true")
+    parser.add_argument("--timeout", type=int, default=240)
+    args = parser.parse_args()
+    if os.name != "posix" or platform.system() not in PLATFORMS:
+        parser.error("requires a supported POSIX system")
+    if not 1 <= args.timeout <= 1200:
+        parser.error("timeout must be between 1 and 1200 seconds")
+    print(json.dumps(run(args.archive, args.light, args.timeout)))

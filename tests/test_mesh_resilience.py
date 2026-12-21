@@ -90,13 +90,64 @@ class Resilience(TestCase):
             with serve(source) as url:
                 mesh=DesktopMesh([url],GENESIS,timeout=5)
                 try:
-                    self.assertTrue(mesh.sync(dest,int(time()),max_pages=80))
+                    with patch.object(mesh, "request", wraps=mesh.request) as requests:
+                        self.assertTrue(mesh.sync(dest, int(time())))
+                    reads = [call.args[1] for call in requests.call_args_list
+                             if call.args[1].startswith("blocks?")]
+                    self.assertEqual(reads[0], "blocks?after=" + str(len(snapshot["frames"]) - 1))
+                    self.assertLessEqual(len(reads), 3)
                     self.assertEqual(dest.chain.tip,source.chain.tip)
                     self.assertEqual(mesh.cursors[url],len(snapshot["frames"])+1)
                     self.assertEqual(len(calls),1)
                     self.assertEqual(commitment(dest.chain),commitment(source.chain))
                 finally:
                     mesh.close()
+
+    def test_prefix_requires_all_frames_in_order(self):
+        snapshot = release.release.read_release(GENESIS)
+        with journal(self.root/"src") as source:
+            self.assertTrue(release.release.install(source, snapshot))
+            self.assertTrue(release.matches_prefix(source.db, snapshot))
+            with serve(source) as url:
+                client = DesktopMesh([url], GENESIS, timeout=5)
+                self.addCleanup(client.close)
+                self.assertEqual(client.request(url, "status")["mesh_prefix_v1"], release.release.PIN)
+                with source.db:
+                    source.db.execute("UPDATE lab_blocks SET payload=? WHERE seq=2", (b"changed",))
+                self.assertNotIn("mesh_prefix_v1", client.request(url, "status"))
+            self.assertFalse(release.matches_prefix(source.db, snapshot))
+            with source.db:
+                source.db.execute("DELETE FROM lab_blocks WHERE seq=2")
+            self.assertFalse(release.matches_prefix(source.db, snapshot))
+
+    def test_cold_sync_falls_back_without_valid_boundary(self):
+        snapshot = release.release.read_release(GENESIS)
+        count = len(snapshot["frames"])
+        with journal(self.root/"src") as source:
+            self.assertTrue(release.release.install(source, snapshot))
+            with serve(source) as url:
+                for mode in ("legacy", "wrong-pin", "wrong-boundary"):
+                    with self.subTest(mode=mode), ResearchJournal(
+                            self.root/mode, GENESIS, online_node.GENESIS_TIME,
+                            online_node.INITIAL_TARGET, oracle, pow_limit=online_node.POW_LIMIT,
+                            disk_index=True, checkpoint=(bytes(32),bytes(32))) as dest:
+                        mesh = DesktopMesh([url], GENESIS, timeout=5)
+                        self.addCleanup(mesh.close)
+                        original = mesh.request
+                        def request(address, path, body=None):
+                            obj = original(address, path, body)
+                            if path == "status" and mode == "legacy":
+                                obj.pop("mesh_prefix_v1", None)
+                            if path == "status" and mode == "wrong-pin":
+                                obj["mesh_prefix_v1"] = "0"*64
+                            if path == f"blocks?after={count-1}":
+                                obj["blocks"][0]["data"] = ""
+                            return obj
+                        with patch.object(mesh, "request", side_effect=request):
+                            self.assertFalse(mesh.sync(dest, int(time()), max_pages=1))
+                        self.assertGreater(mesh.cursors[url], 0)
+                        self.assertLess(mesh.cursors[url], count)
+                        self.assertNotIn(url, mesh.verified_tips)
 
     def test_rolling_state_vector(self):
         chain=LinearAudit(oracle)
