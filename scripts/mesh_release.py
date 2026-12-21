@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT/"engine-v2")]
@@ -134,6 +135,42 @@ def bootstrap(journal, request, status):
     except (OSError, ValueError, RecursionError):
         return False
     return release.install(journal, snapshot)
+
+
+def recover_release(endpoints, rate):
+    """Use only the configured mesh. Publish a cache only after full pin verification."""
+    from scripts.peer_transport import Sessions
+
+    try:
+        public_bytes()
+        return False
+    except ValueError:
+        pass
+    client = Sessions(endpoints, timeout=10, rate=rate)
+    # Keep below the default listener budget even if the client allows more.
+    # Budget for base64 expansion plus the JSON envelope.
+    interval = (4 * ((CHUNK + 2) // 3) + 1024) / min(rate, 512 * 1024)
+    next_read = 0
+
+    def read(route):
+        nonlocal next_read
+        delay = next_read - monotonic()
+        if delay > 0:
+            sleep(delay)
+        next_read = monotonic() + interval
+        return client.request(url, route)
+
+    try:
+        for url in endpoints:
+            try:
+                raw = fetch(read)
+            except (OSError, ValueError, RecursionError):
+                continue
+            atomic(cache_path(), raw)
+            return True
+    finally:
+        client.close()
+    raise ValueError("No configured peer supplied the pinned release")
 
 
 def main():

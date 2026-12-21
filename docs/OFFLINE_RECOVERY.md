@@ -1,5 +1,61 @@
 # Uji dua perangkat dan pemulihan multisumber
 
+## Startup tanpa layanan resmi (#9 dan #60)
+
+Siapkan salinan aplikasi tepercaya, Python beserta dependensi, ZIP engine
+resmi sesuai platform di folder Downloads, dan sedikitnya satu alamat peer
+komunitas yang dapat dijangkau. Peer harus menjalankan listener mesh yang
+menyediakan rilis dengan pin yang sama. Pilih operator terpisah dari relay
+iMac resmi. Daftar seed tetap harus didapat sebelumnya, misalnya melalui
+pertukaran langsung dengan operator komunitas.
+
+Bila JSON checkpoint tidak tersedia, gunakan opsi berikut. Ganti ALAMAT
+dengan alamat mining publik dan HOST dengan nama peer HTTPS. Ulangi
+`--peer` untuk menyediakan sumber alternatif. Jika sudah menyiapkan
+`~/.maxsave-discovery/peer-seeds-v2.json`, hilangkan seluruh argumen
+`--peer` untuk memakai daftar lokal tersebut.
+
+```sh
+.venv/bin/python scripts/mesh_miner.py --mine ALAMAT --light --mesh-metrics --recover-release --peer https://HOST/api/v2/
+```
+
+Opsi ini memeriksa checkpoint lokal dan cache dahulu. Jika keduanya tidak
+valid, launcher mencoba sumber yang dikonfigurasi secara berurutan sebelum
+mining. Setiap sumber baru dimulai dari offset nol. Potongan maksimal 256
+KiB, batas file 4 MiB dan jeda permintaan mengikuti anggaran `--peer-kib`
+sampai 512 KiB/detik. Hanya hasil lengkap dengan hash rilis yang sesuai
+yang menggantikan cache secara atomik. Jika semua sumber gagal, opsi ini
+menghentikan startup. Tanpa opsi ini, perilaku sebelumnya tetap berlaku.
+Pemeriksaan cabang dan audit historis tetap diperlukan.
+
+### Uji terisolasi dengan engine lokal
+
+Perintah berikut memakai direktori sementara dan alamat acak pada sistem
+POSIX x86-64 yang didukung. Ganti ZIP dengan path arsip bertanda tangan.
+
+```sh
+.venv/bin/python scripts/verify_mesh_startup.py --archive ZIP --peer-only --light
+.venv/bin/python scripts/verify_mesh_startup.py --archive ZIP --peer-only
+```
+
+Hanya peer uji yang disiapkan dengan checkpoint. Launcher memakai jurnal
+kosong dan daftar seed lokal. Proses penguji membatasi koneksi dan resolusi
+alamat Python pada launcher ke alamat serta port peer loopback. Pengujian
+gagal bila mendeteksi percobaan lain, cache tidak cocok, atau batch pertama
+terjadi tanpa penanda awal audit pada tinggi rilis. Pembatasan ini tidak
+mengisolasi jaringan pada tingkat OS atau proses native.
+
+Hasil satu percobaan per mode di Linux, tinggi 3.240 dan 3.386 frame
+
+| Mode | Selaras | Batch pertama | Payload peer |
+|---|---:|---:|---:|
+| Ringan | 7,672 dtk | 12,324 dtk | 3.697.548 byte |
+| Standar | 7,518 dtk | 55,485 dtk | 3.697.548 byte |
+
+Ukuran mencakup transfer checkpoint. Pengujian berhenti setelah batch
+pertama. Durasi audit penuh, waktu unduh paket awal dan ketahanan pada
+internet nyata belum diukur. Uji fisik berikut tetap diperlukan.
+
 ## Uji dua Mac tanpa layanan pusat
 
 Gunakan dua instalasi pada commit yang sama dengan Python dan engine lokal

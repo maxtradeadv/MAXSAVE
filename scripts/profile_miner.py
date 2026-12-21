@@ -74,6 +74,8 @@ def main(*, mesh_only=False):
     parser.add_argument("--peer-kib", type=int, help="Aggregate miner peer payload KiB/s, 16..65536")
     parser.add_argument("--lan", action="store_true", help="Resolve maxsave.local over system mDNS with HTTPS")
     parser.add_argument("--browse-lan", action="store_true", help="Discover up to two local HTTPS peers via DNS-SD")
+    parser.add_argument("--recover-release", action="store_true",
+                        help="Recover a missing pinned checkpoint from configured peers before mining")
     parser.add_argument("--mesh-metrics", action="store_true",
                         help="Print local aggregate peer and first mining batch timings")
     args = parser.parse_args()
@@ -104,6 +106,8 @@ def main(*, mesh_only=False):
     if args.asn_map and not args.gossip:
         parser.error("--asn-map requires --gossip")
     independent = bool(args.peer or args.peer_seeds)
+    if args.recover_release and not independent:
+        parser.error("--recover-release requires independent peers")
     if args.mesh_metrics and not independent:
         parser.error("--mesh-metrics requires independent peers")
     if (args.serve_peer is not None or args.resume_offline) and not independent:
@@ -128,6 +132,13 @@ def main(*, mesh_only=False):
         with patch.object(native_release, "download_archive",
                           side_effect=RuntimeError("Local verified engine ZIP required for peer mode")):
             ensure_native()
+        if args.recover_release:
+            from scripts.mesh_release import recover_release
+            try:
+                if recover_release(endpoints, (args.peer_kib or 1024) * 1024):
+                    print("[net] checkpoint peer terverifikasi", flush=True)
+            except (OSError, ValueError) as exc:
+                parser.error(str(exc))
     else:
         ensure_native()
     metrics = None
