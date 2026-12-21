@@ -1,5 +1,6 @@
 """Desktop miner with timing, configured peer transport and optional public gossip."""
 import argparse
+import json
 from collections import defaultdict
 from contextlib import ExitStack
 from functools import wraps
@@ -12,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 class Timing:
-    def __init__(self, clock=monotonic, emit=print):
+    def __init__(self, clock=monotonic, emit=print, metrics=None):
+        self.metrics = metrics
         self.clock, self.emit = clock, emit
         self.start = None
         self.seconds = defaultdict(float)
@@ -31,6 +33,8 @@ class Timing:
                 if self.start is not None:
                     self.seconds[name] += end - start
             if name == "hash":
+                if self.metrics is not None:
+                    self.metrics.batch(end, result.attempts)
                 self.hashes += result.attempts
                 elapsed = end - self.start
                 if elapsed >= 60:
@@ -50,6 +54,7 @@ class Timing:
 
 
 def main(*, mesh_only=False):
+    started = monotonic()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mine", required=True)
     parser.add_argument("--threads", type=int, choices=range(1, 5), default=1)
@@ -69,6 +74,8 @@ def main(*, mesh_only=False):
     parser.add_argument("--peer-kib", type=int, help="Aggregate miner peer payload KiB/s, 16..65536")
     parser.add_argument("--lan", action="store_true", help="Resolve maxsave.local over system mDNS with HTTPS")
     parser.add_argument("--browse-lan", action="store_true", help="Discover up to two local HTTPS peers via DNS-SD")
+    parser.add_argument("--mesh-metrics", action="store_true",
+                        help="Print local aggregate peer and first mining batch timings")
     args = parser.parse_args()
     if args.browse_lan:
         from scripts.mesh_lan import browse
@@ -97,6 +104,8 @@ def main(*, mesh_only=False):
     if args.asn_map and not args.gossip:
         parser.error("--asn-map requires --gossip")
     independent = bool(args.peer or args.peer_seeds)
+    if args.mesh_metrics and not independent:
+        parser.error("--mesh-metrics requires independent peers")
     if (args.serve_peer is not None or args.resume_offline) and not independent:
         parser.error("Specify an independent peer first")
     if args.gossip and not (independent and args.overlap):
@@ -121,7 +130,11 @@ def main(*, mesh_only=False):
             ensure_native()
     else:
         ensure_native()
-    timing = Timing()
+    metrics = None
+    if args.mesh_metrics:
+        from scripts.mesh_health import MeshMetrics
+        metrics = MeshMetrics(started, lambda event: print("[mesh] " + json.dumps(event), flush=True))
+    timing = Timing(metrics=metrics)
     argv = [sys.argv[0], "--address", args.mine, "--threads", str(args.threads),
             "--native", str(native_path())]
     if args.light:
@@ -142,6 +155,8 @@ def main(*, mesh_only=False):
             relay = stack.enter_context(install(node, independent, gossip=args.gossip,
                                                 mapping=load_groups(args.asn_map, precise=True), own_url=args.announce_url,
                                                 rate=(args.peer_kib or 1024)*1024))
+            if metrics is not None:
+                relay.metrics = metrics
             print("[profil] overlap · " + ("peer" if independent else "hemat"))
         elif args.hemat:
             from scripts.low_traffic import LowTrafficRelay

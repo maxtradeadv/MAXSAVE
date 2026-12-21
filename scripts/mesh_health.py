@@ -46,3 +46,42 @@ def condition(chain, verified, groups, stalled):
         return "stalled"
     same = {groups.get(u) for u, tip in verified.items() if tip == chain.tip}
     return "diverse" if len(same - {None}) >= 2 else "limited"
+
+
+class MeshMetrics:
+    """Local aggregate observations only, with no peer or wallet identifiers."""
+
+    def __init__(self, started, emit):
+        self.started = started
+        self.emit = emit
+        self.previous = None
+        self.aligned = False
+        self.interrupted = None
+        self.first_batch = False
+
+    def observe(self, now, state, tip, verified, groups):
+        matching = [groups.get(url) for url, value in verified.items() if value == tip]
+        known = set(matching) - {None}
+        counts = dict(state=state, verified=len(verified), matching=len(matching),
+                      unknown=matching.count(None), groups=len(known),
+                      asn_groups=sum(isinstance(group, int) for group in known))
+        if counts == self.previous:
+            return
+        self.previous = counts
+        event = dict(counts, elapsed_s=round(now - self.started, 3))
+        if state in ("limited", "diverse"):
+            if not self.aligned:
+                event["first_alignment_s"] = event["elapsed_s"]
+                self.aligned = True
+            elif self.interrupted is not None:
+                event["recovery_s"] = round(now - self.interrupted, 3)
+                self.interrupted = None
+        elif self.aligned and self.interrupted is None:
+            self.interrupted = now
+        self.emit(event)
+
+    def batch(self, now, attempts):
+        if not self.first_batch and attempts > 0:
+            self.first_batch = True
+            elapsed = now - self.started
+            self.emit(dict(first_batch_s=round(elapsed, 3), within_60s=elapsed <= 60))

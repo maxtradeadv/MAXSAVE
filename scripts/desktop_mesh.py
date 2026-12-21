@@ -201,6 +201,8 @@ class DesktopMesh(PeerPipeline):
             addresses = dict(self.sessions.observed)
         groups = {u: address_group(ip, getattr(self, "mapping", ())) for u, ip in addresses.items()}
         state = condition(journal.chain, self.verified_tips, groups, stalled)
+        if getattr(self, "metrics", None) is not None:
+            self.metrics.observe(self.clock(), state, journal.chain.tip, self.verified_tips, groups)
         if self.health != state:
             print("[net] jalur peer utama · "+state, flush=True)
             self.health = state
