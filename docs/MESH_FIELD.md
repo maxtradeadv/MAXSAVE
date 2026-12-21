@@ -39,6 +39,36 @@ lokal tanpa transfer. Untuk membandingkan transfer checkpoint, gunakan
 [fixture POSIX terisolasi](OFFLINE_RECOVERY.md) pada mesin yang didukung.
 Jangan hapus data untuk memaksa cache kosong.
 
+## Pembagian beban menurut operator (opsional)
+
+Jika pemilik setiap relay sudah diketahui, buat `operators.json` lokal.
+Gunakan hostname huruf kecil tanpa port sebagai kunci. Semua hostname seed
+harus tercakup tepat sekali. Gunakan label yang sama untuk beberapa hostname
+milik operator yang sama. Label terdiri dari 1–32 huruf kecil ASCII, angka,
+garis bawah atau tanda hubung.
+
+```json
+{"a.example":"kelompok-a","b.example":"kelompok-b"}
+```
+
+```sh
+python -B scripts/mesh_field.py --seeds seeds.json --peer-operators operators.json
+```
+
+Tambahkan `--peer-operators operators.json` pada perintah miner di bawah
+untuk memakai pembagian ini. Saat pemulihan checkpoint, launcher mengacak
+urutan kelompok dan alamat di dalam setiap kelompok. Satu kelompok mendapat
+satu giliran per putaran pengambilan potongan terkompresi. Bila gagal, alamat
+lain di kelompok tersebut boleh mencoba offset yang sama. Ukuran potongan
+terakhir dapat lebih kecil. Tanpa berkas ini, urutan URL semula tetap berlaku.
+
+Label hanya dipakai untuk penjadwalan lokal. Label tidak menambahkan peer,
+mengubah validasi, atau membuktikan bahwa para operator independen. Jika
+checkpoint dipulihkan dari jaringan, ringkasan menampilkan release_sources
+dan, bila peta diberikan, release_operator_labels. Keduanya hanya menghitung
+sumber data yang lolos verifikasi akhir, tanpa URL maupun nama kelompok.
+Tidak adanya metrik ini saat cache digunakan adalah normal.
+
 ## Satu sesi per log
 
 Perintah berikut benar-benar memulai mining CPU satu thread. Gunakan shell
@@ -69,3 +99,18 @@ terpisah. audit_before_batch hanya menandai awal audit. audit_match_height
 null berarti belum ada penanda kecocokan. Jika audit_failed true, hentikan
 percobaan dan periksa data lokal. Ringkasan berasal dari log dan tidak
 menggantikan validasi ledger. Jangan menganggap satu peer sebagai kuorum.
+
+## Lembar hasil per percobaan
+
+Gunakan satu baris per percobaan, termasuk saat gagal. Ulangi pada commit
+yang sama di iMac, Windows dan MacBook yang didukung.
+
+| Perangkat | Mode | Cache awal | Label sumber terpakai | Selaras (s) | Batch (s) | Audit cocok di blok | Pemulihan terlama (s) | Hasil |
+|---|---|---|---|---|---|---|---|---|
+| iMac | | | | | | | | |
+| Windows | | | | | | | | |
+| MacBook | | | | | | | | |
+
+Catat waktu berdasarkan metrik internal yang sama. Gunakan kolom label
+untuk jumlah saja. Untuk gangguan transfer yang dapat diulang tanpa
+mengganggu operator, gunakan simulasi dua relay di OFFLINE_RECOVERY.md.

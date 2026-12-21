@@ -176,7 +176,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 27 | Inventory | Kode | Tip, sequence dan revisi mempool, pembacaan ulang setelah 60 detik |
 | 28 | Deduplikasi | Kode | ID blok dan paket, ACK per peer |
 | 29 | Penggabungan request | Kode | GET identik berbagi satu Future pada jalur konfigurasi |
-| 30 | Bandwidth | Kode | Token payload per proses, tidak mencakup seluruh trafik OS |
+| 30 | Bandwidth | Kode | Token payload per proses dan giliran checkpoint per label operator opsional. Trafik OS belum dihitung |
 | 31 | Batas memori | Kode | Batas frame, halaman, worker, sesi dan antrean. Uji 256 paket maksimal |
 | 32 | Audit adaptif | Kode | Throttle adaptif per batch audit, tetap validasi semua proof |
 | 33 | Prioritas blok | Kode | Pool pengiriman terpisah, cadangan slot blok dan urutan ancestor |
@@ -208,7 +208,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 59 | Monitor mandiri | Parsial | Statistik publik memakai batas waktu per gateway dan fallback setelah validasi. Perlu uji operator nyata |
 | 60 | Tiga layanan mati | Uji | verify_mesh_startup --peer-only, socket Python dibatasi ke port uji lokal, satu atau dua peer aktif |
 | 61 | Miner baru | Uji | Jurnal kosong, ukur waktu dari launcher sampai batch pertama di OFFLINE_RECOVERY.md |
-| 62 | Banyak peer mati | Uji | Tujuh seed loopback menolak koneksi sebelum seed aktif. Timeout WAN belum diukur |
+| 62 | Banyak peer mati | Uji | Uji penolakan koneksi dan pemutusan respons di tengah transfer dua relay. Timeout WAN belum diukur |
 | 63 | Banyak identitas | Uji | Uji rotasi alias dengan dan tanpa anchor, grup teramati tidak menjamin operator berbeda |
 | 64 | Isolasi | Kode | Deteksi kehilangan jalur dan pemicu pencarian ulang di mesh desktop |
 | 65 | Partisi | Uji | Simulasi pemulihan cabang menurut kerja setelah partisi |

@@ -196,3 +196,44 @@ class IndependentStartup(unittest.TestCase):
                 row["size"] += 1
             return row
         self.assertEqual(release.fetch_sources(["a", "b"], read), self.fixture)
+
+    def test_operator_rotation_counts_groups_before_aliases(self):
+        peers = ["a1", "a2", "a3", "b1"]
+        labels = {url: url[0] for url in peers}
+        for _ in range(12):
+            calls, sources = [], set()
+            def read(url, route):
+                calls.append(url)
+                return self.reply(url, route)
+            self.assertEqual(release.fetch_sources(peers, read, operators=labels, sources=sources),
+                             self.fixture)
+            self.assertEqual(sources, set(calls))
+            self.assertEqual([labels[u] for u in calls].count("a"), 2)
+            self.assertNotEqual(labels[calls[0]], labels[calls[1]])
+            self.assertEqual(len(sources), 3)
+
+    def test_interrupted_alias_retries_exact_range_without_extra_turn(self):
+        calls, sources = [], set()
+        def read(url, route):
+            calls.append((url, int(route.split("offset=")[1])))
+            if url == "b1":
+                raise ValueError("truncated response")
+            return self.reply(url, route)
+        with patch.object(release.SystemRandom, "shuffle", return_value=None):
+            raw = release.fetch_sources(["a", "b1", "b2"], read,
+                                         operators={"a":"a", "b1":"b", "b2":"b"}, sources=sources)
+        self.assertEqual(raw, self.fixture)
+        self.assertEqual(calls, [("a",0), ("b1",4), ("b2",4), ("a",8), ("b2",12)])
+        self.assertEqual(sources, {"a", "b2"})
+
+    def test_operator_config_cannot_add_peers_or_leave_unassigned_hosts(self):
+        path = self.root/"operators.json"
+        peers = ["https://a.example/api/v2/", "https://b.example:8443/api/v2/"]
+        for raw in ['{}', '{"a.example":"a"}', '{"a.example":"a","b.example":"b","c.example":"c"}',
+                    '{"a.example":"a","a.example":"x","b.example":"b"}',
+                    '{"a.example":[],"b.example":"b"}']:
+            path.write_text(raw, encoding="utf8")
+            with self.assertRaises(ValueError):
+                release.load_operators(path, peers)
+        path.write_text('{"a.example":"west","b.example":"west"}', encoding="utf8")
+        self.assertEqual(release.load_operators(path, peers), dict.fromkeys(peers, "west"))

@@ -149,6 +149,30 @@ jaringan tidak termasuk. Audit latar sudah mulai, belum diukur sampai
 selesai. Kedua proses memakai host yang sama. Bukti independensi operator
 dan pengukuran WAN masih diperlukan.
 
+### Koneksi terputus saat mengirim potongan kedua
+
+```sh
+.venv/bin/python scripts/verify_mesh_startup.py --archive ZIP --peer-only --dual --interrupt --offline-seeds 6 --light
+.venv/bin/python scripts/verify_mesh_startup.py --archive ZIP --peer-only --dual --interrupt --offline-seeds 6
+```
+
+Hanya proses relay B pada fixture lokal yang menutup satu koneksi di
+tengah respons HTTP. Penguji mensyaratkan dua potongan pada rilis ini.
+Relay A harus melayani offset 0 lalu 262144, sedangkan B hanya menerima
+permintaan offset 262144. Penguji juga memeriksa pin cache, enam tujuan
+yang menolak koneksi, penanda awal audit dan batch mining pertama.
+
+| Mode | Durasi launcher sampai batch (detik) | Payload peer total (byte) |
+|---|---|---:|
+| Light | 6,418 / 6,018 / 6,118 | 720.504 |
+| Standar | 46,302 | 721.078 |
+
+Setiap percobaan Linux x64 di atas kehilangan 121.839 byte isi respons
+yang terputus. Hanya potongan kedua diulang, sehingga total Light bertambah
+121.839 byte terhadap pengukuran dua relay tanpa gangguan. Uji ini tidak
+mematikan proses relay atau memutus jaringan WAN. Perbedaan waktu antara
+percobaan tidak menunjukkan bahwa gangguan mempercepat startup.
+
 ## Uji dua Mac tanpa layanan pusat
 
 Gunakan dua instalasi pada commit yang sama dengan Python dan engine lokal
