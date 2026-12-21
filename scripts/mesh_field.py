@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 import platform
 import re
+from statistics import median
 import sys
 from urllib.parse import urlsplit
 
@@ -39,11 +40,76 @@ def preflight(seeds, peer_operators=None):
                 operator_labels=len(set(operators.values())) if operators else None, network_tested=False)
 
 
-def summarize(lines):
+DEVICES = ("imac", "windows", "macbook", "linux")
+GROUP = ("device", "light", "threads", "journal_present", "recover_release")
+
+
+def validate(row):
+    if not isinstance(row, dict) or row.get("device") not in DEVICES or not re.fullmatch(
+            "[0-9a-f]{16}", str(row.get("trial_id", ""))) or type(row["trial_id"]) is not str:
+        raise ValueError("invalid trial")
+    if type(row.get("threads")) is not int or not 1 <= row["threads"] <= 4:
+        raise ValueError("invalid threads")
+    for key in ("light", "journal_present", "recover_release", "audit_failed", "audit_before_batch"):
+        if type(row.get(key)) is not bool:
+            raise ValueError("invalid flag")
+    for key in ("first_alignment_s", "first_batch_s", "audit_match_height", "within_60s"):
+        if key not in row:
+            raise ValueError("missing field")
+    height = row["audit_match_height"]
+    if height is not None and (type(height) is not int or height < 0):
+        raise ValueError("invalid height")
+    alignment, batch = row["first_alignment_s"], row["first_batch_s"]
+    for value in (alignment, batch):
+        if value is not None and (type(value) not in (float, int) or not 0 <= value <= 1e9):
+            raise ValueError("invalid timing")
+    within = row["within_60s"]
+    if batch is None:
+        if within is not None or row["audit_before_batch"]:
+            raise ValueError("missing batch")
+    elif (alignment is None or alignment > batch or type(within) is not bool
+          or batch != 60 and within != (batch < 60)):
+        raise ValueError("invalid startup")
+
+
+def compare(rows):
+    groups, seen = {}, set()
+    for row in rows:
+        validate(row)
+        if row["trial_id"] in seen:
+            raise ValueError("duplicate trial")
+        seen.add(row["trial_id"])
+        groups.setdefault(tuple(row[k] for k in GROUP), []).append(row)
+    output = []
+    for key, trials in sorted(groups.items()):
+        completed = [r for r in trials if r["first_batch_s"] is not None]
+        output.append(dict(zip(GROUP, key), sessions=len(trials),
+                           incomplete=len(trials) - len(completed),
+                           median_batch_s=median(r["first_batch_s"] for r in completed) if completed else None,
+                           within_60s=sum(r["within_60s"] and not r["audit_failed"] for r in completed),
+                           audit_before_batch=sum(r["audit_before_batch"] for r in completed),
+                           audit_matches=sum(r["audit_match_height"] is not None and not r["audit_failed"]
+                                             for r in trials),
+                           audit_failures=sum(r["audit_failed"] for r in trials)))
+    return dict(groups=output, audit_failed=any(g["audit_failures"] for g in output))
+
+
+def read_trial(path):
+    with path.open("rb") as stream:
+        raw = stream.read(16385)
+    if len(raw) > 16384:
+        raise ValueError("oversized summary")
+    return json.loads(raw.decode("utf-8-sig"))
+
+
+def summarize(lines, device=None):
     result = dict(audit_before_batch=False, audit_match_height=None, audit_failed=False,
                   first_alignment_s=None, first_batch_s=None, recovery_count=0,
                   max_recovery_s=None, isolation_events=0)
     started = False
+    if device:
+        result.update(device=device, within_60s=None)
+    metrics_seen = False
     for line in lines:
         if "verifikasi historis · " in line:
             started = True
@@ -57,6 +123,13 @@ def summarize(lines):
         event = json.loads(line[7:])
         if not isinstance(event, dict):
             raise ValueError("invalid metrics")
+        if "trial_id" in event:
+            if metrics_seen:
+                raise ValueError("use one session per log")
+            if device:
+                for field in ("trial_id", *GROUP[1:]):
+                    result[field] = event.get(field)
+        metrics_seen = True
         if "release_sources" in event:
             count = event["release_sources"]
             labels = event.get("release_operator_labels")
@@ -81,6 +154,11 @@ def summarize(lines):
             result[key] = value
             if key == "first_batch_s":
                 result["audit_before_batch"] = started
+                if device:
+                    result["within_60s"] = event.get("within_60s")
+    if device:
+        validate(result)
+        return result
     if result["first_batch_s"] is None or result["first_alignment_s"] is None:
         raise ValueError("missing startup metrics")
     if result["first_batch_s"] < result["first_alignment_s"]:
@@ -93,18 +171,26 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--seeds", type=Path)
     mode.add_argument("--log", type=Path)
+    mode.add_argument("--compare", type=Path, nargs="+")
+    parser.add_argument("--device", choices=DEVICES)
     parser.add_argument("--peer-operators", type=Path)
     args = parser.parse_args()
+    if args.device and not args.log:
+        parser.error("--device requires --log")
+    if args.compare and len(args.compare) > 100:
+        parser.error("maximum 100 trials")
     if args.peer_operators and not args.seeds:
         parser.error("--peer-operators requires --seeds")
     try:
         if args.log:
             with args.log.open(encoding="utf-8-sig") as stream:
-                output = summarize(stream)
+                output = summarize(stream, args.device)
+        elif args.compare:
+            output = compare(read_trial(path) for path in args.compare)
         else:
             output = preflight(args.seeds, args.peer_operators)
     except (OSError, ValueError, RuntimeError, RecursionError):
-        parser.error("Check the local manifest, seed list or single-session UTF-8 log")
+        parser.error("Check the local manifest, seed list single-session UTF-8 log or distinct trial summaries")
     print(json.dumps(output))
     if output.get("audit_failed") or args.seeds and not (output["signed_zip"] and output["configured_https_hosts"]):
         sys.exit(1)

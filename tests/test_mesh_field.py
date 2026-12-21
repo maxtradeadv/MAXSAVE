@@ -71,3 +71,42 @@ class FieldTrial(TestCase):
         for bad in ('{"release_sources":true}', '{"release_sources":1,"release_operator_labels":2}'):
             with self.assertRaises(ValueError):
                 summarize(["[mesh] "+bad]+events)
+
+    def trial(self, ident, complete=True):
+        lines = ["[mesh] " + json.dumps(dict(trial_id=ident * 16, light=True, threads=1,
+                                             journal_present=False, recover_release=True, url="private"))]
+        if complete:
+            lines += ['[mesh] {"first_alignment_s":3}', 'verifikasi historis · 1',
+                      '[mesh] {"first_batch_s":60.0,"within_60s":false}']
+        return summarize(lines, "imac")
+
+    def test_counts_incomplete_and_uses_unrounded_deadline(self):
+        from scripts.mesh_field import compare
+        row = self.trial("a")
+        self.assertNotIn("private", json.dumps(row))
+        group, = compare([row, self.trial("b", False)])["groups"]
+        self.assertEqual((group["sessions"], group["incomplete"], group["within_60s"]), (2, 1, 0))
+        self.assertEqual(group["median_batch_s"], 60)
+        self.assertEqual((group["audit_before_batch"], group["audit_matches"]), (1, 0))
+
+    def test_separate_groups_and_audit_failure(self):
+        from scripts.mesh_field import compare
+        result = compare([dict(self.trial("a"), within_60s=True, audit_failed=True),
+                          dict(self.trial("b"), journal_present=True),
+                          dict(self.trial("c"), device="windows", private="private")])
+        self.assertTrue(result["audit_failed"])
+        self.assertEqual(len(result["groups"]), 3)
+        self.assertFalse(any(g["within_60s"] for g in result["groups"]))
+        self.assertNotIn("private", json.dumps(result))
+
+    def test_duplicate_invalid_and_legacy_trials(self):
+        from scripts.mesh_field import compare
+        row = self.trial("a")
+        with self.assertRaises(ValueError):
+            compare([row, dict(row, device="macbook")])
+        for change in (dict(threads=True), dict(device="hostname"), dict(first_batch_s=float("nan")),
+                       dict(first_batch_s=45), dict(trial_id=None)):
+            with self.assertRaises(ValueError):
+                compare([dict(row, **change)])
+        with self.assertRaises(ValueError):
+            summarize([], "windows")
