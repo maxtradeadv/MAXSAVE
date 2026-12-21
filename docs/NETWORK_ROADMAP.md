@@ -194,16 +194,16 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 57 | Laporan palsu | Parsial | Laporan valid terbaru per identitas per halaman, konflik pada waktu sama dikeluarkan. H/s tetap dilaporkan miner |
 | 58 | Korelasi IP | Parsial | Pencarian wallet dan identitas hanya ke rute pertama per layanan. Operator masih melihat IP dan alamat yang dicari |
 | 59 | Monitor mandiri | Parsial | Statistik publik memakai batas waktu per gateway dan fallback setelah validasi. Perlu uji operator nyata |
-| 60 | Tiga layanan mati | Uji | verify_mesh_startup --peer-only, pembatasan socket Python ke satu peer loopback |
-| 61 | Miner baru | Uji | Journal kosong menarik blok dari peer |
-| 62 | Banyak peer mati | Uji | relay_simulation, perbandingan anggaran retry |
-| 63 | Banyak identitas | Uji | Rotasi alias adaptif dalam simulasi kelompok jaringan |
+| 60 | Tiga layanan mati | Uji | verify_mesh_startup --peer-only, socket Python dibatasi ke port uji lokal, satu peer aktif |
+| 61 | Miner baru | Uji | Jurnal kosong, ukur waktu dari launcher sampai batch pertama di OFFLINE_RECOVERY.md |
+| 62 | Banyak peer mati | Uji | Tujuh seed loopback menolak koneksi sebelum seed aktif. Timeout WAN belum diukur |
+| 63 | Banyak identitas | Uji | Uji rotasi alias dengan dan tanpa anchor, grup teramati tidak menjamin operator berbeda |
 | 64 | Isolasi | Kode | Deteksi kehilangan jalur dan pemicu pencarian ulang di mesh desktop |
 | 65 | Partisi | Uji | Simulasi pemulihan cabang menurut kerja setelah partisi |
 | 66 | Korupsi | Uji | ledger_snapshot, miner_progress dan rolling_exchange |
 | 67 | Mati saat simpan | Parsial | Crash guard, publikasi dan pemangkasan di antara dua commit diuji, belum semua penulis |
-| 68 | Startup massal | Uji | Distribusi waktu mulai sintetis |
-| 69 | 10 ribu sampai sejuta | Uji | relay_simulation, hanya penyebaran inventory |
+| 68 | Startup massal | Uji | Simulasi antrean FIFO selama 60 detik dan 24 jam, lihat OFFLINE_RECOVERY.md |
+| 69 | 10 ribu sampai sejuta | Uji | relay_simulation dan startup_capacity, tanpa beban jaringan nyata |
 | 70 | Pertumbuhan | Parsial | storage_trend dan journal_growth, perlu sampel nyata 7 dan 30 hari serta uji jangka panjang |
 
 ## Pengukuran lokal yang dapat diulang

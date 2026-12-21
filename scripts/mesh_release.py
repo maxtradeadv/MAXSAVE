@@ -158,7 +158,13 @@ def recover_release(endpoints, rate):
         if delay > 0:
             sleep(delay)
         next_read = monotonic() + interval
-        return client.request(url, route)
+        try:
+            return client.request(url, route)
+        except ConnectionRefusedError:
+            # No response payload was transferred. The previous interval
+            # has already elapsed. Keep normal pacing for all other errors.
+            next_read = 0
+            raise
 
     try:
         for url in endpoints:

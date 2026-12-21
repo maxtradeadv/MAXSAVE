@@ -54,6 +54,18 @@ class IndependentStartup(unittest.TestCase):
         self.assertFalse(release.recover_release(["second"], 16384))
         self.sessions.assert_not_called()
 
+    def test_refused_seeds_do_not_spend_payload_intervals(self):
+        def request(url, route):
+            if url != "live":
+                raise ConnectionRefusedError()
+            return self.reply(url, route)
+        self.client.request.side_effect = request
+        endpoints = [str(n) for n in range(7)] + ["live"]
+        self.assertTrue(release.recover_release(endpoints, 16384))
+        self.assertEqual(self.cache.read_bytes(), self.fixture)
+        self.assertEqual(self.client.request.call_count, 7 + (len(self.fixture)+3)//4)
+        self.assertEqual(release.sleep.call_count, (len(self.fixture)-1)//4)
+
     def test_wrong_content_never_written(self):
         def request(url, route):
             row = self.reply(url, route)

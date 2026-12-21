@@ -203,3 +203,27 @@ class Resilience(TestCase):
                 tips["one"]=a.chain.tip
                 self.assertEqual(condition(a.chain,tips,groups,False),"diverse")
                 self.assertEqual(condition(a.chain,tips,groups,True),"stalled")
+
+    def test_concentrated_cold_start_and_partition_recovery(self):
+        # A hundred rounds of fresh aliases in one observed group cannot
+        # fill both slots. Source diversity still does not certify ownership.
+        rng = random.Random(252)
+        for epoch in range(100):
+            aliases = ["alias-{}-{}".format(epoch, i) for i in range(7)]
+            groups = dict.fromkeys(aliases, 1)
+            groups["other"] = 2
+            order = aliases + ["other"]
+            rng.shuffle(order)
+            routes = select_routes(Policy(), order, groups, 2, rng)
+            self.assertEqual({groups[r] for r in routes}, {1, 2})
+            self.assertEqual(len(select_routes(Policy(), aliases, groups, 2, rng)), 1)
+        events = []
+        metrics = MeshMetrics(0, events.append)
+        with journal(self.root/"cold") as local:
+            tip = local.chain.tip
+            for tick, routes in [(1, aliases), (3, []), (9, aliases + ["other"])]:
+                tips = dict.fromkeys(routes, tip)
+                state = condition(local.chain, tips, groups, False)
+                metrics.observe(tick, state, tip, tips, groups)
+        self.assertEqual([e["state"] for e in events], ["limited", "isolated", "diverse"])
+        self.assertEqual(events[-1]["recovery_s"], 6)

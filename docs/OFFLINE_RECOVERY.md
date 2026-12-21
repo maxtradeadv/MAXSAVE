@@ -56,6 +56,35 @@ Ukuran mencakup transfer checkpoint. Pengujian berhenti setelah batch
 pertama. Durasi audit penuh, waktu unduh paket awal dan ketahanan pada
 internet nyata belum diukur. Uji fisik berikut tetap diperlukan.
 
+### Tujuh seed tidak tersedia (#61–62)
+
+```sh
+.venv/bin/python scripts/verify_mesh_startup.py --archive ZIP --peer-only --offline-seeds 7 --light
+.venv/bin/python scripts/verify_mesh_startup.py --archive ZIP --peer-only --offline-seeds 7
+```
+
+Tujuh port TCP loopback dicadangkan tanpa listener sebelum satu peer aktif
+dalam daftar seed. Penguji memeriksa bahwa launcher mencoba ketujuh port.
+Koneksi yang ditolak tidak mengonsumsi jeda payload berikutnya. Jeda untuk
+transfer sukses dan kegagalan lain tetap berlaku. Timeout, kehilangan paket,
+DNS dan latensi internet tidak dimodelkan.
+
+Hasil Linux x86-64 dengan ZIP lokal dan jurnal kosong, tinggi 3.240,
+3.386 frame. Satuan detik, dari sebelum peluncuran proses hingga penguji
+membaca penanda batch pertama (`launcher_to_batch_s`). Metrik ini terpisah
+dari `first_batch_s` yang dihitung oleh miner.
+
+| Mode | Tanpa seed mati | 7 ditolak sebelum perubahan | 7 ditolak sesudah perubahan |
+|---|---:|---:|---:|
+| Ringan | 11,754 | 17,441 | 12,053 |
+| Standar | 55,784 | 65,932 | 59,547 / 55,645 / 57,101 |
+
+Setiap nilai berasal dari satu peluncuran. Pada tiga percobaan standar
+setelah perubahan, penanda selaras muncul pada 7,547–7,649 detik menurut
+jam miner. Audit latar sudah dimulai ketika batch pertama selesai.
+Median 57,101 detik pada tiga percobaan tidak menjamin target di perangkat
+lain. Satu peer aktif hanya memberi satu sumber pengamatan.
+
 ## Uji dua Mac tanpa layanan pusat
 
 Gunakan dua instalasi pada commit yang sama dengan Python dan engine lokal
@@ -139,3 +168,31 @@ Uji tanpa jaringan publik dapat dijalankan dari direktori proyek.
 ```sh
 python3 -B -m unittest discover -s tests -p test_mesh_restore.py
 ```
+
+## Kapasitas startup baru (#68–69)
+
+```sh
+python3 scripts/startup_capacity.py --payload-bytes 3700000 --mbps 1000 --spread 86400
+python3 scripts/startup_capacity.py --payload-bytes 3700000 --mbps 1000 --spread 60
+```
+
+Model ini memakai antrean FIFO satu jalur gabungan 1 Gbit/detik. Setiap
+klien meminta 3,7 MB sekali, dibulatkan dari pengukuran peer lokal.
+Waktu kedatangan acak seragam per detik dengan seed 230. Batas 60 detik
+dihitung dari kedatangan masing-masing klien. P95 dibulatkan ke atas.
+
+| Startup | Jendela | Puncak per detik | Transfer selesai ≤60 dtk | P95 transfer (dtk) |
+|---:|---:|---:|---:|---:|
+| 10.000 | 24 jam | 3 | 10.000 | 1 |
+| 100.000 | 24 jam | 9 | 100.000 | 1 |
+| 1.000.000 | 24 jam | 31 | 1.000.000 | 1 |
+| 10.000 | 60 dtk | 197 | 2.522 | 225 |
+| 100.000 | 60 dtk | 1.764 | 2.060 | 2.756 |
+| 1.000.000 | 60 dtk | 17.024 | 2.027 | 28.064 |
+
+Sejuta startup baru memerlukan sekitar 3,7 TB payload, rata-rata 343 Mbit/detik
+selama sehari. Tidak termasuk overhead jaringan, waktu CPU, paket aplikasi,
+batas per koneksi, audit lanjutan, kuota layanan, retry, atau lalu lintas
+mining. Model mengasumsikan jalur dapat dipakai penuh. Hasil ini tidak
+membuktikan kapasitas layanan gratis atau waktu siap mining. Ukur kapasitas
+keluar relay independen sebelum merencanakan distribusi trafik.

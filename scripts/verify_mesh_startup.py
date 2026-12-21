@@ -10,6 +10,7 @@ import re
 import secrets
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -73,22 +74,24 @@ class Startup:
                     first_alignment_s=self.aligned, audit_started=True)
 
 
-def measure(folder, port, height, light, timeout, peer_only=False):
-    url = f"http://127.0.0.1:{port}/api/v2/"
+def measure(folder, port, height, light, timeout, peer_only=False, offline=()):
+    ports = [*offline, port]
+    urls = [f"http://127.0.0.1:{p}/api/v2/" for p in ports]
     if peer_only:
         seeds = folder / ".maxsave-discovery" / "peer-seeds-v2.json"
         seeds.parent.mkdir()
-        seeds.write_text(json.dumps([url]), encoding="utf-8")
-        cmd = [sys.executable, "-IBu", "scripts/mesh_loopback_test.py", str(port),
+        seeds.write_text(json.dumps(urls), encoding="utf-8")
+        cmd = [sys.executable, "-IBu", "scripts/mesh_loopback_test.py", ",".join(map(str, ports)),
                "--recover-release"]
     else:
-        cmd = [sys.executable, "-Bu", "scripts/mesh_miner.py", "--peer", url]
+        cmd = [sys.executable, "-Bu", "scripts/mesh_miner.py", "--peer", urls[-1]]
     cmd.extend(["--mine", secrets.token_hex(32), "--mesh-metrics"])
     if light:
         cmd.append("--light")
     log = folder / "launcher.log"
     env = dict(os.environ, HOME=str(folder), PYTHONIOENCODING="utf-8")
-    deadline = monotonic() + timeout
+    started = monotonic()
+    deadline = started + timeout
     with log.open("w") as output, log.open(encoding="utf-8") as stream:
         proc = subprocess.Popen(cmd, cwd=folder, env=env, stdout=output,
                                 stderr=subprocess.STDOUT, start_new_session=True)
@@ -108,7 +111,9 @@ def measure(folder, port, height, light, timeout, peer_only=False):
                 line, buffered = buffered, ""
                 result = startup.receive(line)
                 if result is not None:
-                    return dict(result, light=light)
+                    elapsed = monotonic() - started
+                    return dict(result, light=light, launcher_to_batch_s=round(elapsed, 3),
+                                launcher_within_60s=elapsed <= 60)
             raise TimeoutError("first batch not observed")
         finally:
             if proc.poll() is None:
@@ -120,7 +125,9 @@ def measure(folder, port, height, light, timeout, peer_only=False):
                     proc.wait()
 
 
-def run(archive, light, timeout, peer_only=False):
+def run(archive, light, timeout, peer_only=False, offline_seeds=0):
+    if not 0 <= offline_seeds <= 7 or (offline_seeds and not peer_only):
+        raise ValueError("use 0 to 7 offline seeds with peer-only")
     variant = PLATFORMS[platform.system()]
     filename = f"maxsave-engine-{variant}.zip"
     data = find_archive([archive], signed_digest(filename))
@@ -155,7 +162,19 @@ def run(archive, light, timeout, peer_only=False):
             if not parent.poll(90):
                 raise TimeoutError("starting local peer")
             port, height, frames = parent.recv()
-            result = measure(folder, port, height, light, timeout, peer_only)
+            with ExitStack() as stack:
+                # Reserve closed TCP destinations so no other service can answer.
+                offline = []
+                for _ in range(offline_seeds):
+                    sock = stack.enter_context(socket.socket())
+                    sock.bind(("127.0.0.1", 0))
+                    offline.append(sock.getsockname()[1])
+                result = measure(folder, port, height, light, timeout, peer_only, offline)
+            if offline_seeds:
+                attempted = int((folder / "offline-attempts").read_text(encoding="ascii"))
+                if attempted != offline_seeds:
+                    raise RuntimeError("not all offline seeds exercised")
+                result.update(refused_seeds=attempted)
             if peer_only:
                 if (folder / "unexpected-network").exists():
                     raise RuntimeError("launcher attempted a connection outside the test peer")
@@ -173,11 +192,15 @@ if __name__ == "__main__":
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--peer-only", action="store_true",
                         help="Omit the checkpoint and restrict Python networking to a local seed")
+    parser.add_argument("--offline-seeds", type=int, default=0, choices=range(8),
+                        help="Place this many refused loopback endpoints before the live peer")
     parser.add_argument("--light", action="store_true")
     parser.add_argument("--timeout", type=int, default=240)
     args = parser.parse_args()
     if os.name != "posix" or platform.system() not in PLATFORMS:
         parser.error("requires a supported POSIX system")
+    if args.offline_seeds and not args.peer_only:
+        parser.error("--offline-seeds requires --peer-only")
     if not 1 <= args.timeout <= 1200:
         parser.error("timeout must be between 1 and 1200 seconds")
-    print(json.dumps(run(args.archive, args.light, args.timeout, args.peer_only)))
+    print(json.dumps(run(args.archive, args.light, args.timeout, args.peer_only, args.offline_seeds)))
