@@ -143,7 +143,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 6 | Pengumuman blok | Kode | Outbox dan penerusan tip baru, polling cadangan untuk pemulihan |
 | 7 | Gossip transaksi | Kode | Push paket tervalidasi dari listener, deduplikasi 64 ID dan revisi mempool |
 | 8 | Antrean persisten | Kode | peer_delivery, peer_outbox, peer_pipeline |
-| 9 | Tanpa pusat | Uji | Mode dua perangkat tersedia di OFFLINE_RECOVERY.md, hasil fisik belum ada |
+| 9 | Tanpa pusat | Uji | Seed lokal dan pemulihan checkpoint di OFFLINE_RECOVERY.md. Uji fisik tertunda |
 | 10 | LAN dan manual | Kode | DNS-SD opsional, nama lokal atau URL manual, TLS wajib di LAN |
 | 11 | Subnet | Kode | peer_policy, preferensi /16 dan /32 |
 | 12 | ASN | Kode | Peta lokal prefix terpanjang pada IP TLS, fallback subnet |
@@ -194,7 +194,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 57 | Laporan palsu | Parsial | Tanda tangan dan kuota tidak membuktikan H/s |
 | 58 | Korelasi IP | Parsial | Telemetry off mode mandiri, peer masih melihat IP |
 | 59 | Monitor mandiri | Parsial | Monitor statis dengan fallback gateway HTTPS pilihan |
-| 60 | Tiga layanan mati | Uji | peer_pipeline, tanpa HTTP pusat di loopback |
+| 60 | Tiga layanan mati | Uji | verify_mesh_startup --peer-only, pembatasan socket Python ke satu peer loopback |
 | 61 | Miner baru | Uji | Journal kosong menarik blok dari peer |
 | 62 | Banyak peer mati | Uji | relay_simulation, perbandingan anggaran retry |
 | 63 | Banyak identitas | Uji | Rotasi alias adaptif dalam simulasi kelompok jaringan |

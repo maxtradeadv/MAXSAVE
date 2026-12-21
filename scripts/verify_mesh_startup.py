@@ -73,9 +73,17 @@ class Startup:
                     first_alignment_s=self.aligned, audit_started=True)
 
 
-def measure(folder, port, height, light, timeout):
-    cmd = [sys.executable, "-Bu", "scripts/mesh_miner.py", "--mine", secrets.token_hex(32),
-           "--peer", f"http://127.0.0.1:{port}/api/v2/", "--mesh-metrics"]
+def measure(folder, port, height, light, timeout, peer_only=False):
+    url = f"http://127.0.0.1:{port}/api/v2/"
+    if peer_only:
+        seeds = folder / ".maxsave-discovery" / "peer-seeds-v2.json"
+        seeds.parent.mkdir()
+        seeds.write_text(json.dumps([url]), encoding="utf-8")
+        cmd = [sys.executable, "-IBu", "scripts/mesh_loopback_test.py", str(port),
+               "--recover-release"]
+    else:
+        cmd = [sys.executable, "-Bu", "scripts/mesh_miner.py", "--peer", url]
+    cmd.extend(["--mine", secrets.token_hex(32), "--mesh-metrics"])
     if light:
         cmd.append("--light")
     log = folder / "launcher.log"
@@ -112,7 +120,7 @@ def measure(folder, port, height, light, timeout):
                     proc.wait()
 
 
-def run(archive, light, timeout):
+def run(archive, light, timeout, peer_only=False):
     variant = PLATFORMS[platform.system()]
     filename = f"maxsave-engine-{variant}.zip"
     data = find_archive([archive], signed_digest(filename))
@@ -125,7 +133,10 @@ def run(archive, light, timeout):
             (folder / directory).mkdir()
             for source in (ROOT / directory).glob("*.py"):
                 shutil.copyfile(source, folder / directory / source.name)
-        for name in ("mining-checkpoint-v1.json", "online-wallet-upgrade.mjs"):
+        inputs = ["online-wallet-upgrade.mjs"]
+        if not peer_only:
+            inputs.append("mining-checkpoint-v1.json")
+        for name in inputs:
             shutil.copyfile(ROOT / "maxsave" / name, folder / "maxsave" / name)
         shutil.copytree(ROOT / "maxsave/native-release", folder / "maxsave/native-release")
         (folder / "Downloads").mkdir()
@@ -144,7 +155,13 @@ def run(archive, light, timeout):
             if not parent.poll(90):
                 raise TimeoutError("starting local peer")
             port, height, frames = parent.recv()
-            result = measure(folder, port, height, light, timeout)
+            result = measure(folder, port, height, light, timeout, peer_only)
+            if peer_only:
+                if (folder / "unexpected-network").exists():
+                    raise RuntimeError("launcher attempted a connection outside the test peer")
+                from scripts.mesh_release import checked
+                checked((folder / ".maxsave-online/public-release-v1.json").read_bytes())
+                result.update(recovered_release=True, python_loopback_only=True)
             return dict(result, height=height, frames=frames, network="loopback",
                         peer_payload_bytes=traffic.value)
         finally:
@@ -154,6 +171,8 @@ def run(archive, light, timeout):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, required=True)
+    parser.add_argument("--peer-only", action="store_true",
+                        help="Omit the checkpoint and restrict Python networking to a local seed")
     parser.add_argument("--light", action="store_true")
     parser.add_argument("--timeout", type=int, default=240)
     args = parser.parse_args()
@@ -161,4 +180,4 @@ if __name__ == "__main__":
         parser.error("requires a supported POSIX system")
     if not 1 <= args.timeout <= 1200:
         parser.error("timeout must be between 1 and 1200 seconds")
-    print(json.dumps(run(args.archive, args.light, args.timeout)))
+    print(json.dumps(run(args.archive, args.light, args.timeout, args.peer_only)))
