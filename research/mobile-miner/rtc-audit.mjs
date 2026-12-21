@@ -1,32 +1,45 @@
-// Optional manual pairing for a single public block. Never expose the outbox.
+// Optional manual pairing for up to eight public relay blocks. Never expose the outbox.
 import {HeaderChain,concat} from "./header-chain.mjs";
 
 const LIMIT=120+65536, CHUNK=16384, LABEL="maxsave-block-v1";
+const SERIES="maxsave-series-v1", MAX_BLOCKS=8;
 
 export async function auditBlock(chain,data,now){
- if(!(data instanceof Uint8Array)||data.length<120||data.length>LIMIT||
+ return auditSeries(chain,[data],now);
+}
+
+export async function auditSeries(chain,blocks,now,signal){
+ if(!Array.isArray(blocks)||!blocks.length||blocks.length>MAX_BLOCKS||
     typeof chain.nextState!=="function")throw Error("Invalid audit input");
  const trial=new HeaderChain(chain.id,chain.hash,chain.nextState);
  trial.entries=new Map(chain.entries);
  trial.tip=chain.tip;
- const entry=await trial.accept(data.slice(0,120),data.slice(120),now);
- return {id:entry.id,height:entry.height,known:chain.entries.has(entry.id)};
+ let entry;
+ for(const data of blocks){
+  if(signal?.aborted||!(data instanceof Uint8Array)||data.length<120||data.length>LIMIT)
+   throw Error("Invalid audit input");
+  const parent=entry?.id;
+  entry=await trial.accept(data.slice(0,120),data.slice(120),now);
+  if(parent&&entry.parent!==parent)throw Error("Discontinuous audit");
+ }
+ return {id:entry.id,height:entry.height,known:chain.entries.has(entry.id),count:blocks.length};
 }
 
 export function manualAudit(signal,budget){
- let latest=null,inbox=null,connection=null,result="idle";
+ const recent=[];
+ let inbox=null,connection=null,result="idle";
  function close(){
   const old=connection;
   connection=null;
   if(old){clearTimeout(old.timer);old.pc.close();}
  }
- signal.addEventListener("abort",()=>{close();latest=inbox=null;},{once:true});
+ signal.addEventListener("abort",()=>{close();recent.length=0;inbox=null;},{once:true});
 
- async function pair(offer){
+ async function pair(offer,count=1){
   const sender=offer===undefined;
   if(signal.aborted||connection||inbox||result==="checking")throw Error("Audit unavailable");
-  if(sender&&!latest)throw Error("No recent relay block");
-  const block=sender?latest:null;
+  if(sender&&(!Number.isInteger(count)||count<1||count>recent.length))throw Error("No recent relay block");
+  const blocks=sender?recent.slice(-count):null;
   const pc=new RTCPeerConnection({iceServers:[]});
   const session={pc};
   connection=session;
@@ -51,20 +64,23 @@ export function manualAudit(signal,budget){
    return pc.setRemoteDescription({type,sdp});
   }
   function channel(dc){
-   if(connection!==session||session.dc||dc.label!==LABEL||!dc.ordered){
+   if(connection!==session||session.dc||![LABEL,SERIES].includes(dc.label)||!dc.ordered){
     dc.close();fail();return;
    }
    session.dc=dc;
    dc.binaryType="arraybuffer";
    dc.onerror=dc.onclose=fail;
    const buf=new Uint8Array(LIMIT);
+   const series=dc.label===SERIES,received=[];
    let size=0;
    if(sender)dc.onopen=()=>{
     try{
      ensure();
-     budget.charge(block.length);
-     for(let i=0;i<block.length;i+=CHUNK)dc.send(block.slice(i,i+CHUNK));
-     dc.send("end");
+     budget.charge(blocks.reduce((n,b)=>n+b.length,0));
+     for(const [index,block] of blocks.entries()){
+      for(let i=0;i<block.length;i+=CHUNK)dc.send(block.slice(i,i+CHUNK));
+      dc.send(index===blocks.length-1?"end":"next");
+     }
     }catch{fail();}
    };
    dc.onmessage=({data})=>{
@@ -74,9 +90,12 @@ export function manualAudit(signal,budget){
       if(data!=="received")throw Error();
       result="sent";close();return;
      }
+     if(series&&data==="next"&&size>=120&&received.length<MAX_BLOCKS-1){
+      received.push(buf.slice(0,size));size=0;return;
+     }
      if(data==="end"&&size>=120&&!inbox){
       dc.send("received");
-      inbox=buf.slice(0,size);result="queued";
+      received.push(buf.slice(0,size));inbox=received;result="queued";
       dc.onmessage=null;
       dc.onclose=()=>{if(connection===session)close();};
       return;
@@ -91,7 +110,7 @@ export function manualAudit(signal,budget){
   }
   try{
    if(sender){
-    channel(pc.createDataChannel(LABEL));
+    channel(pc.createDataChannel(count===1?LABEL:SERIES));
     session.finish=async answer=>{
      try{await remote("answer",answer);}catch(error){fail();throw error;}
     };
@@ -112,7 +131,7 @@ export function manualAudit(signal,budget){
   }catch(error){fail();throw error;}
  }
  const api=Object.freeze({
-  offer:()=>pair(),
+  offer:(count=1)=>pair(undefined,count),
   answer:sdp=>{if(typeof sdp!=="string")throw Error("Missing offer");return pair(sdp);},
   finish:sdp=>{
    if(!connection?.finish)throw Error("No pending offer");
@@ -126,13 +145,16 @@ export function manualAudit(signal,budget){
  return {api,
   remember(frame){
    if(!signal.aborted&&frame.raw.length===120&&frame.payload.length<=65536)
-    latest=concat(frame.raw,frame.payload);
+   {
+    recent.push(concat(frame.raw,frame.payload));
+    if(recent.length>MAX_BLOCKS)recent.shift();
+   }
   },
   async drain(chain,now){
    if(!inbox||signal.aborted)return;
    const block=inbox;
    inbox=null;close();result="checking";
-   try{result=Object.freeze(await auditBlock(chain,block,now));}
+   try{result=Object.freeze(await auditSeries(chain,block,now,signal));}
    catch{result="unverified";}
   }
  };

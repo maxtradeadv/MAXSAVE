@@ -226,3 +226,29 @@ export async function publicSnapshot(routes,signal,load){
  }
  throw failure??Error("Public snapshot unavailable");
 }
+
+// Local operator import only. Do not forward a wallet query across relays.
+export async function combineSnapshots(pages,now=Math.floor(Date.now()/1000),crypto=globalThis.crypto){
+ if(!Number.isSafeInteger(now)||now<0||!Array.isArray(pages)||pages.length<1||pages.length>4)
+  throw Error("Expected one to four local snapshots");
+ let wallet,partial=false;
+ const reports=[];
+ for(const raw of pages){
+  if(typeof raw!=="string"||raw.length>262144||encoder.encode(raw).length>262144)
+   throw Error("Invalid snapshot size");
+  const page=JSON.parse(raw);
+  if(page?.schema!==1||page.genesis!==GENESIS||page.source!=="miner-reported"||
+     page.ledger_authority!==false||page.retention_seconds!==259200||
+     typeof page.wallet!=="string"||!/^[a-f0-9]{64}$/.test(page.wallet)||
+     (wallet&&page.wallet!==wallet)||!Array.isArray(page.reports)||page.reports.length>20||
+     !(page.next_cursor===null||typeof page.next_cursor==="string"&&/^[a-f0-9]{64}$/.test(page.next_cursor)))
+   throw Error("Invalid or mismatched wallet snapshot");
+  wallet=page.wallet;
+  partial ||= page.next_cursor!==null;
+  reports.push(...page.reports);
+ }
+ const valid=await currentReports(reports,wallet,now,7200,crypto);
+ return {source:"miner-reported",ledger_authority:false,pages:pages.length,
+  more_pages_advertised:partial,valid_identities:valid.length,
+  rate_milli_hs:valid.reduce((sum,item)=>sum+BigInt(item.report.rate_milli_hs),0n).toString()};
+}

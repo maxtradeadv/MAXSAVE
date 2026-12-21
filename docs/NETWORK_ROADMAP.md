@@ -179,15 +179,15 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 42 | Listrik mati | Parsial | Uji crash proses pada guard serta pemangkasan jurnal dan cache, belum uji daya fisik |
 | 43 | Replika arsip | Kode | watch-replica dan uji RandomX dua proses melalui loopback |
 | 44 | State commitment | Kajian | Vektor Python dan browser di luar konsensus |
-| 45 | WebRTC | Parsial | Audit manual satu blok via RTCDataChannel pada paket mandiri, tanpa sinkronisasi otomatis |
+| 45 | WebRTC | Parsial | Audit manual 1–8 blok berurutan via RTCDataChannel, tanpa impor ke chain aktif |
 | 46 | Multi-gateway persisten | Parsial | Paket menyimpan 1–4 URL tetap, riwayat lokal per genesis dan URL |
 | 47 | Pemilihan gateway | Parsial | Failover mengutamakan host berbeda yang tidak baru gagal, independensi operator belum terbukti |
 | 48 | Cache mobile | Parsial | Status lokal gateway selama 15 menit, tanpa menerima alamat dari penyimpanan |
 | 49 | Resume mobile | Parsial | Uji buka ulang, reset cursor dan pemeriksaan genesis per gateway, perlu uji perangkat |
 | 50 | Baterai dan data | Parsial | Worker kedua dilepas saat hemat data atau baterai ≤30% tanpa pengisian, berhenti ≤20% bila API tersedia. Perlu ukur konsumsi nyata |
 | 51 | Lintas tab | Parsial | Web Locks atau koordinasi BroadcastChannel. Tab beku atau tanpa kedua API masih bisa tumpang tindih |
-| 52 | Mobile tanpa Cloudflare | Parsial | Paket hasil build diuji dengan dua gateway simulasi tanpa Cloudflare, perlu uji jaringan nyata
-| 53 | Telemetri terdistribusi | Parsial | Relay opt-in berbagi batas kirim 15 detik. Agregasi lintas relay belum tersedia |
+| 52 | Mobile tanpa Cloudflare | Parsial | Paket diuji saat startup dan buka ulang dengan dua gateway simulasi tanpa Cloudflare. Perlu uji jaringan nyata |
+| 53 | Telemetri terdistribusi | Parsial | Relay opt-in berbagi batas kirim 15 detik. Agregasi lokal hingga empat halaman, belum otomatis |
 | 54 | Terpisah dari konsensus | Kode | desktop_telemetry dan mode independen |
 | 55 | Pseudonim | Kode | Identitas telemetry lokal |
 | 56 | Retensi | Kode | public-telemetry-edge.test.mjs |
@@ -273,7 +273,14 @@ Tambahkan `--rtc-audit` saat membuat paket mandiri untuk mengaktifkan API konsol
 3. A menjalankan `await maxsaveAudit.finish(answer)` dengan string jawaban B. Selesaikan dalam 90 detik.
 4. Lihat `maxsaveAudit.status()` pada B setelah satu putaran mining. Gunakan `maxsaveAudit.cancel()` untuk membatalkan koneksi. Stop mining menutup koneksi.
 
-Status sent hanya menandai penerimaan byte. Hasil id, height dan known berasal dari pemeriksaan lokal di salinan chain. Blok yang sudah dikenal menggunakan validasi sebelumnya. Status unverified juga bisa berarti induk belum tersedia. Pengujian satu blok tidak menetapkan tip jaringan atau independensi peer. Tidak ada perubahan cursor, saldo, outbox atau checkpoint dari jalur ini.
+Untuk memeriksa rangkaian, A dapat memakai `await maxsaveAudit.offer(2)`
+atau hingga 8 blok publik terakhir dari relay. Kedua perangkat harus memakai
+paket baru untuk mode ini. B memvalidasi berurutan pada salinan yang sama.
+Induk blok pertama harus tersedia. Jika rangkaian terputus, seluruh audit
+gagal. Anggaran data berlaku untuk semua blok. Hasil count menunjukkan
+jumlah blok yang diperiksa. Ini tidak menyinkronkan chain aktif.
+
+Status sent hanya menandai penerimaan byte. Hasil id, height dan known berasal dari pemeriksaan lokal di salinan chain. Blok yang sudah dikenal menggunakan validasi sebelumnya. Status unverified juga bisa berarti induk belum tersedia. Pengujian ini tidak menetapkan tip jaringan atau independensi peer. Tidak ada perubahan cursor, saldo, outbox atau checkpoint dari jalur ini.
 
 ### Pengukuran startup dan pemulihan desktop (#20, #23, #34, #61, #63–65)
 
@@ -392,3 +399,24 @@ ETag antaroperator. Laporan perangkat dipilih per halaman setelah pemeriksaan
 tanda tangan, wallet, dan umur. Identitas yang sudah ditampilkan tidak
 dihitung lagi pada halaman berikutnya. Ini tidak mengukur daya komputasi
 secara independen atau menjamin satu identitas per perangkat fisik.
+
+### Penggabungan telemetri lokal
+
+Dengan Node 22+, gunakan satu hingga empat berkas JSON respons snapshot
+untuk wallet yang sama (maksimal 20 laporan dan 256 KiB per halaman).
+Simpan berkas secara privat karena memuat alamat dan identitas publik.
+
+```sh
+node scripts/combine_telemetry.mjs relay-a.json relay-b.json
+```
+
+Alat ini tidak mengirim permintaan jaringan. Ia mengabaikan total dari
+relay, memeriksa tanda tangan, batas waktu dan wallet, lalu menghitung
+laporan terbaru per identitas di seluruh berkas. Konflik pada waktu terbaru
+dikeluarkan. Hasil hanya mencakup sampel yang dimasukkan. Nilai
+`more_pages_advertised` menunjukkan setidaknya satu halaman memiliki cursor
+lanjutan. Angka bukan pengukuran independen H/s atau jumlah perangkat fisik.
+
+Gateway HTTPS paket mandiri memeriksa urutan halaman sebelum replay.
+Jika format atau urutan salah, gateway berikutnya memulai pemeriksaan
+jaringan dan pemulihan cursor sendiri. Ini tidak menggantikan validasi blok.

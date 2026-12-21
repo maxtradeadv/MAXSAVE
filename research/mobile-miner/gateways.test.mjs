@@ -409,3 +409,18 @@ test("standalone restart prefers a different host, rechecks genesis and expires 
  assert.equal(await start(),urls[0]);
  assert.ok([...saved.values()].every(v=>!v.includes("https")));
 });
+
+test("mesh rejects broken sequence before replay and resets to the alternate journal",async t=>{
+ const bases=["https://one.example/api/v2/","https://two.example/api/v2/"];
+ let cursor=30;
+ const calls=[];
+ t.mock.method(globalThis,"fetch",async url=>{
+  calls.push(url);
+  if(url.endsWith("status"))return Response.json({genesis:"g",emission_version:4,database_ok:true});
+  return Response.json({blocks:url.startsWith(bases[0])?[{seq:31},{seq:33}]:[{seq:1}]});
+ });
+ const client=createGatewayClient(bases,{genesis:()=>"g",cursor:()=>cursor,
+  signal:new AbortController().signal,check(){},onSwitch(){cursor=0;},onRetry:assert.fail});
+ assert.deepEqual(await client.api("blocks",undefined,{retry:false}),{blocks:[{seq:1}]});
+ assert.deepEqual(calls,[bases[0]+"status",bases[0]+"blocks?after=30",bases[1]+"status",bases[1]+"blocks?after=0"]);
+});

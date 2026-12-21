@@ -33,13 +33,23 @@ class MobileMesh(unittest.TestCase):
                       return Response.json(
                         url.endsWith("status")?{genesis:"mesh",database_ok:true,emission_version:4}:{blocks:[]});
                     };
-                    const client=createGatewayClient(GATEWAY_BASES,{
+                    const saved=new Map();
+                    const start=()=>createGatewayClient(GATEWAY_BASES,{
+                      health:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)},
                       genesis:()=>"mesh",cursor:()=>0,signal:new AbortController().signal,
                       check(){},sleep:assert.fail,onRetry:assert.fail,onSwitch(){}
                     });
+                    const client=start();
                     await client.api("blocks");
+                    client.synced();
                     assert.deepEqual(calls,["https://a.example/api/v2/status",
                       "https://b.example/api/v2/status","https://b.example/api/v2/blocks?after=0"]);
+                    calls.length=0;
+                    const reopened=start();
+                    await reopened.resumeRelay();
+                    await reopened.api("blocks");
+                    assert.deepEqual(calls,["https://b.example/api/v2/status",
+                      "https://b.example/api/v2/blocks?after=0"]);
                 """], cwd=out, check=True, timeout=15)
             self.assertFalse((out/"private.txt").exists())
             headers = (out/"_headers").read_text()

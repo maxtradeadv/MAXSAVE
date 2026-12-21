@@ -59,6 +59,26 @@ async function run(){
    return [total,audit.api.status().height,chain.entries.size];
   }),[65656,1,1]);
   assert.equal(await a.evaluate(()=>total),65656);
+  await a.evaluate(async()=>{
+   const {bytes,concat,unhex,sha}=await import("./header-chain.mjs");
+   const payload=new Uint8Array(65536);
+   for(let i=0;i<2;i++){
+    const {target}=await chain.context(chain.tip);
+    const raw=concat(new TextEncoder().encode("MSVPOW02"),unhex(chain.tip),
+     await sha(payload),bytes(target,32),bytes(now+BigInt(i),8),bytes(0n,8));
+    await chain.accept(raw,payload,now);
+    if(i)audit.remember({raw,payload});
+   }
+  });
+  const series=signal(await a.evaluate(()=>audit.api.offer(2)));
+  const reply=signal(await b.evaluate(sdp=>audit.api.answer(sdp),series));
+  await a.evaluate(sdp=>audit.api.finish(sdp),reply);
+  await b.waitForFunction(()=>audit.api.status()==="queued",null,{timeout:15000});
+  assert.deepEqual(await b.evaluate(async()=>{
+   await audit.drain(chain,now);
+   const {height,count}=audit.api.status();
+   return [total,height,count,chain.entries.size];
+  }),[3*65656,2,2,1]);
   console.log("PASS WebRTC maximum block, receipt, budget and isolated validation");
  }finally{await browser.close();}
 }
