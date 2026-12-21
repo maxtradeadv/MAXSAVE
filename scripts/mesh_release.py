@@ -7,6 +7,9 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+import re
+from random import SystemRandom
+from urllib.parse import urlsplit
 from urllib.error import HTTPError
 import zlib
 from time import monotonic, sleep
@@ -110,50 +113,97 @@ def fetch(request, *, compact=False):
     return unpack(raw) if compact else checked(bytes(raw))
 
 
-def fetch_sources(endpoints, request):
+def load_operators(path, endpoints):
+    """Local scheduling labels only. No peer can supply a label or add a URL."""
+    if path is None:
+        return None
+
+    def unique(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise ValueError("duplicate hostname in operator file")
+        return dict(pairs)
+
+    try:
+        labels = json.loads(read_small(path), object_pairs_hook=unique)
+    except RecursionError as exc:
+        raise ValueError("invalid operator file") from exc
+    hosts = {url: urlsplit(url).hostname.rstrip(".") for url in endpoints}
+    if (not isinstance(labels, dict) or set(labels) != set(hosts.values())
+            or any(not isinstance(v, str) or not re.fullmatch(r"[a-z0-9_-]{1,32}", v)
+                   for v in labels.values())):
+        raise ValueError("expected one local operator label per configured hostname")
+    return {url: labels[host] for url, host in hosts.items()}
+
+
+def operator_queues(peers, operators):
+    if operators is None:
+        return deque(deque([url]) for url in peers)
+    groups = {}
+    for url in peers:
+        groups.setdefault(operators[url], []).append(url)
+    # Vary the first (often largest) chunk across independent launches.
+    rng = SystemRandom()
+    queues = list(groups.values())
+    rng.shuffle(queues)
+    for group in queues:
+        rng.shuffle(group)
+    return deque(map(deque, queues))
+
+
+def fetch_sources(endpoints, request, *, operators=None, sources=None):
     """Rotate compact ranges serially. Only the final pinned bytes are trusted."""
     peers = list(dict.fromkeys(endpoints))
     if not 1 <= len(peers) <= 8:
         raise ValueError("expected one to eight configured peers")
-    active = deque(peers)
+    active = operator_queues(peers, operators)
+    fallback = [url for group in active for url in group]
+    contributors = set()
     unavailable = set()
     legacy = set()
     raw = bytearray()
     size = LIMIT
     while active and len(raw) < size:
-        url = active.popleft()
+        group = active.popleft()
+        url = group.popleft()
         try:
             row = request(url, COMPACT + str(len(raw)))
             part, size = read_part(row, len(raw), size)
         except HTTPError as exc:
-            if exc.code == 404:
-                # A later offset might be unsupported by an older listener.
-                # Only an initial 404 permits a direct legacy request.
-                if not raw:
-                    legacy.add(url)
-            else:
+            if exc.code != 404:
                 unavailable.add(url)
-            continue
+            elif not raw:
+                legacy.add(url)
         except (OSError, RecursionError):
             unavailable.add(url)
-            continue
         except ValueError:
             # A different encoder can produce different compressed sizes.
+            pass
+        else:
+            raw.extend(part)
+            contributors.add(url)
+            group.append(url)
+            active.append(group)
             continue
-        raw.extend(part)
-        active.append(url)
+        if group:
+            active.appendleft(group)  # same operator, same missing offset
     if len(raw) == size:
         try:
-            return unpack(raw)
+            verified = unpack(raw)
+            if sources is not None:
+                sources.update(contributors)
+            return verified
         except ValueError:
             pass
     # Never splice uncompressed data into a compressed stream. Retry each
     # eligible source at most once, independently, if a mixed stream failed.
-    for url in peers:
+    for url in fallback:
         if url in unavailable or (len(peers) == 1 and url not in legacy):
             continue
         try:
-            return fetch(lambda route: request(url, route), compact=url not in legacy)
+            verified = fetch(lambda route: request(url, route), compact=url not in legacy)
+            if sources is not None:
+                sources.add(url)
+            return verified
         except (OSError, ValueError, RecursionError):
             continue
     raise ValueError("No configured peer supplied the pinned release")
@@ -229,7 +279,7 @@ def bootstrap(journal, request, status):
     return release.install(journal, snapshot)
 
 
-def recover_release(endpoints, rate):
+def recover_release(endpoints, rate, *, operators=None, sources=None):
     """Use only the configured mesh. Publish a cache only after full pin verification."""
     from scripts.peer_transport import Sessions
 
@@ -259,7 +309,7 @@ def recover_release(endpoints, rate):
             raise
 
     try:
-        raw = fetch_sources(endpoints, read)
+        raw = fetch_sources(endpoints, read, operators=operators, sources=sources)
     finally:
         client.close()
     atomic(cache_path(), raw)
@@ -269,10 +319,12 @@ def recover_release(endpoints, rate):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--peer", type=independent_address, action="append", required=True)
+    parser.add_argument("--peer-operators", type=Path)
     args = parser.parse_args()
     client = PeerClient(args.peer, GENESIS, public_only=True)
     try:
-        raw = fetch_sources(client.urls, client.request)
+        operators = load_operators(args.peer_operators, client.urls)
+        raw = fetch_sources(client.urls, client.request, operators=operators)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
     atomic(cache_path(), raw)

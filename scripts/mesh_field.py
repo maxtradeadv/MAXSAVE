@@ -12,9 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
-def preflight(seeds):
+def preflight(seeds, peer_operators=None):
     from maxsave.native_release import PLATFORMS, signed_digest, find_archive
-    from scripts.mesh_release import public_bytes, independent_address
+    from scripts.mesh_release import public_bytes, independent_address, load_operators
     from peer_discovery import configured_peers
 
     variant = PLATFORMS.get(platform.system())
@@ -31,10 +31,12 @@ def preflight(seeds):
         checkpoint = True
     except ValueError:
         checkpoint = False
-    hosts = {urlsplit(independent_address(u)).hostname for u in configured_peers([], seeds)}
+    urls = configured_peers([], seeds)
+    hosts = {urlsplit(independent_address(u)).hostname for u in urls}
+    operators = load_operators(peer_operators, urls)
     return dict(platform=variant if x64 else None, signed_zip=verified,
                 local_checkpoint=checkpoint, configured_https_hosts=len(hosts),
-                network_tested=False)
+                operator_labels=len(set(operators.values())) if operators else None, network_tested=False)
 
 
 def summarize(lines):
@@ -55,6 +57,13 @@ def summarize(lines):
         event = json.loads(line[7:])
         if not isinstance(event, dict):
             raise ValueError("invalid metrics")
+        if "release_sources" in event:
+            count = event["release_sources"]
+            labels = event.get("release_operator_labels")
+            if ("release_sources" in result or type(count) is not int or not 1 <= count <= 8
+                    or labels is not None and (type(labels) is not int or not 1 <= labels <= count)):
+                raise ValueError("invalid recovery counters")
+            result.update(release_sources=count, release_operator_labels=labels)
         if event.get("state") == "isolated":
             result["isolation_events"] += 1
         for key in ("first_alignment_s", "first_batch_s", "recovery_s"):
@@ -84,13 +93,16 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--seeds", type=Path)
     mode.add_argument("--log", type=Path)
+    parser.add_argument("--peer-operators", type=Path)
     args = parser.parse_args()
+    if args.peer_operators and not args.seeds:
+        parser.error("--peer-operators requires --seeds")
     try:
         if args.log:
             with args.log.open(encoding="utf-8-sig") as stream:
                 output = summarize(stream)
         else:
-            output = preflight(args.seeds)
+            output = preflight(args.seeds, args.peer_operators)
     except (OSError, ValueError, RuntimeError, RecursionError):
         parser.error("Check the local manifest, seed list or single-session UTF-8 log")
     print(json.dumps(output))

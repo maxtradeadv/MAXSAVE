@@ -60,3 +60,14 @@ class FieldTrial(TestCase):
                 ids.extend(range(limits[0], limits[-1]+1))
             self.assertEqual(len(ids), int(count))
             self.assertEqual(ids, [int(r[0]) for r in rows if r[2].strip() == status.strip()])
+
+    def test_release_metrics_keep_only_aggregate_counts(self):
+        events = ['[mesh] {"first_alignment_s": 2}', '[mesh] {"first_batch_s": 7}']
+        row = '[mesh] {"release_sources":2,"release_operator_labels":1,"labels":["west"]}'
+        result = summarize([row] + events)
+        self.assertEqual(result["release_sources"], 2)
+        self.assertEqual(result["release_operator_labels"], 1)
+        self.assertNotIn("west", json.dumps(result))
+        for bad in ('{"release_sources":true}', '{"release_sources":1,"release_operator_labels":2}'):
+            with self.assertRaises(ValueError):
+                summarize(["[mesh] "+bad]+events)

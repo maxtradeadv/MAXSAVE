@@ -24,12 +24,14 @@ from maxsave.native_release import PLATFORMS, find_archive, install_native, sign
 import release_checkpoint
 
 
-def serve_release(native, path, pipe, traffic, ranges):
+def serve_release(native, path, pipe, traffic, ranges, offsets, interrupt, dropped):
     with ExitStack() as stack:
         from scripts.mesh_release import page
 
         def tracked_page(route):
             result = page(route)
+            if ranges.value < len(offsets):
+                offsets[ranges.value] = result["offset"]
             ranges.value += 1
             return result
 
@@ -48,6 +50,24 @@ def serve_release(native, path, pipe, traffic, ranges):
         receiver.budget.charge = count
         server = stack.enter_context(Listener(("127.0.0.1", 0), journal, GENESIS,
                                               pipeline=receiver))
+        if interrupt:
+            class Interrupted(server.RequestHandlerClass):
+                def reply(self, obj, status=200):
+                    if (not dropped.value and status == 200 and
+                            self.path.startswith("/api/v2/mining-release?") and obj["offset"] > 0):
+                        raw = json.dumps(obj, separators=(",", ":")).encode("ascii")
+                        partial = raw[:len(raw)//2]
+                        self.close_connection = True
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header("Content-Length", str(len(raw)))
+                        self.end_headers()
+                        self.wfile.write(partial)
+                        count(len(partial))
+                        dropped.value = len(partial)
+                        return
+                    return super().reply(obj, status)
+            server.RequestHandlerClass = Interrupted
         server.timeout = .1
         height = journal.chain.entries[journal.chain.tip].height
         pipe.send((server.server_port, height, len(snapshot["frames"])))
@@ -133,7 +153,9 @@ def measure(folder, live, height, light, timeout, peer_only=False, offline=()):
                     proc.wait()
 
 
-def run(archive, light, timeout, peer_only=False, offline_seeds=0, dual=False):
+def run(archive, light, timeout, peer_only=False, offline_seeds=0, dual=False, interrupt=False):
+    if interrupt and not dual:
+        raise ValueError("interruption requires two peers")
     if not 0 <= offline_seeds <= 7 - int(dual) or ((offline_seeds or dual) and not peer_only):
         raise ValueError("use peer-only and at most eight total seeds")
     variant = PLATFORMS[platform.system()]
@@ -163,12 +185,15 @@ def run(archive, light, timeout, peer_only=False, offline_seeds=0, dual=False):
         ctx = get_context("spawn")
         with ExitStack() as servers:
             live, counters = [], []
+            dropped = ctx.Value("I", 0)
             for i in range(2 if dual else 1):
                 parent, child = ctx.Pipe()
                 traffic, ranges = ctx.Value("Q", 0), ctx.Value("I", 0)
-                counters.append((traffic, ranges))
+                offsets = ctx.Array("I", 3)
+                counters.append((traffic, ranges, offsets))
                 server = ctx.Process(target=serve_release,
-                                     args=(native, folder / f"peer-{i}.db", child, traffic, ranges))
+                                     args=(native, folder / f"peer-{i}.db", child, traffic, ranges,
+                                           offsets, interrupt and i == 1, dropped))
                 server.start()
                 child.close()
                 servers.callback(stop, server, parent)
@@ -195,10 +220,16 @@ def run(archive, light, timeout, peer_only=False, offline_seeds=0, dual=False):
                 from scripts.mesh_release import checked
                 checked((folder / ".maxsave-online/public-release-v1.json").read_bytes())
                 result.update(recovered_release=True, python_loopback_only=True)
-            sizes = [traffic.value for traffic, _ in counters]
-            pages = [ranges.value for _, ranges in counters]
+            sizes = [traffic.value for traffic, _, _ in counters]
+            pages = [ranges.value for _, ranges, _ in counters]
             if dual and not all(pages):
                 raise RuntimeError("expected both peers to supply release ranges")
+            if interrupt:
+                from archive_io import CHUNK
+                if (not dropped.value or pages != [2, 1] or counters[0][2][:2] != [0, CHUNK]
+                        or counters[1][2][0] != CHUNK):
+                    raise RuntimeError("expected interrupted second range and exact retry")
+                result.update(interrupted_bytes=dropped.value, retry_offset=CHUNK)
             return dict(result, height=height, frames=frames, network="loopback",
                         peer_payload_bytes=sum(sizes), payload_by_peer=sizes, ranges_by_peer=pages)
 
@@ -211,6 +242,8 @@ if __name__ == "__main__":
     parser.add_argument("--offline-seeds", type=int, default=0, choices=range(8),
                         help="Place this many refused loopback endpoints before the live peer")
     parser.add_argument("--dual", action="store_true", help="Require release ranges from two local peers")
+    parser.add_argument("--interrupt", action="store_true",
+                        help="Cut the second peer's first range response halfway through (requires --dual)")
     parser.add_argument("--light", action="store_true")
     parser.add_argument("--timeout", type=int, default=240)
     args = parser.parse_args()
@@ -218,8 +251,10 @@ if __name__ == "__main__":
         parser.error("requires a supported POSIX system")
     if (args.offline_seeds or args.dual) and not args.peer_only:
         parser.error("--offline-seeds and --dual require --peer-only")
+    if args.interrupt and not args.dual:
+        parser.error("--interrupt requires --dual")
     if args.dual and args.offline_seeds > 6:
         parser.error("at most six offline seeds with --dual")
     if not 1 <= args.timeout <= 1200:
         parser.error("timeout must be between 1 and 1200 seconds")
-    print(json.dumps(run(args.archive, args.light, args.timeout, args.peer_only, args.offline_seeds, args.dual)))
+    print(json.dumps(run(args.archive, args.light, args.timeout, args.peer_only, args.offline_seeds, args.dual, args.interrupt)))

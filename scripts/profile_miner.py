@@ -66,6 +66,7 @@ def main(*, mesh_only=False):
     parser.add_argument("--overlap", action="store_true", help="Overlap status, mempool and delivery with hashing")
     parser.add_argument("--peer", action="append", default=[], help="Independent peer, disables official gateways")
     parser.add_argument("--peer-seeds", type=Path, help="Local JSON array of independent peer URLs")
+    parser.add_argument("--peer-operators", type=Path, help="Local hostname-to-operator JSON for checkpoint recovery")
     parser.add_argument("--serve-peer", type=int, help="Explicit loopback listener port")
     parser.add_argument("--resume-offline", action="store_true")
     parser.add_argument("--gossip", action="store_true", help="Exchange public HTTPS peer addresses and relay public blocks on outage")
@@ -106,6 +107,8 @@ def main(*, mesh_only=False):
     if args.asn_map and not args.gossip:
         parser.error("--asn-map requires --gossip")
     independent = bool(args.peer or args.peer_seeds)
+    if args.peer_operators and not args.recover_release:
+        parser.error("--peer-operators requires --recover-release")
     if args.recover_release and not independent:
         parser.error("--recover-release requires independent peers")
     if args.mesh_metrics and not independent:
@@ -133,9 +136,17 @@ def main(*, mesh_only=False):
                           side_effect=RuntimeError("Local verified engine ZIP required for peer mode")):
             ensure_native()
         if args.recover_release:
-            from scripts.mesh_release import recover_release
+            from scripts.mesh_release import load_operators, recover_release
             try:
-                if recover_release(endpoints, (args.peer_kib or 1024) * 1024):
+                operators = load_operators(args.peer_operators, endpoints)
+                sources = set()
+                if recover_release(endpoints, (args.peer_kib or 1024) * 1024,
+                                   operators=operators, sources=sources):
+                    if args.mesh_metrics:
+                        counts = {"release_sources": len(sources)}
+                        if operators:
+                            counts["release_operator_labels"] = len({operators[u] for u in sources})
+                        print("[mesh] " + json.dumps(counts), flush=True)
                     print("[net] checkpoint peer terverifikasi", flush=True)
             except (OSError, ValueError) as exc:
                 parser.error(str(exc))
