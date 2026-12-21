@@ -114,3 +114,32 @@ yang sama di iMac, Windows dan MacBook yang didukung.
 Catat waktu berdasarkan metrik internal yang sama. Gunakan kolom label
 untuk jumlah saja. Untuk gangguan transfer yang dapat diulang tanpa
 mengganggu operator, gunakan simulasi dua relay di OFFLINE_RECOVERY.md.
+
+## Bandingkan hasil antarperangkat
+
+Gunakan versi kode yang sama dan satu log baru per sesi. Jalankan perintah
+pertama di tiap perangkat dengan label dan nama berkas yang sesuai.
+Gunakan Terminal macOS atau cmd.exe Windows agar hasil pengalihan berupa UTF-8.
+Kumpulkan hanya JSON di satu komputer dan jalankan perintah kedua.
+
+```sh
+python -B scripts/mesh_field.py --log trial.log --device imac > imac-1.json
+python -B scripts/mesh_field.py --compare imac-1.json windows-1.json macbook-1.json
+```
+
+Label tersedia `imac`, `windows`, `macbook` dan `linux`. Ulangi minimal tiga
+kali per konfigurasi dan sertakan seluruh nama berkas, termasuk sesi gagal.
+ID acak per peluncuran mencegah penghitungan ganda. Log lama tanpa ID
+tetap bisa dibaca dengan `--log` saja. Catat kegagalan sebelum ID muncul
+secara manual. Periksa kode keluar sebelum membagikan JSON. Kegagalan audit
+menghasilkan JSON dengan kode keluar 1. Input tidak valid menghasilkan kode 2.
+
+Kelompok dipisahkan berdasarkan label, mode ringan, jumlah thread, keberadaan
+jurnal saat mulai dan opsi pemulihan. Jurnal yang tidak ditemukan belum
+membuktikan seluruh cache kosong. Bandingkan `within_60s` terhadap `sessions`.
+Angka ini menggunakan waktu internal sampai batch pertama dan mengecualikan
+kegagalan audit yang teramati. Median mencakup semua sesi yang mencapai batch.
+`incomplete` menghitung sesi tanpa batch. `audit_before_batch` menghitung
+audit yang dimulai sebelum batch. Hanya `audit_matches` yang menghitung
+kecocokan yang tercatat tanpa kegagalan. Label dan hasil berasal dari
+laporan lokal yang tidak diautentikasi.

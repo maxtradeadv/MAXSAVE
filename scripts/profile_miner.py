@@ -121,6 +121,12 @@ def main(*, mesh_only=False):
         parser.error("--hemat selects the cloud comparison mode")
     from maxsave.online_wallet import ensure_native, native_path, node
     if independent:
+        if args.mesh_metrics:
+            import secrets
+            trial = dict(trial_id=secrets.token_hex(8), light=args.light, threads=args.threads,
+                         recover_release=args.recover_release,
+                         journal_present=(Path.home() / ".maxsave-online" / "v2.sqlite3").exists())
+            print("[mesh] " + json.dumps(trial), flush=True)
         from peer_discovery import configured_peers
         from urllib.parse import urlsplit
         endpoints = configured_peers(args.peer, args.peer_seeds, exclude_port=args.serve_peer)
