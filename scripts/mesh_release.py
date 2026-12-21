@@ -6,6 +6,8 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+from urllib.error import HTTPError
+import zlib
 from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,7 +19,25 @@ from scripts.independent_directory import independent_address
 import release_checkpoint as release
 
 LIMIT = 4*1024*1024
-ROUTE = "mining-release?digest="+release.PIN+"&offset="
+PREFIX = "mining-release?digest="+release.PIN
+ROUTE = PREFIX+"&offset="
+COMPACT = PREFIX+"&encoding=zlib&offset="
+
+
+@lru_cache(maxsize=1)
+def compressed(raw):
+    return zlib.compress(raw, 6)
+
+
+def unpack(data):
+    decoder = zlib.decompressobj()
+    try:
+        raw = decoder.decompress(data, LIMIT + 1)
+    except zlib.error as exc:
+        raise ValueError("invalid compressed checkpoint") from exc
+    if len(raw) > LIMIT or not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+        raise ValueError("invalid compressed checkpoint boundary")
+    return checked(raw)
 
 
 def cache_path():
@@ -41,21 +61,33 @@ def public_bytes():
 
 
 def page(path):
-    if not path.startswith(ROUTE):
+    route = COMPACT if path.startswith(COMPACT) else ROUTE
+    if not path.startswith(route):
         raise ValueError("unknown pin")
-    offset = int(path[len(ROUTE):])
+    offset = int(path[len(route):])
     raw = public_bytes()
-    if path != ROUTE+str(offset) or offset % CHUNK or not 0 <= offset < len(raw):
+    if route == COMPACT:
+        raw = compressed(raw)
+        if len(raw) >= len(public_bytes()):
+            raise ValueError("compression not beneficial")
+    if path != route+str(offset) or offset % CHUNK or not 0 <= offset < len(raw):
         raise ValueError("invalid offset")
     return dict(offset=offset, size=len(raw), genesis=GENESIS.hex(),
                 data=base64.b64encode(raw[offset:offset+CHUNK]).decode("ascii"))
 
 
-def fetch(request):
+def fetch(request, *, compact=False):
+    route = COMPACT if compact else ROUTE
     raw = bytearray()
     size = LIMIT
     while len(raw) < size:
-        row = request(ROUTE+str(len(raw)))
+        try:
+            row = request(route+str(len(raw)))
+        except HTTPError as exc:
+            # Older listeners reject unknown query formats with 404.
+            if not compact or raw or exc.code != 404:
+                raise
+            return fetch(request)
         if (not isinstance(row, dict) or row.get("genesis") != GENESIS.hex()
                 or type(row.get("size")) is not int or not 0 < row["size"] <= LIMIT
                 or (raw and row["size"] != size) or type(row.get("offset")) is not int
@@ -70,7 +102,7 @@ def fetch(request):
         if len(part) != expected:
             raise ValueError("truncated release")
         raw.extend(part)
-    return checked(bytes(raw))
+    return unpack(raw) if compact else checked(bytes(raw))
 
 
 @lru_cache(maxsize=1)
@@ -169,7 +201,7 @@ def recover_release(endpoints, rate):
     try:
         for url in endpoints:
             try:
-                raw = fetch(read)
+                raw = fetch(read, compact=True)
             except (OSError, ValueError, RecursionError):
                 continue
             atomic(cache_path(), raw)
@@ -186,7 +218,7 @@ def main():
     client = PeerClient(args.peer, GENESIS, public_only=True)
     for url in client.urls:
         try:
-            raw = fetch(lambda route: client.request(url, route))
+            raw = fetch(lambda route: client.request(url, route), compact=True)
         except (OSError, ValueError, RecursionError):
             continue
         atomic(cache_path(), raw)
