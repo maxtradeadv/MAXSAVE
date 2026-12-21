@@ -36,19 +36,27 @@ class DesktopMesh(PeerPipeline):
         self.stalled = self.skew = False
         self.health = None
         self.next_recovery = 0
+        self.fresh_release_journal = None
 
     def prepare_verified_gateway(self, journal, url, status):
         from scripts.mesh_release import bootstrap, match_boundary
         def request(route):
             return self.request(url, route)
 
-        if bootstrap(journal, request, status):
-            boundary = match_boundary(journal, request, status)
+        installed = bootstrap(journal, request, status)
+        if installed:
+            self.fresh_release_journal = journal
+            print("[net] checkpoint rilis lokal · pemeriksaan jurnal peer", flush=True)
+
+        # A second peer must independently match the local release and its
+        # own boundary. Leave resumed journals and ordinary replay untouched.
+        if (self.fresh_release_journal is journal and url not in self.resumed
+                and not self.cursors[url] and status.get("branch_locator") is True):
+            boundary = match_boundary(journal, request, status, check_branch=not installed)
             if boundary:
                 count, ident = boundary
                 journal.save_peer_progress(url, count, ident)
                 self.cursors[url] = count
-            print("[net] checkpoint rilis lokal · pemeriksaan jurnal peer", flush=True)
 
     def close(self):
         self.sessions.close()

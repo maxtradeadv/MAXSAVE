@@ -1,6 +1,7 @@
 """Share only the public release bytes and authenticate them before parsing."""
 import argparse
 import base64
+from collections import deque
 from functools import lru_cache
 import hashlib
 import json
@@ -76,6 +77,22 @@ def page(path):
                 data=base64.b64encode(raw[offset:offset+CHUNK]).decode("ascii"))
 
 
+def read_part(row, offset, size):
+    if (not isinstance(row, dict) or row.get("genesis") != GENESIS.hex()
+            or type(row.get("size")) is not int or not 0 < row["size"] <= LIMIT
+            or (offset and row["size"] != size) or type(row.get("offset")) is not int
+            or row["offset"] != offset):
+        raise ValueError("invalid release range")
+    expected = min(CHUNK, row["size"] - offset)
+    data = row.get("data")
+    if not isinstance(data, str) or len(data) != 4*((expected+2)//3):
+        raise ValueError("invalid release length")
+    part = base64.b64decode(data, validate=True)
+    if len(part) != expected:
+        raise ValueError("truncated release")
+    return part, row["size"]
+
+
 def fetch(request, *, compact=False):
     route = COMPACT if compact else ROUTE
     raw = bytearray()
@@ -88,21 +105,58 @@ def fetch(request, *, compact=False):
             if not compact or raw or exc.code != 404:
                 raise
             return fetch(request)
-        if (not isinstance(row, dict) or row.get("genesis") != GENESIS.hex()
-                or type(row.get("size")) is not int or not 0 < row["size"] <= LIMIT
-                or (raw and row["size"] != size) or type(row.get("offset")) is not int
-                or row["offset"] != len(raw)):
-            raise ValueError("invalid release range")
-        size = row["size"]
-        expected = min(CHUNK, size-len(raw))
-        data = row.get("data")
-        if not isinstance(data, str) or len(data) != 4*((expected+2)//3):
-            raise ValueError("invalid release length")
-        part = base64.b64decode(data, validate=True)
-        if len(part) != expected:
-            raise ValueError("truncated release")
+        part, size = read_part(row, len(raw), size)
         raw.extend(part)
     return unpack(raw) if compact else checked(bytes(raw))
+
+
+def fetch_sources(endpoints, request):
+    """Rotate compact ranges serially. Only the final pinned bytes are trusted."""
+    peers = list(dict.fromkeys(endpoints))
+    if not 1 <= len(peers) <= 8:
+        raise ValueError("expected one to eight configured peers")
+    active = deque(peers)
+    unavailable = set()
+    legacy = set()
+    raw = bytearray()
+    size = LIMIT
+    while active and len(raw) < size:
+        url = active.popleft()
+        try:
+            row = request(url, COMPACT + str(len(raw)))
+            part, size = read_part(row, len(raw), size)
+        except HTTPError as exc:
+            if exc.code == 404:
+                # A later offset might be unsupported by an older listener.
+                # Only an initial 404 permits a direct legacy request.
+                if not raw:
+                    legacy.add(url)
+            else:
+                unavailable.add(url)
+            continue
+        except (OSError, RecursionError):
+            unavailable.add(url)
+            continue
+        except ValueError:
+            # A different encoder can produce different compressed sizes.
+            continue
+        raw.extend(part)
+        active.append(url)
+    if len(raw) == size:
+        try:
+            return unpack(raw)
+        except ValueError:
+            pass
+    # Never splice uncompressed data into a compressed stream. Retry each
+    # eligible source at most once, independently, if a mixed stream failed.
+    for url in peers:
+        if url in unavailable or (len(peers) == 1 and url not in legacy):
+            continue
+        try:
+            return fetch(lambda route: request(url, route), compact=url not in legacy)
+        except (OSError, ValueError, RecursionError):
+            continue
+    raise ValueError("No configured peer supplied the pinned release")
 
 
 @lru_cache(maxsize=1)
@@ -124,7 +178,14 @@ def matches_prefix(db, snapshot):
     return seen == count and count > 0
 
 
-def match_boundary(journal, request, status):
+def shares_release(request, snapshot):
+    tip = snapshot["tip"]
+    branch = request("branch?id="+tip+"&id="+GENESIS.hex())
+    return (isinstance(branch, dict) and branch.get("genesis") == GENESIS.hex()
+            and branch.get("common") == tip and snapshot["genesis"] == GENESIS.hex())
+
+
+def match_boundary(journal, request, status, *, check_branch=False):
     """Only after a fresh pinned install. Never take a cursor from the peer."""
     remote = status.get("mesh_prefix_v1")
     if remote != release.PIN:
@@ -137,6 +198,8 @@ def match_boundary(journal, request, status):
     if not matches_prefix(journal.db, snapshot):
         return None
     try:
+        if check_branch and not shares_release(request, snapshot):
+            return None
         page = request("blocks?after=" + str(count - 1))
         rows = page.get("blocks")
         if (page.get("genesis") == GENESIS.hex() and isinstance(rows, list)
@@ -159,10 +222,7 @@ def bootstrap(journal, request, status):
         return False
     try:
         snapshot = json.loads(public_bytes())
-        tip = snapshot["tip"]
-        branch = request("branch?id="+tip+"&id="+GENESIS.hex())
-        if (not isinstance(branch, dict) or branch.get("genesis") != GENESIS.hex()
-                or branch.get("common") != tip or snapshot["genesis"] != GENESIS.hex()):
+        if not shares_release(request, snapshot):
             return False
     except (OSError, ValueError, RecursionError):
         return False
@@ -184,7 +244,7 @@ def recover_release(endpoints, rate):
     interval = (4 * ((CHUNK + 2) // 3) + 1024) / min(rate, 512 * 1024)
     next_read = 0
 
-    def read(route):
+    def read(url, route):
         nonlocal next_read
         delay = next_read - monotonic()
         if delay > 0:
@@ -199,16 +259,11 @@ def recover_release(endpoints, rate):
             raise
 
     try:
-        for url in endpoints:
-            try:
-                raw = fetch(read, compact=True)
-            except (OSError, ValueError, RecursionError):
-                continue
-            atomic(cache_path(), raw)
-            return True
+        raw = fetch_sources(endpoints, read)
     finally:
         client.close()
-    raise ValueError("No configured peer supplied the pinned release")
+    atomic(cache_path(), raw)
+    return True
 
 
 def main():
@@ -216,15 +271,12 @@ def main():
     parser.add_argument("--peer", type=independent_address, action="append", required=True)
     args = parser.parse_args()
     client = PeerClient(args.peer, GENESIS, public_only=True)
-    for url in client.urls:
-        try:
-            raw = fetch(lambda route: client.request(url, route), compact=True)
-        except (OSError, ValueError, RecursionError):
-            continue
-        atomic(cache_path(), raw)
-        print("Verified release", release.PIN)
-        return
-    raise SystemExit("No peer supplied the pinned release")
+    try:
+        raw = fetch_sources(client.urls, client.request)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    atomic(cache_path(), raw)
+    print("Verified release", release.PIN)
 
 
 if __name__ == "__main__":

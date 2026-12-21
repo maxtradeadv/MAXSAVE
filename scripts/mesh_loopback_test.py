@@ -20,13 +20,14 @@ def check_target(event, args, port):
 
 def main():
     ports = tuple(map(int, sys.argv.pop(1).split(",")))
+    offline = ports[:int(sys.argv.pop(1))]
     attempted = set()
     failed = Path("unexpected-network")
 
     def audit(event, args):
         try:
             check_target(event, args, ports)
-            if event == "socket.connect" and args[1][1] != ports[-1]:
+            if event == "socket.connect" and args[1][1] in offline:
                 attempted.add(args[1][1])
                 Path("offline-attempts").write_text(str(len(attempted)), encoding="ascii")
         except PermissionError:

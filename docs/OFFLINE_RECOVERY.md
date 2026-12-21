@@ -20,13 +20,28 @@ dengan alamat mining publik dan HOST dengan nama peer HTTPS. Ulangi
 ```
 
 Opsi ini memeriksa checkpoint lokal dan cache dahulu. Jika keduanya tidak
-valid, launcher mencoba sumber yang dikonfigurasi secara berurutan sebelum
-mining. Setiap sumber baru dimulai dari offset nol. Potongan maksimal 256
-KiB, batas file 4 MiB dan jeda permintaan mengikuti anggaran `--peer-kib`
+valid, launcher mengambil potongan terkompresi bergiliran dari maksimal
+delapan URL yang dikonfigurasi. Permintaan tetap serial. Saat satu sumber
+putus, sumber berikutnya diminta melanjutkan offset yang belum diterima.
+Potongan maksimal 256 KiB, batas file 4 MiB dan jeda permintaan mengikuti
+anggaran `--peer-kib`
 sampai 512 KiB/detik. Hanya hasil lengkap dengan hash rilis yang sesuai
 yang menggantikan cache secara atomik. Jika semua sumber gagal, opsi ini
 menghentikan startup. Tanpa opsi ini, perilaku sebelumnya tetap berlaku.
 Pemeriksaan cabang dan audit historis tetap diperlukan.
+
+Setiap potongan diperiksa terhadap genesis, offset, panjang dan ukuran
+total. Potongan sementara hanya ada di memori. Bila gabungan gagal
+didekompresi atau gagal pemeriksaan pin, klien mencoba lagi per sumber
+yang masih memenuhi syarat dari awal. Format lama hanya dicoba setelah
+HTTP 404 untuk offset nol terkompresi pada sumber itu. Pemulihan ulang
+bisa menambah trafik. Proses baru tidak meneruskan unduhan parsial.
+
+Pada jurnal yang baru dipasang dari rilis, setiap relay tambahan harus
+menunjukkan cabang yang cocok, pin dan batas jurnalnya sendiri. Klien
+mencocokkan seluruh awalan lokal dengan rilis dan memeriksa frame batas
+dari relay sebelum melewati awalan itu. Jika tidak cocok, sinkronisasi
+normal tetap memeriksa blok. Tidak ada posisi baca yang disalin antarrelay.
 
 ### Uji terisolasi dengan engine lokal
 
@@ -108,6 +123,31 @@ kompresi di basis #253.
 Median payload Light turun 83,9%. Perhitungan ini hanya untuk pemulihan
 checkpoint hilang hingga batch pertama. Trafik setelahnya, waktu unduh ZIP
 dan performa WAN belum diukur. [Uji perangkat](MESH_FIELD.md).
+
+### Dua relay aktif dan enam koneksi ditolak
+
+```sh
+.venv/bin/python scripts/verify_mesh_startup.py --archive ZIP --peer-only --dual --offline-seeds 6 --light
+.venv/bin/python scripts/verify_mesh_startup.py --archive ZIP --peer-only --dual --offline-seeds 6
+```
+
+Dua proses dengan jurnal terpisah melayani rilis yang sama pada loopback.
+Opsi --dual memerlukan dua sumber potongan. Untuk rilis kecil yang muat
+dalam satu potongan, gunakan uji satu relay. Hasil Linux x64, tinggi 3.240,
+3.386 frame, ZIP bertanda tangan lokal, direktori miner baru setiap kali.
+
+| Mode | Launcher ke batch pertama (detik) | Payload A / B (byte) | Potongan A / B |
+|---|---|---|---|
+| Light | 6,121 / 5,731 / 6,017 | 352.314 / 246.351 | 1 / 1 |
+| Standar | 47,796 | 352.771 / 246.468 | 1 / 1 |
+
+Sebagai pembanding, satu relay aktif dan tujuh koneksi ditolak pada versi
+yang sama memerlukan 595.992 byte untuk Light, 6,519 detik dalam satu
+percobaan. Dua relay memakai 598.665 byte (tambahan 0,45%). Hitungan payload
+mencakup pesan sinkronisasi yang dicatat listener. Header dan overhead
+jaringan tidak termasuk. Audit latar sudah mulai, belum diukur sampai
+selesai. Kedua proses memakai host yang sama. Bukti independensi operator
+dan pengukuran WAN masih diperlukan.
 
 ## Uji dua Mac tanpa layanan pusat
 

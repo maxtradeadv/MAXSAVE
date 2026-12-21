@@ -24,8 +24,16 @@ from maxsave.native_release import PLATFORMS, find_archive, install_native, sign
 import release_checkpoint
 
 
-def serve_release(native, path, pipe, traffic):
+def serve_release(native, path, pipe, traffic, ranges):
     with ExitStack() as stack:
+        from scripts.mesh_release import page
+
+        def tracked_page(route):
+            result = page(route)
+            ranges.value += 1
+            return result
+
+        stack.enter_context(patch("scripts.mesh_release.page", tracked_page))
         journal = open_journal(stack, native, path)
         snapshot = release_checkpoint.read_release(GENESIS)
         if not release_checkpoint.install(journal, snapshot):
@@ -74,15 +82,15 @@ class Startup:
                     first_alignment_s=self.aligned, audit_started=True)
 
 
-def measure(folder, port, height, light, timeout, peer_only=False, offline=()):
-    ports = [*offline, port]
+def measure(folder, live, height, light, timeout, peer_only=False, offline=()):
+    ports = [*offline, *live]
     urls = [f"http://127.0.0.1:{p}/api/v2/" for p in ports]
     if peer_only:
         seeds = folder / ".maxsave-discovery" / "peer-seeds-v2.json"
         seeds.parent.mkdir()
         seeds.write_text(json.dumps(urls), encoding="utf-8")
         cmd = [sys.executable, "-IBu", "scripts/mesh_loopback_test.py", ",".join(map(str, ports)),
-               "--recover-release"]
+               str(len(offline)), "--recover-release"]
     else:
         cmd = [sys.executable, "-Bu", "scripts/mesh_miner.py", "--peer", urls[-1]]
     cmd.extend(["--mine", secrets.token_hex(32), "--mesh-metrics"])
@@ -125,9 +133,9 @@ def measure(folder, port, height, light, timeout, peer_only=False, offline=()):
                     proc.wait()
 
 
-def run(archive, light, timeout, peer_only=False, offline_seeds=0):
-    if not 0 <= offline_seeds <= 7 or (offline_seeds and not peer_only):
-        raise ValueError("use 0 to 7 offline seeds with peer-only")
+def run(archive, light, timeout, peer_only=False, offline_seeds=0, dual=False):
+    if not 0 <= offline_seeds <= 7 - int(dual) or ((offline_seeds or dual) and not peer_only):
+        raise ValueError("use peer-only and at most eight total seeds")
     variant = PLATFORMS[platform.system()]
     filename = f"maxsave-engine-{variant}.zip"
     data = find_archive([archive], signed_digest(filename))
@@ -153,15 +161,21 @@ def run(archive, light, timeout, peer_only=False, offline_seeds=0):
                 side_effect=RuntimeError("local archive required")):
             native = install_native(folder / "maxsave-rx-light")
         ctx = get_context("spawn")
-        parent, child = ctx.Pipe()
-        traffic = ctx.Value("Q", 0)
-        server = ctx.Process(target=serve_release, args=(native, folder / "peer.db", child, traffic))
-        server.start()
-        child.close()
-        try:
-            if not parent.poll(90):
-                raise TimeoutError("starting local peer")
-            port, height, frames = parent.recv()
+        with ExitStack() as servers:
+            live, counters = [], []
+            for i in range(2 if dual else 1):
+                parent, child = ctx.Pipe()
+                traffic, ranges = ctx.Value("Q", 0), ctx.Value("I", 0)
+                counters.append((traffic, ranges))
+                server = ctx.Process(target=serve_release,
+                                     args=(native, folder / f"peer-{i}.db", child, traffic, ranges))
+                server.start()
+                child.close()
+                servers.callback(stop, server, parent)
+                if not parent.poll(90):
+                    raise TimeoutError("starting local peer")
+                port, height, frames = parent.recv()
+                live.append(port)
             with ExitStack() as stack:
                 # Reserve closed TCP destinations so no other service can answer.
                 offline = []
@@ -169,7 +183,7 @@ def run(archive, light, timeout, peer_only=False, offline_seeds=0):
                     sock = stack.enter_context(socket.socket())
                     sock.bind(("127.0.0.1", 0))
                     offline.append(sock.getsockname()[1])
-                result = measure(folder, port, height, light, timeout, peer_only, offline)
+                result = measure(folder, live, height, light, timeout, peer_only, offline)
             if offline_seeds:
                 attempted = int((folder / "offline-attempts").read_text(encoding="ascii"))
                 if attempted != offline_seeds:
@@ -181,10 +195,12 @@ def run(archive, light, timeout, peer_only=False, offline_seeds=0):
                 from scripts.mesh_release import checked
                 checked((folder / ".maxsave-online/public-release-v1.json").read_bytes())
                 result.update(recovered_release=True, python_loopback_only=True)
+            sizes = [traffic.value for traffic, _ in counters]
+            pages = [ranges.value for _, ranges in counters]
+            if dual and not all(pages):
+                raise RuntimeError("expected both peers to supply release ranges")
             return dict(result, height=height, frames=frames, network="loopback",
-                        peer_payload_bytes=traffic.value)
-        finally:
-            stop(server, parent)
+                        peer_payload_bytes=sum(sizes), payload_by_peer=sizes, ranges_by_peer=pages)
 
 
 if __name__ == "__main__":
@@ -194,13 +210,16 @@ if __name__ == "__main__":
                         help="Omit the checkpoint and restrict Python networking to a local seed")
     parser.add_argument("--offline-seeds", type=int, default=0, choices=range(8),
                         help="Place this many refused loopback endpoints before the live peer")
+    parser.add_argument("--dual", action="store_true", help="Require release ranges from two local peers")
     parser.add_argument("--light", action="store_true")
     parser.add_argument("--timeout", type=int, default=240)
     args = parser.parse_args()
     if os.name != "posix" or platform.system() not in PLATFORMS:
         parser.error("requires a supported POSIX system")
-    if args.offline_seeds and not args.peer_only:
-        parser.error("--offline-seeds requires --peer-only")
+    if (args.offline_seeds or args.dual) and not args.peer_only:
+        parser.error("--offline-seeds and --dual require --peer-only")
+    if args.dual and args.offline_seeds > 6:
+        parser.error("at most six offline seeds with --dual")
     if not 1 <= args.timeout <= 1200:
         parser.error("timeout must be between 1 and 1200 seconds")
-    print(json.dumps(run(args.archive, args.light, args.timeout, args.peer_only, args.offline_seeds)))
+    print(json.dumps(run(args.archive, args.light, args.timeout, args.peer_only, args.offline_seeds, args.dual)))
