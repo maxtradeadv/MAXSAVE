@@ -19,6 +19,28 @@ Cursor tetap milik jurnal lokal. Verifikasi frame baru dan audit historis
 tetap berjalan. Snapshot arsip setiap 60 blok tidak otomatis menjadi pin
 rilis. Peer baru tetap perlu alamat awal yang dapat dihubungi.
 
+### Menghindari unduhan ulang saat startup (#36, #61)
+
+Listener mesh dapat menyertakan `mesh_prefix_v1` pada status. Nilainya
+adalah pin rilis publik bila seluruh baris awal jurnal cocok dengan urutan,
+ID blok dan byte frame rilis. Listener menyimpan hasil selama versi SQLite
+tetap sama. Sesudah perubahan, pemeriksaan ulang dibatasi satu kali per
+30 detik. Selama jeda, petunjuk lama tidak dikirim.
+
+Pada instalasi baru dengan checkpoint aktif, miner tetap memeriksa
+kecocokan cabang dan memasang rilis lokal yang lolos pemeriksaan pin.
+Jika petunjuk cocok, miner membandingkan kembali seluruh awalan lokal,
+kemudian meminta baris batas dari peer melalui API blok biasa. Nomor
+batas berasal dari panjang rilis lokal. Nomor urut, ID, parent dan data
+baris batas harus cocok sebelum progres transport itu disimpan. Semua
+frame sesudah batas tetap melewati jalur validasi biasa.
+
+Petunjuk ini hanya membantu transfer. Peer dapat melaporkan pin publik
+tanpa menyimpan riwayat lengkap. Jangan memakainya sebagai bukti kepemilikan
+arsip atau independensi operator. Audit historis tetap berjalan. Jika
+petunjuk tidak tersedia, pin berbeda atau batas tidak cocok, miner membaca
+halaman biasa. Perilaku launcher lama dan klien mobile tetap sama.
+
 ## Replika dan deteksi rollback (#41, #43)
 
 Siapkan dua direktori yang sudah ada di luar arsip. Simpan guard privat

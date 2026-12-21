@@ -23,14 +23,22 @@ from maxsave.native_release import PLATFORMS, find_archive, install_native, sign
 import release_checkpoint
 
 
-def serve_release(native, path, pipe):
+def serve_release(native, path, pipe, traffic):
     with ExitStack() as stack:
         journal = open_journal(stack, native, path)
         snapshot = release_checkpoint.read_release(GENESIS)
         if not release_checkpoint.install(journal, snapshot):
             raise RuntimeError("cannot seed temporary journal")
+        receiver = Receiver()
+        charge = receiver.budget.charge
+
+        def count(size):
+            charge(size)
+            traffic.value += size
+
+        receiver.budget.charge = count
         server = stack.enter_context(Listener(("127.0.0.1", 0), journal, GENESIS,
-                                              pipeline=Receiver()))
+                                              pipeline=receiver))
         server.timeout = .1
         height = journal.chain.entries[journal.chain.tip].height
         pipe.send((server.server_port, height, len(snapshot["frames"])))
@@ -128,7 +136,8 @@ def run(archive, light, timeout):
             native = install_native(folder / "maxsave-rx-light")
         ctx = get_context("spawn")
         parent, child = ctx.Pipe()
-        server = ctx.Process(target=serve_release, args=(native, folder / "peer.db", child))
+        traffic = ctx.Value("Q", 0)
+        server = ctx.Process(target=serve_release, args=(native, folder / "peer.db", child, traffic))
         server.start()
         child.close()
         try:
@@ -136,7 +145,8 @@ def run(archive, light, timeout):
                 raise TimeoutError("starting local peer")
             port, height, frames = parent.recv()
             result = measure(folder, port, height, light, timeout)
-            return dict(result, height=height, frames=frames, network="loopback")
+            return dict(result, height=height, frames=frames, network="loopback",
+                        peer_payload_bytes=traffic.value)
         finally:
             stop(server, parent)
 

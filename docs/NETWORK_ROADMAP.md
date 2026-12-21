@@ -357,3 +357,23 @@ dan 3.386 frame. Satu pengulangan per mode dengan pemeriksaan tanda audit.
 Sebagian pengukuran berbagi CPU dengan tes lain. Jangan mengekstrapolasi
 hasil ke perangkat pengguna. Ukur keduanya lagi di perangkat target dengan
 beban terkendali. Mode ringan tersedia lewat `--light` dan tetap opsional.
+
+### Uji transfer awalan rilis (#36, #61)
+
+Pengulangan dengan [petunjuk awalan](P0_MESH.md) pada Linux x86-64,
+satu thread dan satu peer loopback, checkpoint 3.240 dengan 3.386 frame.
+Perintah sama dengan uji startup di atas. Setiap proses memakai jurnal
+baru. Baris pembanding menggunakan kode fe81b04 dengan penghitung payload
+yang sama. Hasil historis mode standar sebelum perubahan ada di atas.
+
+| Mode | Tip selaras (detik) | Batch pertama (detik) | Payload peer (byte) |
+|---|---:|---:|---:|
+| Ringan, sebelum | 45,829 | 49,914 | 1.475.289 |
+| Ringan, sesudah | 0,885 / 0,983 | 5,361 / 5,364 | 2.065 / 2.673 |
+| Standar, sesudah | 1,089 / 0,861 | 52,303 / 53,004 | 2.673 / 2.673 |
+
+`peer_payload_bytes` menghitung byte yang dibebankan ke anggaran listener
+selama percobaan hingga penghentian miner. Permintaan lain bisa ikut
+terhitung. Header HTTP, TLS, unduhan installer dan snapshot yang sudah
+tersedia lokal berada di luar pengukuran. Ini belum mengukur penggunaan
+layanan publik, startup dengan banyak peer, atau durasi audit penuh.

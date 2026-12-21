@@ -52,6 +52,9 @@ class Frame(Handler):
             self.close_connection = True
         if status == 200 and self.path == "/api/v2/status":
             obj["pool_revision"] = self.server.revision
+            prefix = self.server.release_prefix(obj.get("journal_sequence"))
+            if prefix:
+                obj["mesh_prefix_v1"] = prefix
         if status < 300:
             try:
                 self.server.pipeline.sessions.budget.charge(len(json.dumps(obj, separators=(",", ":"))))
@@ -72,6 +75,32 @@ class Listener(PeerService):
         self.idle = {}
         self.revision = secrets.token_hex(16)
         super().__init__(*args, handler_class=Frame, **kwargs)
+
+    _prefix = None
+    _prefix_version = None
+    _prefix_retry = 0
+
+    def release_prefix(self, sequence):
+        from scripts.mesh_release import GENESIS, frame_count, matches_prefix, public_bytes, release
+        if self.genesis != GENESIS or type(sequence) is not int:
+            return None
+        try:
+            count = frame_count()
+        except (OSError, ValueError):
+            return None
+        if sequence < count:
+            return None
+        db = self.journal.db
+        version = (db.total_changes, db.execute("PRAGMA data_version").fetchone()[0])
+        if version != self._prefix_version:
+            # Avoid rescanning on every poll when the journal is busy.
+            now = monotonic()
+            if now < self._prefix_retry:
+                return None
+            self._prefix_retry = now + 30
+            self._prefix = release.PIN if matches_prefix(db, json.loads(public_bytes())) else None
+            self._prefix_version = version
+        return self._prefix
 
     def accept_package(self, package):
         before = self.sequence

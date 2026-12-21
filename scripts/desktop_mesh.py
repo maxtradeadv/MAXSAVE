@@ -38,8 +38,16 @@ class DesktopMesh(PeerPipeline):
         self.next_recovery = 0
 
     def prepare_verified_gateway(self, journal, url, status):
-        from scripts.mesh_release import bootstrap
-        if bootstrap(journal, lambda route: self.request(url, route), status):
+        from scripts.mesh_release import bootstrap, match_boundary
+        def request(route):
+            return self.request(url, route)
+
+        if bootstrap(journal, request, status):
+            boundary = match_boundary(journal, request, status)
+            if boundary:
+                count, ident = boundary
+                journal.save_peer_progress(url, count, ident)
+                self.cursors[url] = count
             print("[net] checkpoint rilis lokal · pemeriksaan jurnal peer", flush=True)
 
     def close(self):

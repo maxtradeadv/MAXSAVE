@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT/"engine-v2")]
 from archive_io import CHUNK, atomic, read_small
 from online_node import GENESIS
-from peer_v2 import PeerClient
+from peer_v2 import MAX_PAGE, PeerClient
 from scripts.independent_directory import independent_address
 import release_checkpoint as release
 
@@ -70,6 +70,48 @@ def fetch(request):
             raise ValueError("truncated release")
         raw.extend(part)
     return checked(bytes(raw))
+
+
+@lru_cache(maxsize=1)
+def frame_count():
+    return len(json.loads(public_bytes())["frames"])
+
+
+def matches_prefix(db, snapshot):
+    """Compare every sequence, ID and frame before advertising a public pin."""
+    count = len(snapshot["frames"])
+    seen = 0
+    for seq, ident, raw, payload in db.execute(
+            "SELECT seq,block_id,raw,payload FROM lab_blocks WHERE seq<=? ORDER BY seq", (count,)):
+        if (seq != seen + 1 or len(raw) != 120
+                or ident.hex() != snapshot["entries"][seen][0]
+                or base64.b64encode(raw + payload).decode("ascii") != snapshot["frames"][seen]):
+            return False
+        seen += 1
+    return seen == count and count > 0
+
+
+def match_boundary(journal, request, status):
+    """Only after a fresh pinned install. Never take a cursor from the peer."""
+    remote = status.get("mesh_prefix_v1")
+    if remote != release.PIN:
+        return None
+    snapshot = json.loads(public_bytes())
+    count = len(snapshot["frames"])
+    advertised = status.get("journal_sequence")
+    if type(advertised) is not int or advertised < count:
+        return None
+    if not matches_prefix(journal.db, snapshot):
+        return None
+    try:
+        page = request("blocks?after=" + str(count - 1))
+        rows = page.get("blocks")
+        if (page.get("genesis") == GENESIS.hex() and isinstance(rows, list)
+                and 0 < len(rows) <= MAX_PAGE and release.matches(snapshot, rows[0], count, count - 1)):
+            return count, bytes.fromhex(snapshot["entries"][-1][0])
+    except (OSError, ValueError, AttributeError, RecursionError):
+        pass
+    return None
 
 
 def bootstrap(journal, request, status):
