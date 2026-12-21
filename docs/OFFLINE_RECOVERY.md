@@ -85,6 +85,30 @@ jam miner. Audit latar sudah dimulai ketika batch pertama selesai.
 Median 57,101 detik pada tiga percobaan tidak menjamin target di perangkat
 lain. Satu peer aktif hanya memberi satu sumber pengamatan.
 
+### Kompresi checkpoint pada peer desktop
+
+Kedua alat pemulihan meminta aliran zlib dari peer. Listener menyimpan
+satu salinan terkompresi dalam memori. Versi lama tetap dapat meminta byte
+asli. Klien baru mengulang dengan format lama hanya jika permintaan awal
+mendapat HTTP 404. Panjang data masuk dan keluaran dibatasi 4 MiB terpisah.
+Klien menolak aliran terpotong, data tambahan dan isi yang tidak cocok
+dengan pin SHA-256 sebelum menyimpan cache. Cache di disk tetap berformat asli.
+
+Pengukuran ulang dengan perintah tujuh seed mati di atas, jurnal kosong,
+relay lokal, ZIP Linux x64 dan checkpoint yang sama. Batch pertama dihitung
+dari peluncuran proses. Baris awal berasal dari pengukuran ulang tanpa
+kompresi di basis #253.
+
+| Mode | Durasi per percobaan (detik) | Payload peer (byte) |
+|---|---|---|
+| Light tanpa kompresi | 12,637 | 3.697.548 |
+| Light dengan kompresi | 6,421 / 5,113 / 5,516 | 595.992 / 595.384 / 595.992 |
+| Standar dengan kompresi | 50,648 / 51,044 / 49,215 | 597.172 / 597.172 / 595.501 |
+
+Median payload Light turun 83,9%. Perhitungan ini hanya untuk pemulihan
+checkpoint hilang hingga batch pertama. Trafik setelahnya, waktu unduh ZIP
+dan performa WAN belum diukur. [Uji perangkat](MESH_FIELD.md).
+
 ## Uji dua Mac tanpa layanan pusat
 
 Gunakan dua instalasi pada commit yang sama dengan Python dan engine lokal
@@ -169,7 +193,7 @@ Uji tanpa jaringan publik dapat dijalankan dari direktori proyek.
 python3 -B -m unittest discover -s tests -p test_mesh_restore.py
 ```
 
-## Kapasitas startup baru (#68–69)
+## Kapasitas startup baru tanpa kompresi (#68–69)
 
 ```sh
 python3 scripts/startup_capacity.py --payload-bytes 3700000 --mbps 1000 --spread 86400
@@ -196,3 +220,11 @@ batas per koneksi, audit lanjutan, kuota layanan, retry, atau lalu lintas
 mining. Model mengasumsikan jalur dapat dipakai penuh. Hasil ini tidak
 membuktikan kapasitas layanan gratis atau waktu siap mining. Ukur kapasitas
 keluar relay independen sebelum merencanakan distribusi trafik.
+
+### Proyeksi dengan kompresi
+
+Dengan payload dibulatkan ke 600.000 byte, satu juta startup baru membutuhkan
+sekitar 600 GB atau rata-rata 55,6 Mbit/detik bila tersebar sehari.
+`python3 scripts/startup_capacity.py --payload-bytes 600000 --mbps 1000 --spread 60`
+menghasilkan 12.500 dari sejuta transfer dalam batas 60 detik sejak
+kedatangan masing-masing. Lonjakan serentak tetap memerlukan distribusi beban.

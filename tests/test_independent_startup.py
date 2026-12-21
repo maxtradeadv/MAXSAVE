@@ -1,4 +1,6 @@
 import base64
+import zlib
+from urllib.error import HTTPError
 import hashlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -35,9 +37,36 @@ class IndependentStartup(unittest.TestCase):
 
     def reply(self, url, route):
         offset = int(route.split("offset=")[1])
-        raw = self.fixture[offset:offset+4]
-        return dict(genesis=release.GENESIS.hex(), size=len(self.fixture), offset=offset,
+        payload = zlib.compress(self.fixture) if route.startswith(release.COMPACT) else self.fixture
+        raw = payload[offset:offset+4]
+        return dict(genesis=release.GENESIS.hex(), size=len(payload), offset=offset,
                     data=base64.b64encode(raw).decode())
+
+    def test_only_initial_404_allows_legacy_transfer(self):
+        def old(url, route):
+            if route.startswith(release.COMPACT):
+                raise HTTPError(route, 404, "legacy", {}, None)
+            return self.reply(url, route)
+        self.client.request.side_effect = old
+        self.assertTrue(release.recover_release(["old"], 16384))
+        self.assertEqual(self.cache.read_bytes(), self.fixture)
+
+        def interrupted(route):
+            if route.endswith("offset=0"):
+                return self.reply("new", route)
+            raise HTTPError(route, 404, "missing", {}, None)
+        with self.assertRaises(HTTPError):
+            release.fetch(interrupted, compact=True)
+
+    def test_bounded_single_stream_and_pin(self):
+        packed = zlib.compress(self.fixture)
+        self.assertEqual(release.unpack(packed), self.fixture)
+        for data in (packed[:-1], packed + packed, zlib.compress(b"wrong"), b"broken"):
+            with self.assertRaises(ValueError):
+                release.unpack(data)
+        with patch.object(release, "LIMIT", 32):
+            with self.assertRaisesRegex(ValueError, "boundary"):
+                release.unpack(zlib.compress(bytes(2048)))
 
     def test_failed_source_then_cache_without_network(self):
         def request(url, route):
@@ -63,8 +92,8 @@ class IndependentStartup(unittest.TestCase):
         endpoints = [str(n) for n in range(7)] + ["live"]
         self.assertTrue(release.recover_release(endpoints, 16384))
         self.assertEqual(self.cache.read_bytes(), self.fixture)
-        self.assertEqual(self.client.request.call_count, 7 + (len(self.fixture)+3)//4)
-        self.assertEqual(release.sleep.call_count, (len(self.fixture)-1)//4)
+        self.assertEqual(self.client.request.call_count, 7 + (len(zlib.compress(self.fixture))+3)//4)
+        self.assertEqual(release.sleep.call_count, (len(zlib.compress(self.fixture))-1)//4)
 
     def test_wrong_content_never_written(self):
         def request(url, route):

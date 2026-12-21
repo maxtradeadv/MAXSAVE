@@ -47,6 +47,9 @@ class Resilience(TestCase):
             client = PeerClient([url],GENESIS)
             data = release.fetch(lambda route: client.request(url, route))
             self.assertEqual(data,release.release.FILE.read_bytes())
+            packed = release.fetch(lambda route: client.request(url, route), compact=True)
+            self.assertEqual(packed, data)
+            self.assertLess(len(release.compressed(data)), len(data))
         def bad(path):
             row = release.page(path)
             row["data"] = "AAAA"+row["data"][4:]

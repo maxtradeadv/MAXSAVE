@@ -1,0 +1,62 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+
+from scripts.mesh_field import preflight, summarize
+
+
+class FieldTrial(TestCase):
+    def test_anonymous_summary(self):
+        events = ['wallet private-line', '[mesh] {"first_alignment_s": 4, "url":"private-host"}',
+                  'bg    verifikasi historis · 0/3240', '[mesh] {"first_batch_s": 8}',
+                  '[mesh] {"state":"isolated"}', '[mesh] {"recovery_s":3}',
+                  'bg    state cabang aktif cocok · blok 3240']
+        result = summarize(events)
+        self.assertNotIn("private", json.dumps(result))
+        self.assertTrue(result["audit_before_batch"])
+        self.assertEqual(result["audit_match_height"], 3240)
+        self.assertEqual(result["max_recovery_s"], 3)
+        self.assertEqual(result["isolation_events"], 1)
+        self.assertTrue(summarize(events + ["historical audit mismatch"])["audit_failed"])
+        for bad in (events + events, events[:2], events + ['[mesh] {"recovery_s":NaN}']):
+            with self.assertRaises(ValueError):
+                summarize(bad)
+
+    def test_three_desktop_targets_without_running_engine(self):
+        with TemporaryDirectory() as tmp:
+            seeds = Path(tmp) / "seeds.json"
+            seeds.write_text('["https://relay.example/api/v2/"]', encoding="utf-8")
+            for system, arch, variant in (("Darwin", "x86_64", "macos-x64"),
+                                          ("Windows", "AMD64", "windows-x64"),
+                                          ("Darwin", "arm64", None)):
+                with patch("platform.system", return_value=system), patch("platform.machine", return_value=arch), \
+                        patch("maxsave.native_release.find_archive", return_value=b"fixture") as lookup:
+                    result = preflight(seeds)
+                    self.assertEqual(result["platform"], variant)
+                    self.assertEqual(result["signed_zip"], bool(variant))
+                    self.assertEqual(lookup.called, bool(variant))
+                    self.assertFalse(result["network_tested"])
+                    self.assertEqual(result["configured_https_hosts"], 1)
+
+    def test_roadmap_register(self):
+        doc = Path(__file__).resolve().parents[1] / "docs" / "NETWORK_ROADMAP.md"
+        section = doc.read_text(encoding="utf-8").split("## Register 70 pekerjaan\n")[1].split("\n## ")[0]
+        rows = [line.strip("|").split("|") for line in section.splitlines()
+                if line.startswith("| ") and line[2].isdigit()]
+        self.assertEqual([int(row[0]) for row in rows], list(range(1, 71)))
+        for row in rows:
+            self.assertEqual(len(row), 4)
+            self.assertTrue(all(field.strip() for field in row))
+            self.assertIn(row[2].strip(), {"Kode", "Parsial", "Kajian", "Uji", "Terbuka"})
+        summary = [line.strip("|").split("|") for line in section.splitlines()
+                   if line.startswith("| ") and line.count("|") == 4 and line.split("|")[2].strip().isdigit()]
+        self.assertEqual({item[0].strip() for item in summary}, {row[2].strip() for row in rows})
+        for status, count, numbers in summary:
+            ids = []
+            for group in numbers.split(","):
+                limits = list(map(int, group.split("–")))
+                ids.extend(range(limits[0], limits[-1]+1))
+            self.assertEqual(len(ids), int(count))
+            self.assertEqual(ids, [int(r[0]) for r in rows if r[2].strip() == status.strip()])

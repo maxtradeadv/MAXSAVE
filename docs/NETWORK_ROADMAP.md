@@ -128,6 +128,18 @@ Jangan jadikan jumlah percobaan itu pengaturan produksi.
 
 ## Register 70 pekerjaan
 
+Rekap setelah PR #253 dan uji kompresi checkpoint. Setiap nomor hanya
+dihitung sekali. [Panduan lapangan](MESH_FIELD.md) mencakup iMac, Windows
+dan MacBook. Jumlah ini menunjukkan jenis bukti yang tersedia.
+
+| Status | Jumlah | Nomor |
+|---|---:|---|
+| Kode | 44 | 1–8, 10–39, 41, 43, 54–56, 64 |
+| Parsial | 16 | 40, 42, 45–53, 57–59, 67, 70 |
+| Uji | 9 | 9, 60–63, 65, 66, 68, 69 |
+| Kajian | 1 | 44 |
+
+
 Kode berarti jalur tersedia dalam lingkup yang disebut. Parsial berarti
 masih ada batas yang ditulis pada baris itu. Uji berarti bukti terbatas pada
 fixture atau simulasi. Terbuka berarti belum diterapkan. Lokasi uji Python
@@ -337,10 +349,10 @@ sebelum batch pertama. Tanpa keduanya proses gagal. Bandingkan
 belum menjamin seluruh riwayat valid. Uji ini tidak menilai distribusi
 installer, jaringan WAN, sesi operator lain atau waktu audit sampai selesai.
 
-### Bukti lanjutan setelah PR #245
+### Bukti lanjutan untuk 26 butir
 
-Kelompok berikut mencakup seluruh butir berlabel Parsial, Uji atau Kajian
-pada 866dc79. Angka 44 berlabel Kode juga belum berarti siap produksi.
+Kelompok berikut mencakup butir Parsial, Uji dan Kajian. Kode tersedia
+juga belum berarti siap produksi.
 
 | Butir | Bukti atau pekerjaan yang masih diperlukan |
 |---|---|
@@ -350,7 +362,7 @@ pada 866dc79. Angka 44 berlabel Kode juga belum berarti siap produksi.
 | 44 | Kajian state commitment terpisah sesuai PEER_RESILIENCE.md. Tidak ada perubahan konsensus. |
 | 45–49 | Evaluasi sinkronisasi WebRTC, persistensi direktori gateway, keragaman operator, cache dan resume di perangkat nyata. |
 | 50–52 | Ukur baterai, trafik, koordinasi tab dan operasi paket mandiri lintas dua origin komunitas. |
-| 53, 57–59 | Agregasi relay sukarela, kualitas data, privasi dan monitor mandiri. Pisahkan laporan H/s dari kerja terverifikasi. |
+| 53, 57–59 | Uji agregasi lokal lintas operator, kualitas data, privasi dan monitor mandiri. Pisahkan laporan H/s dari kerja terverifikasi. |
 | 68–70 | Ukur trafik startup dan sinkronisasi penuh per miner, biaya layanan gratis, puncak disk dan pertumbuhan arsip selama 7 lalu 30 hari. |
 
 Pengukuran lokal Linux x86-64, satu thread, basis 866dc79, tinggi 3.240
