@@ -19,7 +19,28 @@ export function serialProof(prove){
 
 // Hold the writer lock until all async cleanup from run() has finished.
 export async function singleMiner(locks,run){
- if(!locks?.request)return run();
+ if(!locks?.request){
+  // Best effort only: a suspended tab may not answer in time.
+  if(typeof window==="undefined"||typeof BroadcastChannel!=="function")return run();
+  let channel;
+  try{channel=new BroadcastChannel("maxsave-mobile-miner-v1");}catch{return run();}
+  try{
+   const id=crypto.getRandomValues(new Uint32Array(4)).join("-");
+   let busy=false,running=false;
+   channel.onmessage=({data})=>{
+    if(data?.busy===id)busy=true;
+    if(typeof data?.probe==="string"&&data.probe.length<=48){
+     if(running||id<data.probe)channel.postMessage({busy:data.probe});
+     else busy=true;
+    }
+   };
+   channel.postMessage({probe:id});
+   await new Promise(resolve=>setTimeout(resolve,200));
+   if(busy)throw Error("Mining sudah aktif di tab lain");
+   running=true;
+   return await run();
+  }finally{channel.close();}
+ }
  return locks.request("maxsave-mobile-miner-v1",{mode:"exclusive",ifAvailable:true},lock=>{
   if(!lock)throw Error("Mining sudah aktif di tab lain");
   return run();
@@ -41,12 +62,16 @@ export function sessionBudget(bytes){
  };
 }
 
-export async function powerPolicy(nav,signal,onLow){
+export async function powerPolicy(nav,signal,onLow,onConserve=()=>{}){
  if(typeof nav.getBattery!=="function")return;
  try{
   const battery=await nav.getBattery();
   if(signal.aborted)return;
-  const update=()=>{if(!signal.aborted&&!battery.charging&&battery.level<=.2)onLow();};
+  const update=()=>{
+   if(signal.aborted||battery.charging)return;
+   if(battery.level<=.2)onLow();
+   else if(battery.level<=.3)onConserve();
+  };
   const events=["chargingchange","levelchange"];
   for(const e of events)battery.addEventListener(e,update);
   signal.addEventListener("abort",()=>{

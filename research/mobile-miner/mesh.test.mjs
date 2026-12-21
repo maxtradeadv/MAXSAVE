@@ -46,3 +46,27 @@ test("monitor fails over without credentials and respects disabled telemetry",as
  assert.equal(await (await readReplica(routes,"/status",{},request)).text(),routes[1]+"/status");
  await assert.rejects(readReplica([],"/status",{},()=>assert.fail()),/dikonfigurasi/);
 });
+
+test("without Web Locks concurrent tabs elect one miner and release after cleanup",async()=>{
+ globalThis.window={};
+ let started=0;
+ const run=async()=>{started++;await new Promise(resolve=>setTimeout(resolve,300));};
+ try{
+  const results=await Promise.allSettled([singleMiner(null,run),singleMiner(null,run)]);
+  assert.equal(started,1);
+  assert.match(results.find(r=>r.status==="rejected").reason.message,/tab lain/);
+  assert.equal(await singleMiner(null,()=>42),42);
+ }finally{delete globalThis.window;}
+});
+
+test("discharging conserves at 30% before stopping at 20%",async()=>{
+ const battery=Object.assign(new EventTarget(),{level:.3,charging:true});
+ const ctl=new AbortController(),events=[];
+ await powerPolicy({getBattery:async()=>battery},ctl.signal,()=>events.push("stop"),()=>events.push("single"));
+ battery.charging=false;
+ battery.dispatchEvent(new Event("chargingchange"));
+ battery.level=.2;
+ battery.dispatchEvent(new Event("levelchange"));
+ ctl.abort();
+ assert.deepEqual(events,["single","stop"]);
+});

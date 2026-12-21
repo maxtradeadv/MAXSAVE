@@ -219,3 +219,17 @@ test("production mobile telemetry discards pre-sleep and crossing-sleep measurem
  cadence.finish(false);
  assert.equal(cadence.begin(),false);
 });
+
+test("slow relay cannot consume the entire delivery deadline",async t=>{
+ const key=await createIdentity(webcrypto),calls=[];
+ const timer=globalThis.setTimeout;
+ t.mock.method(globalThis,"setTimeout",(callback,ms)=>timer(callback,ms<=7500?5:ms));
+ const fetchImpl=async(url,{signal})=>{
+  calls.push(url);
+  if(calls.length===1)return new Promise((_,reject)=>signal.addEventListener("abort",()=>reject(signal.reason)));
+  return new Response(null,{status:503});
+ };
+ const accepted=await publishReport(key,1000,"Other",{crypto:webcrypto,fetchImpl,relays:["/a","/b"]});
+ assert.equal(accepted,false);
+ assert.deepEqual(calls,["/a/challenge","/b/challenge"]);
+});
