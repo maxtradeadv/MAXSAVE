@@ -82,7 +82,46 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
  const base=()=>gateways[index];
  let failedPrimaryAt=0;
  const hintKey=()=>"maxsave-relay-v1:"+genesis();
+ // Standalone packages pin their entire directory. Storage carries only
+ // timestamps and outcomes, never endpoints, sequence numbers or trust.
+ const mesh=gateways.length>1&&gateways.every(u=>u.startsWith("https://"));
+ const hosts=mesh?gateways.map(u=>new URL(u).hostname):[];
+ const recordKey=i=>"maxsave-mesh-v1:"+genesis()+":"+gateways[i];
+ function recent(i){
+  try{
+   const value=JSON.parse(health?.getItem(recordKey(i)));
+   const age=Date.now()-value?.at;
+   if(Number.isSafeInteger(value?.at)&&age>=0&&age<900000&&typeof value.ok==="boolean")return value;
+  }catch{}
+ }
+ function remember(ok){
+  if(!health)return;
+  const prior=recent(index);
+  if(prior?.ok===ok&&Date.now()-prior.at<60000)return;
+  try{health.setItem(recordKey(index),JSON.stringify({at:Date.now(),ok}));}catch{}
+ }
+ function choose(excluded){
+  const candidates=gateways.map((_,i)=>i).filter(i=>!excluded.has(i));
+  const rank=i=>{
+   const entry=recent(i);
+   return [entry?.ok===false?1:0,hosts[i]===hosts[index]?1:0,
+    entry?.ok?-entry.at:0,i];
+  };
+  return candidates.map(i=>({i,score:rank(i)})).sort((a,b)=>{
+   for(let k=0;k<a.score.length;k++){
+    if(a.score[k]!==b.score[k])return a.score[k]-b.score[k];
+   }
+   return 0;
+  })[0]?.i??index;
+ }
  async function resumeRelay(){
+  if(mesh){
+   if(recent(0)?.ok===false){
+    const next=choose(new Set([0]));
+    if(recent(next)?.ok!==false)await select(next);
+   }
+   return;
+  }
   if(!health)return;
   let hint;
   try{hint=JSON.parse(health.getItem(hintKey()));}catch{return;}
@@ -93,6 +132,7 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
   if(next>0)await select(next);
  }
  function synced(){
+  if(mesh){if(verified)remember(true);return;}
   if(!health)return;
   try{
    if(index===0)health.removeItem(hintKey());
@@ -156,10 +196,11 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
     const uncertainSubmission=!!body;
     // Read-only failover immediately tries the next untried journal in this round.
     // Never resend an uncertain write; reconcile the outbox first.
-    const next=gateways.length>1?(index+1)%gateways.length:index;
+    if(mesh&&path==="blocks"&&!body)remember(false);
+    const next=mesh?choose(attempted):gateways.length>1?(index+1)%gateways.length:index;
     if(next!==index&&!attempted.has(next)){
-     if(index===0)failedPrimaryAt=Date.now();
-     else if(health){try{health.removeItem(hintKey());}catch{}}
+     if(!mesh&&index===0)failedPrimaryAt=Date.now();
+     else if(!mesh&&health){try{health.removeItem(hintKey());}catch{}}
      const from=base();
      await select(next);
      onFailover?.(from,base(),error);
