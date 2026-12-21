@@ -191,9 +191,9 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 54 | Terpisah dari konsensus | Kode | desktop_telemetry dan mode independen |
 | 55 | Pseudonim | Kode | Identitas telemetry lokal |
 | 56 | Retensi | Kode | public-telemetry-edge.test.mjs |
-| 57 | Laporan palsu | Parsial | Tanda tangan dan kuota tidak membuktikan H/s |
-| 58 | Korelasi IP | Parsial | Telemetry off mode mandiri, peer masih melihat IP |
-| 59 | Monitor mandiri | Parsial | Monitor statis dengan fallback gateway HTTPS pilihan |
+| 57 | Laporan palsu | Parsial | Laporan valid terbaru per identitas per halaman, konflik pada waktu sama dikeluarkan. H/s tetap dilaporkan miner |
+| 58 | Korelasi IP | Parsial | Pencarian wallet dan identitas hanya ke rute pertama per layanan. Operator masih melihat IP dan alamat yang dicari |
+| 59 | Monitor mandiri | Parsial | Statistik publik memakai batas waktu per gateway dan fallback setelah validasi. Perlu uji operator nyata |
 | 60 | Tiga layanan mati | Uji | verify_mesh_startup --peer-only, pembatasan socket Python ke satu peer loopback |
 | 61 | Miner baru | Uji | Journal kosong menarik blok dari peer |
 | 62 | Banyak peer mati | Uji | relay_simulation, perbandingan anggaran retry |
@@ -377,3 +377,18 @@ selama percobaan hingga penghentian miner. Permintaan lain bisa ikut
 terhitung. Header HTTP, TLS, unduhan installer dan snapshot yang sudah
 tersedia lokal berada di luar pengukuran. Ini belum mengukur penggunaan
 layanan publik, startup dengan banyak peer, atau durasi audit penuh.
+
+### Batas monitor mandiri (57–59)
+
+Urutan konfigurasi paket penting. Gateway pertama menerima pencarian riwayat
+wallet. Relay telemetri pertama menerima pencarian perangkat dan riwayat
+identitas. Jika layanan tersebut mati, pencarian bisa gagal tanpa diteruskan
+ke operator kedua. Pengiriman laporan opt-in tetap menuju semua relay
+telemetri yang dikonfigurasi. Operator dapat melihat IP pemohon.
+
+Statistik jaringan umum dapat beralih setelah timeout, respons rusak, atau
+validasi jaringan gagal. Dengan beberapa gateway, monitor tidak meneruskan
+ETag antaroperator. Laporan perangkat dipilih per halaman setelah pemeriksaan
+tanda tangan, wallet, dan umur. Identitas yang sudah ditampilkan tidak
+dihitung lagi pada halaman berikutnya. Ini tidak mengukur daya komputasi
+secara independen atau menjamin satu identitas per perangkat fisik.
