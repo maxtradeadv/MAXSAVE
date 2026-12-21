@@ -116,6 +116,42 @@ terima yang sudah tidak terkait antrean dan cache proof di luar 10.000
 entri terbaru menurut rowid. Cache miss memicu verifikasi ulang. SQLite
 VACUUM opsional memerlukan ruang sementara. Transaksi per database
 terpisah. Jika kompaksi gagal, penghapusan yang sudah commit tetap berlaku.
+
+### Pemeliharaan terjadwal dan pengukuran
+
+Mode ini hanya berjalan sekali per pemanggilan. Tidak ada perubahan pada
+startup miner. Sesudah membuat cadangan, periksa kandidat dahulu dengan
+miner berhenti. Untuk pemeliharaan berkala, jadwalkan perintah kedua pada
+waktu miner biasanya berhenti dengan jalur absolut ke Python dan skrip.
+
+```sh
+.venv/bin/python scripts/prune_miner.py --root "$HOME/.maxsave-online" --scheduled --report
+.venv/bin/python scripts/prune_miner.py --root "$HOME/.maxsave-online" --scheduled --apply --report
+```
+
+Setiap putaran membatasi penghapusan sampai 1.000 tanda terima usang dan
+1.000 proof lama. Batas ini tidak membatasi waktu pemeriksaan integritas.
+Mode terjadwal menolak VACUUM dan memeriksa ruang kosong minimal 128 MiB
+sebelum menulis setiap database. Ruang ini bukan jaminan cukup. Jika kunci
+wallet dipegang miner, hasil apply adalah `busy` tanpa penghapusan. Jika
+terputus, ulangi putaran saat miner berhenti. SQLite dapat memerlukan akses
+tulis untuk memulihkan jurnal. Hentikan pemeliharaan jika integritas gagal.
+Jangan menghapus berkas WAL atau jurnal secara manual.
+
+Untuk tren, ambil sampel berkala dari satu direktori miner, misalnya setiap
+jam selama 7 lalu 30 hari. Perintah pertama dapat berjalan saat miner aktif
+karena hanya membaca ukuran file. Simpan keluaran per miner secara terpisah.
+
+```sh
+.venv/bin/python scripts/prune_miner.py --root "$HOME/.maxsave-online" --sample >> storage.jsonl
+.venv/bin/python scripts/storage_trend.py < storage.jsonl
+```
+
+Ringkasan menghitung selisih ukuran, puncak sampel dan ruang kosong minimum.
+Ukuran mencakup jurnal v2, cache proof dan berkas pendamping SQLite. Sampel
+tidak atomik, tidak mencakup seluruh arsip, dan dapat melewatkan puncak
+antarwaktu. Penghapusan biasanya menyisakan halaman untuk dipakai ulang.
+
 Data blok, fork, cursor, wallet dan outbox dipertahankan. lab_blocks
 masih diperlukan untuk membangun indeks ulang, menyajikan cabang dan
 audit. Jangan menghapus blok mentah berdasarkan tinggi semata.
