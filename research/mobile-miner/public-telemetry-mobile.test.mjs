@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {webcrypto} from "node:crypto";
-import {createIdentity,signReport,verifyReport,MobileReporter,TelemetryCadence,TelemetryWindow,publishReport,detectDeviceLabel} from "./public-telemetry-mobile.mjs";
+import {currentReports,publicSnapshot,readReplica,createIdentity,signReport,verifyReport,MobileReporter,TelemetryCadence,TelemetryWindow,publishReport,detectDeviceLabel} from "./public-telemetry-mobile.mjs";
 
 test("separate nonextractable identity and signed reports",async()=>{
  const key=await createIdentity(webcrypto);
@@ -232,4 +232,39 @@ test("slow relay cannot consume the entire delivery deadline",async t=>{
  const accepted=await publishReport(key,1000,"Other",{crypto:webcrypto,fetchImpl,relays:["/a","/b"]});
  assert.equal(accepted,false);
  assert.deepEqual(calls,["/a/challenge","/b/challenge"]);
+});
+
+test("newest signed wallet report wins and conflicting rates are excluded",async()=>{
+ const identity=await createIdentity(webcrypto),wallet="1".repeat(64);
+ const sign=(rate,time)=>signReport(identity,rate,time,webcrypto,"Other",wallet);
+ const older=await sign(42,900),latest=await sign(44,1000),conflict=await sign(45,1000);
+ const forged={...latest,report:{...latest.report,rate_milli_hs:9999,timestamp:1001}};
+ const read=reports=>currentReports(reports,wallet,1001,7200,webcrypto);
+ assert.deepEqual(await read([older,latest,latest,forged]),[latest]);
+ assert.deepEqual(await read([conflict,latest,older,latest]),[]);
+ assert.deepEqual(await currentReports([latest],"2".repeat(64),1001,7200,webcrypto),[]);
+});
+
+test("wallet and identity lookups do not leak to fallback replicas",async()=>{
+ for(const path of ["monitor-history?period=24h&wallet=test","/history?identity=test","/snapshot?wallet=test"]){
+  const calls=[];
+  await assert.rejects(readReplica(["https://a.example/","https://b.example/"],path,{},async(url,options)=>{
+   calls.push([url,options.credentials,options.referrerPolicy]);
+   return new Response(null,{status:503});
+  }),/503/);
+  assert.deepEqual(calls,[["https://a.example/"+path,"omit","no-referrer"]]);
+ }
+});
+
+test("public snapshot falls back after validation error and respects cancellation",async()=>{
+ const ctl=new AbortController(),calls=[];
+ const result=await publicSnapshot(["first","second"],ctl.signal,async route=>{
+  calls.push(route);
+  if(route==="first")throw Error("wrong network");
+  return 12;
+ });
+ assert.equal(result,12);
+ assert.deepEqual(calls,["first","second"]);
+ ctl.abort();
+ await assert.rejects(publicSnapshot(["first"],ctl.signal,assert.fail),{name:"AbortError"});
 });

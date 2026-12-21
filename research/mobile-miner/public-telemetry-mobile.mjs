@@ -2,6 +2,9 @@
 export const TELEMETRY_ROUTES = ["/telemetry/v1"];
 export const MONITOR_ROUTES = ["/backup/api/v2/"];
 export async function readReplica(routes,path,options,request=globalThis.fetch){
+ // Never fan a wallet or device lookup out to multiple operators.
+ const params=new URL(path,"https://monitor.invalid/").searchParams;
+ if(params.has("wallet")||params.has("identity"))routes=routes.slice(0,1);
  let failure;
  for(const route of routes){
   if(options.signal?.aborted)break;
@@ -187,4 +190,39 @@ export class MobileReporter{
     finally{clearTimeout(timeout);this.controller=null;this.cadence.finish(accepted);}
   }
   close(){this.closed=true;this.controller?.abort();}
+}
+
+// Select one signed observation per device, independent of page ordering.
+// Discard contradictory observations at the newest signed timestamp.
+export async function currentReports(reports,wallet,now,online,crypto=globalThis.crypto){
+ const latest=new Map();
+ for(const envelope of reports){
+  const r=envelope?.report;
+  if(!r||r.wallet!==wallet||!Number.isSafeInteger(r.timestamp)||
+     r.timestamp>now+300||now-r.timestamp>online||!await verifyReport(envelope,r.timestamp,crypto))continue;
+  const prior=latest.get(r.identity);
+  if(!prior||r.timestamp>prior.report.timestamp)latest.set(r.identity,{report:r,envelope});
+  else if(r.timestamp===prior.report.timestamp&&
+          (r.rate_milli_hs!==prior.report.rate_milli_hs||r.device!==prior.report.device))prior.conflict=true;
+ }
+ return [...latest.values()].filter(item=>!item.conflict).map(item=>item.envelope);
+}
+
+// Validate a complete public snapshot before accepting the route. Each attempt
+// includes reading the response body, with time reserved for later gateways.
+export async function publicSnapshot(routes,signal,load){
+ let failure;
+ for(const route of routes){
+  if(signal.aborted)throw signal.reason;
+  const controller=new AbortController();
+  const cancel=()=>controller.abort();
+  signal.addEventListener("abort",cancel,{once:true});
+  const timer=setTimeout(cancel,Math.floor(14500/routes.length));
+  try{
+   const result=await load(route,controller.signal);
+   if(!controller.signal.aborted)return result;
+  }catch(error){failure=error;}
+  finally{clearTimeout(timer);signal.removeEventListener("abort",cancel);}
+ }
+ throw failure??Error("Public snapshot unavailable");
 }

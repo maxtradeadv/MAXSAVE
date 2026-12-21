@@ -1,4 +1,4 @@
-import {verifyReport,readReplica,TELEMETRY_ROUTES,MONITOR_ROUTES} from "../public-telemetry-mobile.mjs";
+import {currentReports,publicSnapshot,verifyReport,readReplica,TELEMETRY_ROUTES,MONITOR_ROUTES} from "../public-telemetry-mobile.mjs";
 
 const GENESIS="c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389";
 const HOURS=72,RETENTION=HOURS*3600,ONLINE=2*3600,PAGE_SIZE=20;
@@ -92,22 +92,27 @@ function showStats(v,cached=false){
  }
  $("network-tip").textContent="Tinggi "+number.format(v.height)+" · tip "+v.tip.slice(0,12)+"… · "+dateTime.format(v.timestamp*1000)+" WIB";
 }
-async function refreshStats(signal){
- const headers=statsEtag?{"If-None-Match":statsEtag}:{};
- const response=await readReplica(MONITOR_ROUTES,"monitor-stats",{headers,cache:"no-store",credentials:"omit",redirect:"error",signal});
+async function readStats(route,signal){
+ const headers=MONITOR_ROUTES.length===1&&statsEtag?{"If-None-Match":statsEtag}:{};
+ const response=await readReplica([route],"monitor-stats",{headers,cache:"no-store",credentials:"omit",redirect:"error",signal});
  if(response.status===404){
-  const legacy=await readReplica(MONITOR_ROUTES,"status",{cache:"no-store",credentials:"omit",redirect:"error",signal});
+  const legacy=await readReplica([route],"status",{cache:"no-store",credentials:"omit",redirect:"error",signal});
   if(!legacy.ok)throw Error("Legacy node status HTTP "+legacy.status);
   const raw=await legacy.text();if(raw.length>8192)throw Error("Legacy node status too large");
-  statsData=legacyStats(JSON.parse(raw));statsEtag=null;
+  return {value:legacyStats(JSON.parse(raw)),etag:null};
  }else if(response.status===304){
-  if(!statsData||!statsEtag||response.headers.get("ETag")!==statsEtag)throw Error("Conditional snapshot mismatch");
+  if(!headers["If-None-Match"]||!statsData||!statsEtag||response.headers.get("ETag")!==statsEtag)throw Error("Conditional snapshot mismatch");
+  return {value:statsData,etag:statsEtag};
  }else{
   if(!response.ok)throw Error("Node statistics HTTP "+response.status);
   const raw=await response.text();if(raw.length>8192)throw Error("Node statistics too large");
   const value=JSON.parse(raw);if(!validStats(value))throw Error("Invalid node statistics");
-  statsData=value;statsEtag=response.headers.get("ETag");
+  return {value,etag:response.headers.get("ETag")};
  }
+}
+async function refreshStats(signal){
+ const {value,etag}=await publicSnapshot(MONITOR_ROUTES,signal,readStats);
+ statsData=value;statsEtag=etag;
  statsAt=Date.now();showStats(statsData,false);
  try{localStorage.setItem("maxsave-public-monitor-stats-v1",JSON.stringify({data:statsData,etag:statsEtag,at:statsAt}));}catch{}
 }
@@ -138,12 +143,7 @@ async function readReports(cursor,signal){
    typeof data.rate_milli_hs!=="string"||!/^\d{1,40}$/.test(data.rate_milli_hs)||
    !Array.isArray(data.reports)||data.reports.length>PAGE_SIZE||
    (data.next_cursor!==null&&(typeof data.next_cursor!=="string"||!/^[a-f0-9]{64}$/.test(data.next_cursor))))throw Error("Invalid public telemetry page");
-  const valid=[];
-  for(const envelope of data.reports){
-   const stamp=envelope?.report?.timestamp;
-   if(!Number.isSafeInteger(stamp)||stamp>now+300||now-stamp>ONLINE||(wallet&&envelope?.report?.wallet!==wallet)||!await verifyReport(envelope,stamp))continue;
-   valid.push(envelope);
-  }
+  const valid=await currentReports(data.reports,wallet,now,ONLINE);
   if(data.next_cursor!==null&&data.next_cursor<=(cursor||""))throw Error("Invalid cursor");
   return {data,valid:valid.filter(({report:r})=>{
    if(seen.has(r.identity))return false;
