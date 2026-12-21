@@ -306,3 +306,54 @@ dan kerja kumulatif setelah pemulihan. Ukur pemakaian data per miner
 terpisah dari simulasi inventory #69. Hasil simulasi tidak menjamin
 kapasitas relay gratis. Lihat juga [operasi arsip](ARCHIVE_OPERATIONS.md)
 dan [integrasi Exchange Kit](../research/exchange/SDK.md).
+
+### Uji startup dari jurnal kosong (#61)
+
+Di Linux atau macOS x86-64, sediakan ZIP engine resmi yang cocok dengan
+manifest. Dari akar repo, jalankan di luar wallet produksi dengan dependensi
+requirements-online.txt. Ganti ZIP dengan path lokal yang sesuai.
+
+```sh
+python -B scripts/verify_mesh_startup.py --archive ZIP --light
+python -B scripts/verify_mesh_startup.py --archive ZIP
+```
+
+Setiap perintah memakai home sementara, satu peer loopback berisi snapshot
+rilis, dan alamat acak sekali pakai. Jalankan bergantian. Mode standar
+membutuhkan beberapa GiB RAM. Batas tunggu batch default 240 detik.
+Hanya proses miner uji yang dihentikan setelah batch pertama teramati.
+
+Timer launcher dimulai setelah penyiapan peer serta ZIP lokal. Uji meminta
+keselarasan dengan peer dan pesan awal audit historis pada tinggi snapshot
+sebelum batch pertama. Tanpa keduanya proses gagal. Bandingkan
+`within_60s` secara terpisah dari status keluar. Audit yang baru dimulai
+belum menjamin seluruh riwayat valid. Uji ini tidak menilai distribusi
+installer, jaringan WAN, sesi operator lain atau waktu audit sampai selesai.
+
+### Bukti lanjutan setelah PR #245
+
+Kelompok berikut mencakup seluruh butir berlabel Parsial, Uji atau Kajian
+pada 866dc79. Angka 44 berlabel Kode juga belum berarti siap produksi.
+
+| Butir | Bukti atau pekerjaan yang masih diperlukan |
+|---|---|
+| 9, 60, 61 | Bootstrap dua mesin dengan operator terpisah, tanpa iMac resmi, Cloudflare atau GitHub. Catat waktu startup, sumber seed, dan hasil audit penuh. |
+| 62, 63, 65 | Ukur pemulihan koneksi dan keselarasan setelah partisi pada jaringan uji terpisah. Bedakan operator dari kelompok subnet. |
+| 40, 42, 66, 67 | Verifikasi retensi, pemulihan salinan, pemutusan daya pada media uji dan interupsi setiap penulis data. |
+| 44 | Kajian state commitment terpisah sesuai PEER_RESILIENCE.md. Tidak ada perubahan konsensus. |
+| 45–49 | Evaluasi sinkronisasi WebRTC, persistensi direktori gateway, keragaman operator, cache dan resume di perangkat nyata. |
+| 50–52 | Ukur baterai, trafik, koordinasi tab dan operasi paket mandiri lintas dua origin komunitas. |
+| 53, 57–59 | Agregasi relay sukarela, kualitas data, privasi dan monitor mandiri. Pisahkan laporan H/s dari kerja terverifikasi. |
+| 68–70 | Ukur trafik startup dan sinkronisasi penuh per miner, biaya layanan gratis, puncak disk dan pertumbuhan arsip selama 7 lalu 30 hari. |
+
+Pengukuran lokal Linux x86-64, satu thread, basis 866dc79, tinggi 3.240
+dan 3.386 frame. Satu pengulangan per mode dengan pemeriksaan tanda audit.
+
+| Mode | Tip selaras | Batch pertama selesai | Audit mulai | ≤60 detik |
+|---|---:|---:|---|---|
+| Ringan | 49,493 dtk | 54,446 dtk | Ya | Ya |
+| Standar | 48,209 dtk | 102,192 dtk | Ya | Tidak |
+
+Sebagian pengukuran berbagi CPU dengan tes lain. Jangan mengekstrapolasi
+hasil ke perangkat pengguna. Ukur keduanya lagi di perangkat target dengan
+beban terkendali. Mode ringan tersedia lewat `--light` dan tetap opsional.
