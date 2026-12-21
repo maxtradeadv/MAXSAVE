@@ -200,3 +200,18 @@ os._exit(72)
         with self.assertRaisesRegex(ValueError,"quarantined"):
             self.call("export")
         self.assertFalse(list(self.public.iterdir()))
+
+
+class StorageSampleTests(unittest.TestCase):
+    def test_nested_files_and_sqlite_sidecars(self):
+        from scripts.verify_archive_guard import storage_sample
+        with TemporaryDirectory() as tmp:
+            root, guard_dir, replica = [Path(tmp)/name for name in ("root", "guard", "public")]
+            for folder in (root, guard_dir, replica):
+                folder.mkdir()
+            (root/"db").write_bytes(b"abcd")
+            (root/"db-wal").write_bytes(b"xy")
+            (replica/"nested").mkdir()
+            (replica/"nested"/"file").write_bytes(b"abc")
+            self.assertEqual(storage_sample(60, root, guard_dir, replica),
+                             dict(height=60, local_bytes=6, guard_bytes=0, replica_bytes=3))
