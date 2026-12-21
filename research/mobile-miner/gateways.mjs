@@ -148,6 +148,14 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
   return true;
  }
 
+ function checkPage(page,after,limit){
+  if(mesh&&(!Array.isArray(page?.blocks)||page.blocks.length>limit||
+     page.blocks.some((row,i)=>!Number.isSafeInteger(row?.seq)||row.seq!==after+i+1))){
+   // Discard the entire page before any frame advances the journal cursor.
+   throw new SyntaxError("Invalid mesh journal page");
+  }
+  return page;
+ }
  async function api(path,body,{retry=true}={}){
   let delay=1000;
   const attempted=new Set();
@@ -172,7 +180,7 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
      check();
      // Only the boundary was checked. Pass its suffix to normal frame validation.
      if(tail?.base===base()&&tail.after===cursor()&&Array.isArray(tail.blocks)&&
-        tail.blocks.length>0&&tail.blocks.length<8)return {blocks:tail.blocks};
+        tail.blocks.length>0&&tail.blocks.length<8)return checkPage({blocks:tail.blocks},tail.after,7);
      timer=setTimeout(abort,timeout);
     }
     const reading=path==="blocks"&&!body;
@@ -184,6 +192,7 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
      markVerified:()=>{verified=true;},
      budget,announceBackup:()=>{if(gateways.length===1)gateways.push("/backup/api/v2/");},
     });
+    if(reading)checkPage(result,after,bulk?60:8);
     if(reading&&result?.blocks?.length>(bulk?60:8))throw Error("Invalid relay page");
     return result;
    }catch(error){

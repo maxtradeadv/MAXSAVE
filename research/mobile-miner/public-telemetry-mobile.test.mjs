@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {webcrypto} from "node:crypto";
-import {currentReports,publicSnapshot,readReplica,createIdentity,signReport,verifyReport,MobileReporter,TelemetryCadence,TelemetryWindow,publishReport,detectDeviceLabel} from "./public-telemetry-mobile.mjs";
+import {combineSnapshots,currentReports,publicSnapshot,readReplica,createIdentity,signReport,verifyReport,MobileReporter,TelemetryCadence,TelemetryWindow,publishReport,detectDeviceLabel} from "./public-telemetry-mobile.mjs";
 
 test("separate nonextractable identity and signed reports",async()=>{
  const key=await createIdentity(webcrypto);
@@ -267,4 +267,22 @@ test("public snapshot falls back after validation error and respects cancellatio
  assert.deepEqual(calls,["first","second"]);
  ctl.abort();
  await assert.rejects(publicSnapshot(["first"],ctl.signal,assert.fail),{name:"AbortError"});
+});
+
+test("local telemetry union deduplicates across relays and ignores unsigned totals",async()=>{
+ const a=await createIdentity(webcrypto),b=await createIdentity(webcrypto),wallet="a".repeat(64);
+ const sign=(key,rate)=>signReport(key,rate,10000,webcrypto,"Other",wallet);
+ const first=await sign(a,10),second=await sign(b,20);
+ const page=(reports,extra={})=>JSON.stringify({schema:1,genesis:first.report.genesis,
+  source:"miner-reported",ledger_authority:false,retention_seconds:259200,wallet,reports,
+  next_cursor:null,rate_milli_hs:"987654321",...extra});
+ const read=pages=>combineSnapshots(pages,10000,webcrypto);
+ const union=await read([page([first]),page([first,second],{next_cursor:wallet})]);
+ assert.equal(union.valid_identities,2);
+ assert.equal(union.rate_milli_hs,"30");
+ assert.equal(union.more_pages_advertised,true);
+ const dispute=await read([page([first,second]),page([await sign(a,99)])]);
+ assert.equal(dispute.rate_milli_hs,"20");
+ await assert.rejects(read([page([first]),page([],{wallet:"b".repeat(64)})]));
+ await assert.rejects(read(Array(5).fill(page([]))));
 });
