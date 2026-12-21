@@ -55,3 +55,30 @@ Tanpa --archive, skrip mencari ZIP bertanda tangan di akar paket, checkout MAXSA
 Dua jurnal dan dua proses RandomX berjalan di satu mesin. Node B mengambil blok dari A melalui HTTP loopback dan memverifikasi ulang. Kedua node memakai genesis acak yang sama, target uji mudah, kunci Ed25519 sementara dan dana uji. SDK menahan kredit saat tip berbeda, menunggu dua konfirmasi dan memeriksa saldo. Relay benar-benar berhenti, lalu pengujian menyimulasikan hilangnya respons setelah relay menerima transaksi. Pengiriman ulang harus menghasilkan satu pembayaran dan satu reservasi. Hasil akhir berupa 70 atom masuk, 40 keluar, 30 tersisa. Tinggi dan tip bervariasi.
 
 Ini menguji pemulihan koneksi dan pembukuan lokal. Kedua node tetap berbagi mesin dan satu sumber blok. Pengujian ini tidak mengukur independensi operator, memvalidasi mainnet, atau menguji pengelolaan kunci produksi.
+
+## Jalur koneksi dari Coin ke operator
+
+Bagian `#exchange-kit` di [PWA Coin](https://coin.maxsave.workers.dev/#exchange-kit)
+menyediakan perintah, tautan SDK dan sumber. Operasi bursa dijalankan
+oleh aplikasi operator. Setelah checkout, dependensi dan ZIP resmi tersedia
+lokal, demo dua node dapat dijalankan tanpa layanan Coin atau akun developer.
+
+1. [two_nodes.py](two_nodes.py) memeriksa ZIP melalui manifest bertanda tangan,
+   membuat genesis uji sementara, dua jurnal SQLite dan dua proses RandomX.
+   PeerService mendengarkan di loopback pada port sementara di bawah `/api/v2/`.
+2. [Exchange.sync](sdk.py) membandingkan jurnal utama dan saksi. Aplikasi
+   operator harus menyediakan jurnal yang telah divalidasi. Jalankan sinkronisasi
+   lagi setelah perubahan tip. Bila status tidak synced, tahan operasi.
+3. Untuk penarikan uji, reserve mencatat permintaan dan approve memeriksa
+   transaksi bertanda tangan. submit memakai peer yang disediakan operator.
+   [PeerClient.publish_package](../../engine-v2/peer_v2.py) memanggil
+   [broadcast](../../maxsave/public_mempool.py) melalui POST relatif
+   `mempool`. Pengakuan relay menghasilkan sent. Periksa status permintaan
+   yang sama setelah gangguan agar tidak membuat penarikan kedua.
+4. Sync membaca inklusi dari jurnal dan menetapkan included atau settled
+   sesuai kedalaman. Jika reorganisasi memicu hold, hentikan otomatisasi
+   dan rekonsiliasi manual. Jangan mengkredit dari respons relay.
+
+Dua proses lokal menguji interoperabilitas. Untuk penggunaan pihak ketiga
+di testnet, operator perlu memverifikasi independensi sumber dan menyediakan
+cadangan data sendiri. Demo tidak menguji layanan bursa publik.

@@ -1,12 +1,13 @@
 """Verify two archive checkpoints with real historical RandomX proofs in a temporary directory."""
 import argparse
+import json
 import base64
 from contextlib import closing, contextmanager
 from multiprocessing import get_context
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
-from time import time
+from time import monotonic, time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT/"engine-v2")]
@@ -54,7 +55,17 @@ def replica(public):
             process.join()
 
 
-def verify(native):
+def storage_sample(height, root, guard, public):
+    """Logical bytes in the isolated rehearsal, including open SQLite sidecars."""
+    def size(directory):
+        return sum(p.stat().st_size for p in directory.rglob("*")
+                   if not p.is_symlink() and p.is_file())
+
+    return dict(height=height, local_bytes=size(root), guard_bytes=size(guard),
+                replica_bytes=size(public))
+
+
+def verify(native, measure=False):
     release = read_release(GENESIS)
     rows = {row[0]: (row[1], frame) for row, frame in zip(release["entries"], release["frames"])}
     tip, frames = release["tip"], []
@@ -83,13 +94,21 @@ def verify(native):
                 if replicate_once(root,native,folder,public,1) != i:
                     raise ValueError("unexpected checkpoint height")
                 receipt = store.db.execute("SELECT data FROM last_receipt WHERE id=1").fetchone()[0]
+                started = monotonic()
                 restored = ledger_snapshot.fetch(client,url,*auth,receipt,backend)
+                restore_seconds = monotonic() - started
                 if restored.tip != chain.tip or commitment(restored) != commitment(chain):
                     raise ValueError("restored tip mismatch")
+                if measure:
+                    sample = storage_sample(i, root, folder, public)
+                    sample["restore_s"] = round(restore_seconds, 4)
+                    print(json.dumps(sample), flush=True)
                 print("RandomX replica verified",i,restored.tip.hex(),flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--native",required=True,type=Path)
-    verify(parser.parse_args().native.resolve())
+    parser.add_argument("--measure", action="store_true", help="Report temporary storage and fetch time at each verified boundary")
+    args = parser.parse_args()
+    verify(args.native.resolve(), args.measure)

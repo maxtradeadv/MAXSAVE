@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 from scripts import mesh_release as release
 from scripts.desktop_mesh import DesktopMesh
 from scripts.peer_listener import Listener
-from scripts.mesh_health import condition, select_routes
+from scripts.mesh_health import MeshMetrics, condition, select_routes
 from scripts.state_commitment import commitment
 from peer_policy import Policy
 from peer_v2 import PeerClient
@@ -134,6 +134,8 @@ class Resilience(TestCase):
             with serve(b) as url:
                 c=DesktopMesh([url],GENESIS,timeout=2)
                 self.addCleanup(c.close)
+                events = []
+                c.metrics = MeshMetrics(c.clock(), events.append)
                 with patch.object(c.sessions,"request",side_effect=TimeoutError):
                     self.assertFalse(c.sync(a,now))
                     self.assertEqual(c.health,"isolated")
@@ -141,6 +143,9 @@ class Resilience(TestCase):
                 self.assertTrue(c.sync(a,now))
                 self.assertEqual(a.chain.tip,b.chain.tip)
                 self.assertIn(old,a.chain.entries)
+                self.assertEqual(events[0]["state"], "isolated")
+                self.assertEqual(events[-1]["matching"], 1)
+                self.assertIn("first_alignment_s", events[-1])
                 tips={"one":old,"two":a.chain.tip}
                 groups={"one":1,"two":2}
                 self.assertEqual(condition(a.chain,tips,groups,False),"fork")

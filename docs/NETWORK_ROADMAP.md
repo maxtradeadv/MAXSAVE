@@ -274,3 +274,35 @@ Tambahkan `--rtc-audit` saat membuat paket mandiri untuk mengaktifkan API konsol
 4. Lihat `maxsaveAudit.status()` pada B setelah satu putaran mining. Gunakan `maxsaveAudit.cancel()` untuk membatalkan koneksi. Stop mining menutup koneksi.
 
 Status sent hanya menandai penerimaan byte. Hasil id, height dan known berasal dari pemeriksaan lokal di salinan chain. Blok yang sudah dikenal menggunakan validasi sebelumnya. Status unverified juga bisa berarti induk belum tersedia. Pengujian satu blok tidak menetapkan tip jaringan atau independensi peer. Tidak ada perubahan cursor, saldo, outbox atau checkpoint dari jalur ini.
+
+### Pengukuran startup dan pemulihan desktop (#20, #23, #34, #61, #63–65)
+
+Tambahkan `--mesh-metrics` pada perintah `scripts/mesh_miner.py` dengan
+peer independen yang sudah dikonfigurasi. Mesin membutuhkan ZIP resmi
+terverifikasi dan alamat awal yang dapat dijangkau. Tidak ada perubahan
+aturan pemilihan rantai. Hanya baris `[mesh]` yang berupa JSON agregat
+tanpa alamat atau identitas. Log lain bisa memuat alamat peer.
+
+- `first_batch_s` dihitung sejak masuk launcher hingga batch pertama yang
+  selesai dengan jumlah percobaan positif. `within_60s` membandingkannya
+  dengan 60 detik. Ini mencakup persiapan engine, tetapi tidak termasuk
+  pengunduhan paket sebelum peluncuran. Catat startup gagal atau tanpa
+  batch sebagai percobaan tidak selesai. Pisahkan jurnal kosong dan resume.
+- `first_alignment_s` menandai observasi limited atau diverse pertama.
+  `recovery_s` mengukur waktu dari observasi pertama isolated, stalled
+  atau fork setelah keselarasan hingga kembali limited atau diverse.
+  Resolusi dipengaruhi interval polling. Limited masih bisa satu jalur.
+  Kedua waktu ini tidak menyatakan audit historis telah selesai.
+- Pada perubahan status atau hitungan, `verified` menghitung tip peer utama
+  tercatat, `matching` yang sama dengan tip lokal, `unknown` yang cocok tanpa
+  kelompok, `groups` kelompok unik yang cocok dan diketahui, `asn_groups`
+  bagian yang dipetakan melalui ASN lokal. Subnet berbeda bisa dimiliki
+  satu operator. Periksa operator dan asal data ASN secara terpisah.
+
+Untuk penerimaan lapangan, catat versi paket, perangkat, jaringan, jumlah
+blok tertinggal, waktu batch pertama dan progres audit sampai selesai.
+Bandingkan dua operator fisik tanpa akses ke layanan resmi. Periksa tip
+dan kerja kumulatif setelah pemulihan. Ukur pemakaian data per miner
+terpisah dari simulasi inventory #69. Hasil simulasi tidak menjamin
+kapasitas relay gratis. Lihat juga [operasi arsip](ARCHIVE_OPERATIONS.md)
+dan [integrasi Exchange Kit](../research/exchange/SDK.md).

@@ -273,3 +273,34 @@ di sekitar commit. Uji segmen menggunakan batas kecil dan memerlukan zstandard.
 Perintah kedua memverifikasi 120 blok historis dengan RandomX, mengekspor
 checkpoint 60 dan 120, lalu membandingkan tip pemulihan pada masing-masing
 batas. Kedua perintah tidak memerlukan data iMac atau akses internet.
+
+### Pemeriksaan wajib CI untuk pemulihan arsip
+
+Setelah suite standar, CI Linux Python 3.12 menjalankan empat tes wajib
+untuk replikasi segmen, pergantian sumber, retensi dan kelanjutan unduhan.
+Dari direktori utama repositori dengan virtual environment aktif, jalankan
+
+```sh
+python -m pip install --only-binary=:all: -r requirements-rolling.txt
+python -B -m scripts.check_archive_tests
+```
+
+Tahap ini gagal jika tes wajib hilang, dilewati, atau ditandai sebagai
+kegagalan yang diharapkan. Perbarui daftar REQUIRED bila nama tes berubah.
+Uji ini memakai data sementara. Verifikasi RandomX dan pemulihan pada
+volume fisik terpisah tetap perlu dilakukan secara mandiri.
+
+### Sampel pertumbuhan lokal (#70)
+
+Dengan engine resmi terverifikasi, jalankan dari akar repositori.
+
+```sh
+python -B scripts/verify_archive_guard.py --native ./maxsave-rx-light --measure
+```
+
+Sesudah tip dan state cocok di tinggi 60 dan 120, setiap baris JSON
+melaporkan ukuran logis berkas di direktori kerja lokal, guard dan replika
+sementara, termasuk berkas pendamping SQLite. `restore_s` mengukur panggilan
+fetch snapshot lewat loopback. Angka ini tidak mencakup startup miner atau
+replay seluruh riwayat. Dua sampel pendek belum mengukur puncak penggunaan
+disk, retensi jangka panjang, atau konsumsi pada batas segmen 10.000 blok.

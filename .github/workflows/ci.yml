@@ -56,6 +56,11 @@ jobs:
               print(f"::error::{test.id()}: {detail}")
           sys.exit(not result.wasSuccessful())
           PY
+      - name: Require archive recovery tests without skips
+        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
+        run: |
+          python -m pip install --only-binary=:all: -r requirements-rolling.txt
+          python -B -m scripts.check_archive_tests
       - name: Test offline exchange accounting and signing
         run: python -B -m unittest discover -s research/exchange -v
       - name: Test incremental monitoring index
