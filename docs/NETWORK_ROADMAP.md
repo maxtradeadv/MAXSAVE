@@ -174,9 +174,9 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 37 | Segmen 10.000 | Kode | rolling_exchange, belum batas nyata |
 | 38 | Multi-sumber | Kode | mesh_restore bergilir per rentang, fallback sumber tunggal dan batas terverifikasi |
 | 39 | Audit latar | Kode | rolling_audit dan restart MacBook |
-| 40 | Pruning | Parsial | archive_operations, kebijakan otomatis terbatas |
+| 40 | Pruning | Parsial | prune_miner --scheduled membatasi 1.000 baris per tabel. Penjadwalan oleh operator |
 | 41 | Rollback | Kode | Guard eksternal memeriksa checkpoint sebelum replikasi selama volume tetap utuh |
-| 42 | Listrik mati | Parsial | Uji crash proses sebelum dan sesudah commit guard, belum uji daya fisik |
+| 42 | Listrik mati | Parsial | Uji crash proses pada guard serta pemangkasan jurnal dan cache, belum uji daya fisik |
 | 43 | Replika arsip | Kode | watch-replica dan uji RandomX dua proses melalui loopback |
 | 44 | State commitment | Kajian | Vektor Python dan browser di luar konsensus |
 | 45 | WebRTC | Parsial | Audit manual satu blok via RTCDataChannel pada paket mandiri, tanpa sinkronisasi otomatis |
@@ -201,10 +201,10 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 64 | Isolasi | Kode | Deteksi kehilangan jalur dan pemicu pencarian ulang di mesh desktop |
 | 65 | Partisi | Uji | Simulasi pemulihan cabang menurut kerja setelah partisi |
 | 66 | Korupsi | Uji | ledger_snapshot, miner_progress dan rolling_exchange |
-| 67 | Mati saat simpan | Parsial | Crash SQLite pada guard dan interupsi publikasi diuji, belum semua penulis |
+| 67 | Mati saat simpan | Parsial | Crash guard, publikasi dan pemangkasan di antara dua commit diuji, belum semua penulis |
 | 68 | Startup massal | Uji | Distribusi waktu mulai sintetis |
 | 69 | 10 ribu sampai sejuta | Uji | relay_simulation, hanya penyebaran inventory |
-| 70 | Pertumbuhan | Parsial | journal_growth, belum soak test multi-tahun |
+| 70 | Pertumbuhan | Parsial | storage_trend dan journal_growth, perlu sampel nyata 7 dan 30 hari serta uji jangka panjang |
 
 ## Pengukuran lokal yang dapat diulang
 
