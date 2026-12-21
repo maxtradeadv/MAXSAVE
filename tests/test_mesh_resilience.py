@@ -230,3 +230,43 @@ class Resilience(TestCase):
                 metrics.observe(tick, state, tip, tips, groups)
         self.assertEqual([e["state"] for e in events], ["limited", "isolated", "diverse"])
         self.assertEqual(events[-1]["recovery_s"], 6)
+
+    def test_two_listeners_share_ranges_but_prove_separate_boundaries(self):
+        snapshot = release.release.read_release(GENESIS)
+        count = len(snapshot["frames"])
+        with journal(self.root/"first") as a, journal(self.root/"second") as b, ResearchJournal(
+                self.root/"dst", GENESIS, online_node.GENESIS_TIME, online_node.INITIAL_TARGET,
+                oracle, pow_limit=online_node.POW_LIMIT, disk_index=True,
+                checkpoint=(bytes(32), bytes(32))) as dest:
+            for source in (a, b):
+                self.assertTrue(release.release.install(source, snapshot))
+            with serve(a) as first, serve(b) as second:
+                client = PeerClient([first, second], GENESIS)
+                with patch.object(client, "request", wraps=client.request) as requests:
+                    data = release.fetch_sources(client.urls, client.request)
+                self.assertEqual(data, release.public_bytes())
+                self.assertEqual({call.args[0] for call in requests.call_args_list}, {first, second})
+                mesh = DesktopMesh([first, second], GENESIS, timeout=5)
+                try:
+                    self.assertTrue(mesh.sync(dest, int(time()), only=first))
+                    self.assertEqual(mesh.cursors[first], count)
+                    self.assertEqual(mesh.cursors[second], 0)
+                    status = mesh.request(second, "status")
+                    original = mesh.request
+                    def damaged(url, route):
+                        row = original(url, route)
+                        if route.startswith("blocks?"):
+                            row["blocks"][0]["data"] = ""
+                        return row
+                    with patch.object(mesh, "request", side_effect=damaged):
+                        mesh.prepare_verified_gateway(dest, second, status)
+                    self.assertEqual(mesh.cursors[second], 0)
+                    self.assertIsNone(dest.load_peer_progress(second))
+                    with patch.object(mesh, "request", wraps=original) as calls:
+                        self.assertTrue(mesh.sync(dest, int(time()), only=second))
+                    routes = [c.args[1] for c in calls.call_args_list if c.args[1].startswith("blocks?")]
+                    self.assertEqual(routes[0], "blocks?after="+str(count-1))
+                    self.assertEqual(mesh.cursors[second], count)
+                    self.assertEqual(dest.chain.tip, a.chain.tip)
+                finally:
+                    mesh.close()

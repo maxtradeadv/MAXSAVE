@@ -182,7 +182,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 33 | Prioritas blok | Kode | Pool pengiriman terpisah, cadangan slot blok dan urutan ancestor |
 | 34 | Hashrate efektif | Kode | profile_miner, target 90% belum terukur |
 | 35 | Checkpoint 60 | Kode | rolling_audit |
-| 36 | Berbagi snapshot | Kode | Bootstrap jurnal kosong dari snapshot rilis terikat hash, transfer via peer |
+| 36 | Berbagi snapshot | Kode | Pemulihan potongan terkompresi bergiliran dengan pin rilis dan pemeriksaan batas per peer |
 | 37 | Segmen 10.000 | Kode | rolling_exchange, belum batas nyata |
 | 38 | Multi-sumber | Kode | mesh_restore bergilir per rentang, fallback sumber tunggal dan batas terverifikasi |
 | 39 | Audit latar | Kode | rolling_audit dan restart MacBook |
@@ -206,7 +206,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 57 | Laporan palsu | Parsial | Laporan valid terbaru per identitas per halaman, konflik pada waktu sama dikeluarkan. H/s tetap dilaporkan miner |
 | 58 | Korelasi IP | Parsial | Pencarian wallet dan identitas hanya ke rute pertama per layanan. Operator masih melihat IP dan alamat yang dicari |
 | 59 | Monitor mandiri | Parsial | Statistik publik memakai batas waktu per gateway dan fallback setelah validasi. Perlu uji operator nyata |
-| 60 | Tiga layanan mati | Uji | verify_mesh_startup --peer-only, socket Python dibatasi ke port uji lokal, satu peer aktif |
+| 60 | Tiga layanan mati | Uji | verify_mesh_startup --peer-only, socket Python dibatasi ke port uji lokal, satu atau dua peer aktif |
 | 61 | Miner baru | Uji | Jurnal kosong, ukur waktu dari launcher sampai batch pertama di OFFLINE_RECOVERY.md |
 | 62 | Banyak peer mati | Uji | Tujuh seed loopback menolak koneksi sebelum seed aktif. Timeout WAN belum diukur |
 | 63 | Banyak identitas | Uji | Uji rotasi alias dengan dan tanpa anchor, grup teramati tidak menjamin operator berbeda |

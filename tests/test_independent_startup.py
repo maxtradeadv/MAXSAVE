@@ -124,3 +124,75 @@ class IndependentStartup(unittest.TestCase):
                             ("socket.sendto", (None, ("192.0.2.1", 7777)))]:
             with self.assertRaises(PermissionError):
                 check_target(event, args, 7777)
+
+    def test_complementary_sources_without_restarting(self):
+        calls = []
+        def read(url, route):
+            offset = int(route.split("offset=")[1])
+            calls.append((url, offset))
+            if (offset // 4) % 2 != {"a": 0, "b": 1}[url]:
+                raise TimeoutError()
+            return self.reply(url, route)
+        self.assertEqual(release.fetch_sources(["a", "a", "b"], read), self.fixture)
+        self.assertEqual(calls, [("a", 0), ("b", 4), ("a", 8), ("b", 12)])
+
+    def test_timeout_retries_same_range_and_preserves_pacing(self):
+        calls = []
+        def read(url, route):
+            offset = int(route.split("offset=")[1])
+            calls.append((url, offset))
+            if url == "b":
+                raise TimeoutError()
+            return self.reply(url, route)
+        self.client.request.side_effect = read
+        self.assertTrue(release.recover_release(["a", "b"], 16384))
+        self.assertEqual(calls, [("a", 0), ("b", 4), ("a", 4), ("a", 8), ("a", 12)])
+        self.assertEqual(release.sleep.call_count, len(calls)-1)
+
+    def test_mixed_corruption_restarts_single_source(self):
+        calls = []
+        def read(url, route):
+            row = self.reply(url, route)
+            calls.append((url, row["offset"]))
+            if url == "b" and row["offset"] == 4:
+                row["data"] = base64.b64encode(b"xxxx").decode()
+            return row
+        self.assertEqual(release.fetch_sources(["a", "b"], read), self.fixture)
+        self.assertEqual(calls[-4:], [("a", i) for i in (0, 4, 8, 12)])
+
+    def test_malformed_range_ignored_and_no_partial_cache(self):
+        def read(url, route):
+            row = self.reply(url, route)
+            if url == "a" and row["offset"] == 0:
+                return row
+            return dict(row, offset=0 if row["offset"] else 4)
+        self.client.request.side_effect = read
+        with self.assertRaisesRegex(ValueError, "pinned release"):
+            release.recover_release(["a", "b"], 1048576)
+        self.assertFalse(self.cache.exists())
+        self.assertLessEqual(self.client.request.call_count, 6)
+
+    def test_late_legacy_peer_restarts_without_splicing_encodings(self):
+        calls = []
+        def read(url, route):
+            offset = int(route.split("offset=")[1])
+            compact = route.startswith(release.COMPACT)
+            calls.append((url, compact, offset))
+            if url == "legacy" and compact:
+                raise HTTPError(route, 404, "legacy", {}, None)
+            if url == "new" and offset:
+                raise TimeoutError()
+            return self.reply(url, route)
+        self.assertEqual(release.fetch_sources(["new", "legacy"], read), self.fixture)
+        self.assertEqual(calls, [("new", True, 0), ("legacy", True, 4), ("new", True, 4),
+                                 ("legacy", True, 0), ("legacy", False, 0), ("legacy", False, 4)])
+
+    def test_incompatible_encoders_restart_from_one_peer(self):
+        def read(url, route):
+            row = self.reply(url, route)
+            if url == "a":
+                if row["offset"]:
+                    raise TimeoutError()
+                row["size"] += 1
+            return row
+        self.assertEqual(release.fetch_sources(["a", "b"], read), self.fixture)
