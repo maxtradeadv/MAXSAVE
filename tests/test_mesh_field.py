@@ -124,3 +124,31 @@ class FieldTrial(TestCase):
         self.assertEqual(row["audit_profile"]["audit_match_height"], 3240)
         self.assertNotIn("private", json.dumps(row))
         self.assertNotIn("audit_profile", summarize(lines + ["validasi gagal · mismatch"]))
+
+
+class PostAuditTest(TestCase):
+    def setup_comparison(self):
+        from scripts.mesh_field import AuditProfile, PostAudit
+        data = AuditProfile(10)
+        data.receive('verifikasi historis · 0/10')
+        data.receive(self.window(90))
+        data.receive('state cabang aktif cocok · blok 10')
+        return PostAudit(data)
+
+    def window(self, attempts):
+        return '[mesh] ' + json.dumps(dict(profile_s=60, hash_s=59, attempts=attempts))
+
+    def test_skip_crossing_and_use_elapsed(self):
+        sample = self.setup_comparison()
+        self.assertIsNone(sample.receive('[mesh] {"peers": 2}'))
+        self.assertIsNone(sample.receive(self.window(9000)))
+        for _ in range(4):
+            self.assertIsNone(sample.receive(self.window(100)))
+        result = sample.receive(self.window(100))
+        self.assertEqual(result['throughput_ratio'], .9)
+        self.assertTrue(result['throughput_ge_90'])
+        self.assertEqual(result['post_attempts'], 500)
+
+    def test_reject_restart(self):
+        with self.assertRaises(RuntimeError):
+            self.setup_comparison().receive('bg    verifikasi historis · 10/20')

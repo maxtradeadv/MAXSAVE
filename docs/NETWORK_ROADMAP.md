@@ -128,7 +128,7 @@ Jangan jadikan jumlah percobaan itu pengaturan produksi.
 
 ## Register 70 pekerjaan
 
-Rekap setelah PR #253 dan uji kompresi checkpoint. Setiap nomor hanya
+Rekap bukti implementasi dan pengujian. Setiap nomor hanya
 dihitung sekali. [Panduan lapangan](MESH_FIELD.md) mencakup iMac, Windows
 dan MacBook. Jumlah ini menunjukkan jenis bukti yang tersedia.
 
@@ -186,7 +186,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 37 | Segmen 10.000 | Kode | rolling_exchange, belum batas nyata |
 | 38 | Multi-sumber | Kode | mesh_restore bergilir per rentang, fallback sumber tunggal dan batas terverifikasi |
 | 39 | Audit latar | Kode | rolling_audit dan restart MacBook |
-| 40 | Pruning | Parsial | prune_miner --scheduled membatasi 1.000 baris per tabel. Penjadwalan oleh operator |
+| 40 | Pruning | Parsial | prune_miner --scheduled membatasi 1.000 baris per tabel. Jadwal opsional --days 7 atau 30 |
 | 41 | Rollback | Kode | Guard eksternal memeriksa checkpoint sebelum replikasi selama volume tetap utuh |
 | 42 | Listrik mati | Parsial | Uji crash proses pada guard serta pemangkasan jurnal dan cache, belum uji daya fisik |
 | 43 | Replika arsip | Kode | watch-replica dan uji RandomX dua proses melalui loopback |
@@ -197,15 +197,15 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 48 | Cache mobile | Parsial | Status lokal gateway selama 15 menit, tanpa menerima alamat dari penyimpanan |
 | 49 | Resume mobile | Parsial | Uji buka ulang, reset cursor dan pemeriksaan genesis per gateway, perlu uji perangkat |
 | 50 | Baterai dan data | Parsial | Worker kedua dilepas saat hemat data atau baterai ≤30% tanpa pengisian, berhenti ≤20% bila API tersedia. Perlu ukur konsumsi nyata |
-| 51 | Lintas tab | Parsial | Web Locks atau koordinasi BroadcastChannel. Tab beku atau tanpa kedua API masih bisa tumpang tindih |
+| 51 | Lintas tab | Parsial | Web Locks atau koordinasi BroadcastChannel. Pemeriksaan generasi lokal saat tab kembali bila tersedia. BroadcastChannel saja masih terbatas |
 | 52 | Mobile tanpa Cloudflare | Parsial | Paket diuji saat startup dan buka ulang dengan dua gateway simulasi tanpa Cloudflare. Perlu uji jaringan nyata |
-| 53 | Telemetri terdistribusi | Parsial | Relay opt-in berbagi batas kirim 15 detik. Agregasi lokal hingga empat halaman, belum otomatis |
+| 53 | Telemetri terdistribusi | Parsial | Relay opt-in berbagi batas kirim 15 detik. monitor_relays.mjs mengambil hingga empat halaman publik otomatis, belum uji lintas operator |
 | 54 | Terpisah dari konsensus | Kode | desktop_telemetry dan mode independen |
 | 55 | Pseudonim | Kode | Identitas telemetry lokal |
 | 56 | Retensi | Kode | public-telemetry-edge.test.mjs |
 | 57 | Laporan palsu | Parsial | Laporan valid terbaru per identitas per halaman, konflik pada waktu sama dikeluarkan. H/s tetap dilaporkan miner |
 | 58 | Korelasi IP | Parsial | Pencarian wallet dan identitas hanya ke rute pertama per layanan. Operator masih melihat IP dan alamat yang dicari |
-| 59 | Monitor mandiri | Parsial | Statistik publik memakai batas waktu per gateway dan fallback setelah validasi. Perlu uji operator nyata |
+| 59 | Monitor mandiri | Parsial | Statistik dan grafik publik memakai batas waktu per gateway dan fallback setelah validasi. Perlu uji operator nyata |
 | 60 | Tiga layanan mati | Uji | verify_mesh_startup --peer-only, socket Python dibatasi ke port uji lokal, satu atau dua peer aktif |
 | 61 | Miner baru | Uji | Jurnal kosong, ukur waktu dari launcher sampai batch pertama di OFFLINE_RECOVERY.md |
 | 62 | Banyak peer mati | Uji | Uji penolakan koneksi dan pemutusan respons di tengah transfer dua relay. Timeout WAN belum diukur |
