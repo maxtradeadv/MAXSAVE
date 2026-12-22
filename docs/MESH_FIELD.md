@@ -262,3 +262,19 @@ Saat dijalankan langsung di Terminal, launcher menampilkan waktu lokal
 hingga milidetik. Baris `net` mencatat koneksi dan keselarasan peer,
 `miner` mencatat batch pertama, kecepatan dan rincian profil. Pengalihan
 ke file atau pipe mempertahankan baris JSON `[mesh]` untuk analisis trial.
+
+### Jurnal lama dan relay dengan urutan berbeda
+
+Dengan `--recover-release` pada mesh desktop, miner bisa memajukan jurnal
+lama ke checkpoint rilis lokal jika tip lama merupakan leluhur checkpoint
+dan relay mengonfirmasi cabang itu. Miner memvalidasi blok sesudah checkpoint
+sampai tip aktif cocok. Setelah satu putaran halaman jurnal berhasil, log
+`tip tervalidasi · pemeriksaan jurnal peer berlanjut` menandakan mining
+dapat dimulai sambil melanjutkan pemeriksaan jurnal di sela mining. Audit
+historis berjalan terpisah. Satu relay tetap berstatus `limited`.
+
+Pada simulasi Linux dengan engine resmi dan relay lokal, jurnal di height
+3090 dan cursor 64 mencapai checkpoint 3240 lalu memvalidasi 38 blok
+sampai height 3278. Batch pertama tercatat 13,54 detik sejak peluncuran
+dengan cursor 127. Ukur lagi pada jaringan dan perangkat sebenarnya.
+Jangan menghapus database atau memajukan cursor secara manual.
