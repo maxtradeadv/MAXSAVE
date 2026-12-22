@@ -88,3 +88,63 @@ the hostname and client connection IP to that resolver. Only public results
 are dialed, with TLS verification against the original hostname. Explicit
 operator URLs still use system DNS. The fallback does not imply trust in
 a peer's chain.
+
+## Pemeriksaan kesiapan operator
+
+Gunakan checkout terbaru dengan Python 3.12+ x64 dan dependensi proyek.
+Launcher dari Coin tetap menjalankan `scripts/community-relay.py`. Saat
+startup, terminal mencetak perintah untuk perangkat kedua. Pemeriksaan
+otomatis membaca status lokal dan satu blok dari URL publik. Mode Funnel
+menunggu alamat sendiri muncul di daftar lokal. Pemeriksaan mencoba hingga
+lima kali dengan jeda 10, 20, 40, 80 dan 150 detik tanpa menghentikan relay.
+`matches_local` membandingkan tinggi dan ID tip publik dengan tip lokal.
+Perubahan tip di tengah pemeriksaan bisa menghasilkan perbedaan sementara.
+
+Jalankan dari jaringan lain dengan URL relay sendiri dan tinggi minimum
+yang diketahui dari node tepercaya. Ganti hostname contoh berikut.
+
+```sh
+python -B scripts/relay_readiness.py https://relay.example/api/v2/ --min-height 3240
+python -B scripts/relay_readiness.py https://relay.example/api/v2/ --witness https://mobile.maxsave.workers.dev/backup/api/v2/ --min-height 3240
+```
+
+Alternatif untuk pengelola repo atau fork adalah Actions → Verify community
+relay delivery → Run workflow. Gunakan hanya URL publik milik operator atau
+yang diizinkan. Input dan laporan dapat terlihat di GitHub. Jangan kirim
+token atau URL privat. Pengujian dari runner lain membantu memeriksa akses
+eksternal. Pemeriksaan dari komputer relay sendiri tidak membuktikannya.
+
+- `starting` berarti tip masih kosong. `unavailable` juga bisa berarti
+  koneksi HTTPS langsung diblokir oleh jaringan pemeriksa.
+- `serving_only` berarti satu blok berhasil diambil dan identitas serta
+  hash payload cocok. `block_bytes` mengukur ukuran frame setelah dekode
+  dan `block_ms` durasi permintaan. Ini belum mengukur kapasitas banyak klien.
+- `listed_and_aligned` mensyaratkan semua pembanding mengembalikan alamat
+  relay pada /peers serta tinggi dan tip yang sama. Hingga tiga opsi
+  `--witness` dengan hostname berbeda diizinkan. Daftar alamat bisa berasal
+  dari cache atau gossip. Host berbeda belum membuktikan operator independen.
+- Untuk `tip_differs`, tunggu sinkronisasi lalu bandingkan kembali. Bila
+  `not_listed`, cek pengumuman setelah beberapa siklus discovery. Pemeriksa
+  tidak mendaftarkan alamat atau mengirim blok.
+- Kode keluar 0 mensyaratkan pengiriman blok dan tinggi minimum. Bila ada
+  pembanding, hasil harus `listed_and_aligned`. Gunakan
+  `engine-v2/verify_archive_bootstrap.py` untuk replay penuh dengan engine
+  terverifikasi. Pemeriksaan cepat tidak memvalidasi PoW atau saldo.
+
+### HTTPS mandiri dan seed lokal
+
+Bila sudah memiliki reverse proxy HTTPS sendiri, teruskan hanya /api/v2/
+ke 127.0.0.1:18449 pada mesin yang sama. Sediakan TLS, pembatasan permintaan
+dan pengawasan proxy sendiri. Pertahankan daemon pada loopback. Hentikan
+launcher lama sebelum beralih. Contoh dengan dua upstream pilihan operator
+dalam file JSON privat berisi array URL HTTPS yang berakhiran /api/v2/.
+
+```sh
+python -B scripts/community-relay.py --proxy-url https://relay.example/api/v2/ --peer-seeds seeds.json
+```
+
+Mode ini tidak membuka Funnel atau mengumumkan URL proxy secara otomatis.
+Bagikan URL lewat seed eksplisit. Discovery tetap aktif dan dapat mengakses
+direktori resmi. Opsi `--peer-seeds` juga berlaku untuk Funnel. Tanpa file
+eksplisit, daemon memeriksa `~/.maxsave-public-relay/peer-seeds-v2.json`
+sebelum memakai upstream bawaan. Jangan masukkan relay sendiri ke daftar.

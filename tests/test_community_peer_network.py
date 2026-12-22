@@ -235,3 +235,103 @@ class CommunityPeerNetworkTests(unittest.TestCase):
         old.__exit__.assert_called_once()
         new.__exit__.assert_called_once()
         self.assertFalse(online.is_set())
+
+
+class RelayReadinessTests(unittest.TestCase):
+    def test_delivery_over_loopback_and_public_witness(self):
+        from scripts import relay_readiness as check
+        witness = "https://observer.example/api/v2/"
+        discovery = CommunityDiscovery(GENESIS, HOSTED)
+        with TemporaryDirectory() as tmp, journal(Path(tmp)/"relay.db") as relay:
+            with serve(relay, discovery) as address:
+                client = PeerClient([address], GENESIS)
+                self.assertEqual(check.status(client, address), (None, "starting"))
+            append(relay, int(time()))
+            with serve(relay, discovery) as address:
+                client = PeerClient([address], GENESIS)
+                # Only replace HTTPS routing. Exercise the real daemon HTTP handlers.
+                def get(url, route):
+                    self.assertIn(url, (HOSTED, witness))
+                    return client.request(address, route)
+                with patch.object(check, "PeerClient") as factory:
+                    factory.return_value.request.side_effect = get
+                    result = check.inspect(HOSTED, [witness])
+                    factory.assert_called_with([HOSTED, witness], GENESIS, timeout=5, public_only=True)
+                    self.assertEqual(result["result"], "listed_and_aligned")
+                    self.assertGreater(result["block_bytes"], 120)
+                    self.assertEqual(check.inspect(HOSTED)["result"], "serving_only")
+                    self.assertEqual(check.inspect(HOSTED, minimum=2)["result"], "below_minimum")
+
+    def test_announcement_and_tip_are_distinct(self):
+        from scripts import relay_readiness as check
+        witness = "https://observer.example/api/v2/"
+        first = (100, "a"*64)
+        with patch.object(check, "sample", return_value=("ok", 250, 5)), \
+             patch.object(check, "status") as health, patch.object(check, "listing") as listing:
+            health.return_value = (first, "ok")
+            listing.return_value = "not_listed"
+            self.assertEqual(check.inspect(HOSTED, [witness])["result"], "serving_only")
+            listing.return_value = "listed"
+            health.side_effect = [(first, "ok"), ((100, "b"*64), "ok")]
+            self.assertEqual(check.inspect(HOSTED, [witness])["result"], "tip_differs")
+            health.side_effect = [(first, "ok"), (None, "timeout")]
+            self.assertEqual(check.inspect(HOSTED, [witness])["result"], "serving_only")
+
+    def test_invalid_evidence(self):
+        from scripts import relay_readiness as check
+        with self.assertRaises(ValueError):
+            check.inspect(HOSTED, [HOSTED.replace(":8443", "")])
+        with self.assertRaises(ValueError):
+            check.inspect("http://127.0.0.1:18449/api/v2/")
+        with patch.object(check, "PeerClient") as factory:
+            get = factory.return_value.request
+            get.return_value = {"genesis": "00"*32}
+            self.assertEqual(check.inspect(HOSTED)["status"], "wrong_network")
+            get.side_effect = TimeoutError()
+            self.assertEqual(check.inspect(HOSTED)["status"], "timeout")
+            get.side_effect = [dict(genesis=GENESIS.hex(), database_ok=True, emission_version=4,
+                                    branch_locator=True, local_height=5, local_tip="a"*64),
+                               dict(genesis=GENESIS.hex(), id="a"*64, data="broken")]
+            self.assertEqual(check.inspect(HOSTED)["delivery"], "invalid_block")
+
+    def test_launcher_uses_selected_funnel_and_foreground_daemon(self):
+        import runpy
+        from scripts import relay_readiness as check
+        launcher = runpy.run_path(str(check.ROOT/"scripts/community-relay.py"))
+        state = {"BackendState":"Running", "Self":{"DNSName":"relay.test.ts.net."}}
+        with patch("platform.machine", return_value="x86_64"), patch("peer_funnel.tailscale_binary"), \
+             patch("peer_funnel.tailscale_state", side_effect=[state, {"TCP":{"8443":{}}}]), \
+             patch("maxsave.online_wallet.ensure_native"), patch("maxsave.hashed_spend.ensure_ml_dsa_backend"), \
+             patch("peer_daemon.main") as daemon, patch.object(sys, "argv", ["community-relay.py"]), \
+             patch.dict(launcher["main"].__globals__, {"Thread": MagicMock()}) as scope:
+            launcher["main"]()
+            daemon.assert_called_once()
+            self.assertEqual(sys.argv[-2:], ["--funnel-port", "10000"])
+            scope["Thread"].assert_called_once_with(target=check.startup,
+                args=("https://relay.test.ts.net:10000/api/v2/", False), daemon=True)
+
+    def test_operator_proxy_does_not_start_funnel(self):
+        import runpy
+        from scripts import relay_readiness as check
+        launcher = runpy.run_path(str(check.ROOT/"scripts/community-relay.py"))
+        args = ["community-relay.py", "--proxy-url", HOSTED, "--peer-seeds", "seeds.json"]
+        with patch("platform.machine", return_value="AMD64"), patch("peer_funnel.tailscale_binary") as ts, \
+             patch("maxsave.online_wallet.ensure_native"), patch("maxsave.hashed_spend.ensure_ml_dsa_backend"), \
+             patch("peer_daemon.main"), patch.object(sys, "argv", args), \
+             patch.dict(launcher["main"].__globals__, {"Thread": MagicMock()}):
+            launcher["main"]()
+            ts.assert_not_called()
+            self.assertIn("--discover-peers", sys.argv)
+            self.assertNotIn("--publish-funnel", sys.argv)
+            self.assertEqual(sys.argv[-2:], ["--peer-seeds", "seeds.json"])
+
+    def test_startup_retries_until_public_and_local_match(self):
+        from scripts import relay_readiness as check
+        with patch.object(check, "sleep") as wait, patch.object(check, "status") as health, \
+             patch.object(check, "listing", return_value="listed"), patch.object(check, "inspect") as inspect:
+            health.return_value = ((10, "a"*64), "ok")
+            inspect.side_effect = [dict(delivery="ok", height=9, tip="b"*64),
+                                   dict(delivery="ok", height=10, tip="a"*64)]
+            check.startup(HOSTED)
+            self.assertEqual(wait.call_count, 2)
+            self.assertEqual(inspect.call_count, 2)
