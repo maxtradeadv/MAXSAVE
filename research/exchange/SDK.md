@@ -1,6 +1,57 @@
 # Exchange Kit 0.2 · API Python untuk pengujian integrasi
 
-**Batasi ke jaringan uji dan saldo simulasi.** Modul ini dapat meneruskan transaksi bertanda tangan melalui peer yang diberikan operator. Panggilan tersebut bisa memindahkan dana jika memakai jaringan nyata. Demo dan pengujian bawaan menggunakan data sementara. Tidak ada server API publik, layanan kustodi, atau akun nasabah yang dibuat di Coin.
+**Batasi ke jaringan uji dan saldo simulasi.** Modul ini dapat meneruskan transaksi bertanda tangan melalui peer yang diberikan operator. Panggilan tersebut bisa memindahkan dana jika memakai jaringan nyata. Demo dan pengujian bawaan menggunakan data sementara. Coin tidak mengelola dana atau akun nasabah. API HTTPS simulasi berjalan terpisah.
+
+## API HTTPS publik untuk pihak ketiga
+
+[https://exchange.maxsave.workers.dev/](https://exchange.maxsave.workers.dev/)
+menyediakan simulasi kontrak HTTP tanpa instalasi engine. Server ini terpisah
+dari Coin, buku SDK lokal dan jaringan MSV. Setiap respons aplikasi memuat
+`mode: "sandbox"` dan `mainnet: false`. Alamat simulasi tidak valid untuk
+transfer. Jangan kirim data nasabah, alamat asli, transaksi atau kunci.
+
+Jalankan dari root repo dengan Python 3 tanpa dependensi eksternal.
+
+```sh
+python3 -B research/exchange/public/check.py
+```
+
+Contoh untuk aplikasi backend pihak ketiga dengan Python 3.
+
+```python
+from research.exchange.public.check import call
+
+session = call("/session", 201)
+token = session["token"]
+print(call("/deposit", 200, token))
+print(call("/balance", 200, token))
+order = dict(request_id="order-01", destination=session["destination"], atoms=40)
+print(call("/withdraw", 201, token, order))
+print(call("/withdraw", 200, token))
+print(call("/balance", 200, token))
+```
+
+- POST /session tanpa body atau autentikasi membuat saldo sintetis 70 atom
+  selama 30 menit. Respons 201 berisi token, destination dan expires_at
+  dalam milidetik Unix. Simpan token hanya di backend. Jangan taruh di URL.
+- Kirim `Authorization: Bearer TOKEN` pada semua operasi akun. Token hilang
+  atau kedaluwarsa menghasilkan 401. Batas per IP per lokasi Cloudflare
+  sekitar 5 sesi dan 60 panggilan akun termasuk pembuatan sesi per menit.
+  Saat menerima 429 tunggu sebelum mencoba lagi.
+- GET /deposit mengembalikan satu kredit simulasi tetap. GET /balance
+  mengembalikan available_atoms. Genesis, tip dan tinggi blok bernilai null.
+- POST /withdraw memakai JSON dengan Content-Length maksimal 4.096 byte.
+  Hanya tujuan `sandbox-recipient` yang diterima. Gunakan ID unik per sesi
+  dengan format seperti API lokal. Respons 201 untuk reservasi baru, 200
+  untuk pengulangan identik dan 409 untuk konflik ID atau saldo kurang.
+- GET /withdraw menampilkan reservasi. Status berhenti di reserved dengan
+  txid null. Tidak ada penandatanganan, siaran transaksi atau settlement.
+  Saldo 70 menjadi 30 setelah satu reservasi 40. Untuk menguji settlement
+  dan validasi dua jurnal gunakan prosedur lokal di bawah.
+- Implementasi Worker di `research/exchange/public` memerlukan Durable
+  Objects SQLite dan rate limiting. Operator yang melakukan self-host
+  perlu menyesuaikan nama Worker dan URL klien. Gunakan akun yang sesuai
+  dan jalankan `wrangler deploy` dari direktori tersebut setelah tes.
 
 ## API HTTP lokal untuk integrasi bursa
 
