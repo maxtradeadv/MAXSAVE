@@ -34,6 +34,7 @@ class StorageMaintenance(unittest.TestCase):
             db.executemany("INSERT INTO peer_delivery_ack VALUES('expired',?)",
                            ((i,) for i in range(2, 1005)))
         with closing(sqlite3.connect(str(self.cache))) as db, db:
+            db.execute("PRAGMA auto_vacuum=NONE")
             db.execute("CREATE TABLE proofs(id BLOB PRIMARY KEY,digest BLOB,mac BLOB)")
             db.executemany("INSERT INTO proofs VALUES(?,zeroblob(32),zeroblob(32))",
                            ((i,) for i in range(11003)))
@@ -57,10 +58,30 @@ class StorageMaintenance(unittest.TestCase):
         self.assertEqual(report["total_bytes"], self.journal.stat().st_size + self.cache.stat().st_size)
         self.assertEqual(report["old_proofs"], 1000)
         with prune.wallet_writer(self.root):
-            self.assertEqual(json.loads(subprocess.check_output(cmd + ["--apply"]))["status"], "busy")
+            busy = json.loads(subprocess.check_output(cmd + ["--apply"]))
+            self.assertEqual(busy["status"], "busy")
+            self.assertIsNone(busy["change_bytes"])
+            self.assertIsNone(busy["reusable_bytes"])
         self.assertEqual(prune.maintain(self.root), (1003, 1003))
         for count in (1000, 3, 0):
             self.assertEqual(prune.maintain(self.root, apply=True, scheduled=True), (count, count))
+        self.check_retained()
+
+    def test_reusable_pages_and_compacted_footprint(self):
+        cmd = [sys.executable, "-B", str(SCRIPTS / "prune_miner.py"), "--root", str(self.root),
+               "--report", "--apply"]
+        before = prune.footprint(self.root)["total_bytes"]
+        removed = json.loads(subprocess.check_output(cmd))
+        self.assertEqual(removed["before_bytes"], before)
+        self.assertEqual(removed["change_bytes"], removed["total_bytes"] - before)
+        self.assertGreater(removed["reusable_bytes"][self.cache.name], 0)
+        self.check_retained()
+
+        compacted = json.loads(subprocess.check_output(cmd + ["--compact"]))
+        self.assertEqual(compacted["before_bytes"], removed["total_bytes"])
+        self.assertLess(compacted["change_bytes"], 0)
+        self.assertEqual(compacted["total_bytes"], prune.footprint(self.root)["total_bytes"])
+        self.assertEqual(compacted["reusable_bytes"], {self.journal.name: 0, self.cache.name: 0})
         self.check_retained()
 
     def test_low_space_and_compaction_rejected(self):
