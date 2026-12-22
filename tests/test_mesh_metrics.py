@@ -40,3 +40,11 @@ class MetricsTests(TestCase):
     def test_late_batch(self):
         self.metrics.batch(71, 1)
         self.assertFalse(self.events[0]["within_60s"])
+
+    def test_profile_window_preserves_counts(self):
+        ticks = iter([0, 20, 26, 60])
+        timing = Timing(lambda: next(ticks), emit=lambda *args, **kwargs: None, metrics=self.metrics)
+        run = timing.measure("hash", lambda n: SimpleNamespace(attempts=n))
+        run(100)
+        run(170)
+        self.assertEqual(self.events[-1], dict(profile_s=60, hash_s=54, attempts=270))

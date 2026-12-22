@@ -102,6 +102,49 @@ def read_trial(path):
     return json.loads(raw.decode("utf-8-sig"))
 
 
+class AuditProfile:
+    """Completed mining windows during the first historical verification."""
+    def __init__(self, height=None):
+        self.target = height
+        self.height = None
+        self.duration = self.active = self.attempts = self.windows = 0
+        self.finished = False
+
+    def receive(self, line):
+        if self.finished:
+            return
+        if self.height is None:
+            start = re.search(r"verifikasi historis · ([0-9]+)/([0-9]+)$", line)
+            if start and (self.target is None or (int(start[1]) == 0 and int(start[2]) == self.target)):
+                self.height = int(start[2])
+            return
+        if line.startswith("[mesh] "):
+            event = json.loads(line[7:])
+            if isinstance(event, dict) and "profile_s" in event:
+                elapsed, active, attempts = (event.get(k) for k in ("profile_s", "hash_s", "attempts"))
+                if (type(elapsed) not in (int, float) or type(active) not in (int, float)
+                        or not 60 <= elapsed < 86400 or not 0 < active <= elapsed
+                        or type(attempts) is not int or not 0 <= attempts < 2**63):
+                    raise ValueError("invalid profile")
+                self.duration += elapsed
+                self.active += active
+                self.attempts += attempts
+                self.windows += 1
+        match = re.search(r"state cabang aktif cocok · blok ([0-9]+)$", line)
+        if match and int(match[1]) == self.height:
+            self.finished = True
+            return self.summary()
+
+    def summary(self):
+        return dict(audit_target_height=self.height,
+                    audit_match_height=self.height if self.finished else None,
+                    windows=self.windows, profile_s=round(self.duration, 3), attempts=self.attempts,
+                    effective_hs=round(self.attempts/self.duration, 3) if self.duration else None,
+                    active_hs=round(self.attempts/self.active, 3) if self.active else None,
+                    active_fraction=round(self.active/self.duration, 5) if self.duration else None,
+                    at_least_90_percent=self.active >= .9*self.duration if self.attempts else None)
+
+
 def summarize(lines, device=None):
     result = dict(audit_before_batch=False, audit_match_height=None, audit_failed=False,
                   first_alignment_s=None, first_batch_s=None, recovery_count=0,
@@ -110,7 +153,9 @@ def summarize(lines, device=None):
     if device:
         result.update(device=device, within_60s=None)
     metrics_seen = False
+    profile = AuditProfile()
     for line in lines:
+        profile.receive(line)
         if "verifikasi historis · " in line:
             started = True
         if "validasi gagal · " in line or "historical audit mismatch" in line:
@@ -156,6 +201,8 @@ def summarize(lines, device=None):
                 result["audit_before_batch"] = started
                 if device:
                     result["within_60s"] = event.get("within_60s")
+    if profile.windows and not result["audit_failed"]:
+        result["audit_profile"] = profile.summary()
     if device:
         validate(result)
         return result

@@ -50,3 +50,31 @@ class StartupTests(unittest.TestCase):
         for value in (0, 1000001):
             with self.assertRaises(ValueError):
                 capacity(value, 125000, 1, 1)
+
+
+class ProfileTests(unittest.TestCase):
+    def test_full_audit_requires_fresh_start_and_exact_match(self):
+        from scripts.mesh_field import AuditProfile
+        profile = AuditProfile(3240)
+        for line in ("verifikasi historis · 60/3240", "state cabang aktif cocok · blok 3240",
+                     "verifikasi historis · 0/3240", "state cabang aktif cocok · blok 120",
+                     '[mesh] {"profile_s":60,"hash_s":45,"attempts":90}',
+                     '[mesh] {"profile_s":120,"hash_s":117,"attempts":234}'):
+            self.assertIsNone(profile.receive(line))
+        self.assertIsNone(profile.summary()["audit_match_height"])
+        row = profile.receive("state cabang aktif cocok · blok 3240")
+        self.assertEqual(row["effective_hs"], 1.8)
+        self.assertEqual(row["active_hs"], 2)
+        self.assertTrue(row["at_least_90_percent"])
+        self.assertEqual(row["windows"], 2)
+        self.assertEqual(row["audit_match_height"], 3240)
+
+    def test_invalid_and_empty_profiles(self):
+        from scripts.mesh_field import AuditProfile
+        profile = AuditProfile()
+        profile.receive("verifikasi historis · 0/120")
+        for event in ('{"profile_s":60}', '{"profile_s":61,"hash_s":62,"attempts":88}',
+                      '{"profile_s":60,"hash_s":60,"attempts":true}'):
+            with self.assertRaises(ValueError):
+                profile.receive("[mesh] " + event)
+        self.assertIsNone(profile.summary()["at_least_90_percent"])

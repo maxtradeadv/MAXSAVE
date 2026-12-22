@@ -68,8 +68,23 @@ Hasil satu percobaan per mode di Linux, tinggi 3.240 dan 3.386 frame
 | Standar | 7,518 dtk | 55,485 dtk | 3.697.548 byte |
 
 Ukuran mencakup transfer checkpoint. Pengujian berhenti setelah batch
-pertama. Durasi audit penuh, waktu unduh paket awal dan ketahanan pada
-internet nyata belum diukur. Uji fisik berikut tetap diperlukan.
+pertama. Waktu unduh paket awal dan ketahanan pada internet nyata
+belum diukur. Uji fisik berikut tetap diperlukan.
+
+### Audit penuh sambil mining
+
+Uji terpisah dengan [perintah audit penuh](MESH_FIELD.md) pada Linux x64
+mode ringan memakai ZIP resmi lokal, direktori baru, dua relay loopback
+dan enam seed yang menolak koneksi. Setelah transfer terputus, pengambilan
+dilanjutkan dari offset 262.144. Total payload peer 4.749.119 byte.
+Batch pertama tercapai 4,810 detik sejak launcher dijalankan. State hasil
+audit cocok dengan cabang aktif di blok 3.240 setelah 7.052,323 detik.
+
+Dalam 115 jendela lengkap (6.988,442 detik), miner melakukan 34.330
+percobaan. Laju efektif 4,912 H/s dan laju saat mining aktif 5,001 H/s.
+Porsi waktu mining 98,23% melewati target 90% untuk metrik ini.
+Pengukuran ini belum membandingkan laju dengan sesi tanpa audit atau
+membuktikan bootstrap lintas operator di internet.
 
 ### Tujuh seed tidak tersedia (#61–62)
 

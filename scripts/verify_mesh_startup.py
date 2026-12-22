@@ -19,6 +19,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from scripts.mesh_field import AuditProfile
 from scripts.verify_peer_pipeline import GENESIS, Listener, Receiver, open_journal, stop
 from maxsave.native_release import PLATFORMS, find_archive, install_native, signed_digest
 import release_checkpoint
@@ -102,7 +103,7 @@ class Startup:
                     first_alignment_s=self.aligned, audit_started=True)
 
 
-def measure(folder, live, height, light, timeout, peer_only=False, offline=()):
+def measure(folder, live, height, light, timeout, peer_only=False, offline=(), full_audit=False):
     ports = [*offline, *live]
     urls = [f"http://127.0.0.1:{p}/api/v2/" for p in ports]
     if peer_only:
@@ -125,6 +126,8 @@ def measure(folder, live, height, light, timeout, peer_only=False, offline=()):
                                 stderr=subprocess.STDOUT, start_new_session=True)
         try:
             startup = Startup(height)
+            profile = AuditProfile(height)
+            initial = None
             buffered = ""
             while monotonic() < deadline:
                 line = stream.readline()
@@ -137,12 +140,26 @@ def measure(folder, live, height, light, timeout, peer_only=False, offline=()):
                 if not buffered.endswith("\n"):
                     continue
                 line, buffered = buffered, ""
+                if full_audit:
+                    if "validasi gagal · " in line or "historical audit mismatch" in line:
+                        raise RuntimeError("audit mismatch")
+                    evidence = profile.receive(line)
+                    if evidence:
+                        if not evidence["attempts"]:
+                            raise RuntimeError("no complete mining profile")
+                        if initial is None:
+                            raise RuntimeError("audit match before batch")
+                        return dict(initial, **evidence, launcher_to_match_s=round(monotonic()-started, 3))
+                    if initial is not None:
+                        continue
                 result = startup.receive(line)
                 if result is not None:
                     elapsed = monotonic() - started
-                    return dict(result, light=light, launcher_to_batch_s=round(elapsed, 3),
-                                launcher_within_60s=elapsed <= 60)
-            raise TimeoutError("first batch not observed")
+                    initial = dict(result, light=light, launcher_to_batch_s=round(elapsed, 3),
+                                   launcher_within_60s=elapsed <= 60)
+                    if not full_audit:
+                        return initial
+            raise TimeoutError("release audit incomplete" if initial else "first batch not observed")
         finally:
             if proc.poll() is None:
                 os.killpg(proc.pid, signal.SIGINT)
@@ -153,7 +170,7 @@ def measure(folder, live, height, light, timeout, peer_only=False, offline=()):
                     proc.wait()
 
 
-def run(archive, light, timeout, peer_only=False, offline_seeds=0, dual=False, interrupt=False):
+def run(archive, light, timeout, peer_only=False, offline_seeds=0, dual=False, interrupt=False, full_audit=False):
     if interrupt and not dual:
         raise ValueError("interruption requires two peers")
     if not 0 <= offline_seeds <= 7 - int(dual) or ((offline_seeds or dual) and not peer_only):
@@ -208,7 +225,7 @@ def run(archive, light, timeout, peer_only=False, offline_seeds=0, dual=False, i
                     sock = stack.enter_context(socket.socket())
                     sock.bind(("127.0.0.1", 0))
                     offline.append(sock.getsockname()[1])
-                result = measure(folder, live, height, light, timeout, peer_only, offline)
+                result = measure(folder, live, height, light, timeout, peer_only, offline, full_audit)
             if offline_seeds:
                 attempted = int((folder / "offline-attempts").read_text(encoding="ascii"))
                 if attempted != offline_seeds:
@@ -245,7 +262,9 @@ if __name__ == "__main__":
     parser.add_argument("--interrupt", action="store_true",
                         help="Cut the second peer's first range response halfway through (requires --dual)")
     parser.add_argument("--light", action="store_true")
-    parser.add_argument("--timeout", type=int, default=240)
+    parser.add_argument("--full-audit", action="store_true",
+                        help="Wait for release state match and measure mining during audit")
+    parser.add_argument("--timeout", type=int, help="seconds, default 240 or 10800 for full audit")
     args = parser.parse_args()
     if os.name != "posix" or platform.system() not in PLATFORMS:
         parser.error("requires a supported POSIX system")
@@ -255,6 +274,8 @@ if __name__ == "__main__":
         parser.error("--interrupt requires --dual")
     if args.dual and args.offline_seeds > 6:
         parser.error("at most six offline seeds with --dual")
-    if not 1 <= args.timeout <= 1200:
-        parser.error("timeout must be between 1 and 1200 seconds")
-    print(json.dumps(run(args.archive, args.light, args.timeout, args.peer_only, args.offline_seeds, args.dual, args.interrupt)))
+    if args.timeout is None:
+        args.timeout = 10800 if args.full_audit else 240
+    if not 1 <= args.timeout <= (14400 if args.full_audit else 1200):
+        parser.error("timeout must be 1..1200 seconds, or up to 14400 with --full-audit")
+    print(json.dumps(run(args.archive, args.light, args.timeout, args.peer_only, args.offline_seeds, args.dual, args.interrupt, args.full_audit)))

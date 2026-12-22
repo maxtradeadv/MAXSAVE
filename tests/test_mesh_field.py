@@ -110,3 +110,17 @@ class FieldTrial(TestCase):
                 compare([dict(row, **change)])
         with self.assertRaises(ValueError):
             summarize([], "windows")
+
+    def test_profile_stops_at_matching_release_without_exposing_peers(self):
+        window = '[mesh] {"profile_s":60,"hash_s":50,"attempts":120,"peer":"private"}'
+        lines = ["verifikasi historis · 0/3240", '[mesh] {"first_alignment_s":2}',
+                 '[mesh] {"first_batch_s":3}', window]
+        partial = summarize(lines)["audit_profile"]
+        self.assertIsNone(partial["audit_match_height"])
+        self.assertFalse(partial["at_least_90_percent"])
+        lines.extend(["state cabang aktif cocok · blok 3240", window])
+        row = summarize(lines)
+        self.assertEqual(row["audit_profile"]["windows"], 1)
+        self.assertEqual(row["audit_profile"]["audit_match_height"], 3240)
+        self.assertNotIn("private", json.dumps(row))
+        self.assertNotIn("audit_profile", summarize(lines + ["validasi gagal · mismatch"]))
