@@ -237,3 +237,21 @@ Mulai baris pertama yang tidak cocok, replay biasa tetap wajib sebelum mining.
 `local journal replay` menghitung urutan lokal, bukan tinggi blok atau progres
 audit latar belakang. Gunakan `first_batch_s` untuk menilai waktu startup.
 Jangan hapus jurnal atau outbox untuk memaksa startup baru.
+
+### Pergantian relay pada jurnal terisi
+
+Pada uji MacBook Intel satu thread ringan ke iMac melalui Tailscale,
+jurnal lokal siap dalam 30,08 detik di tinggi 3278. Peer pertama cocok
+pada 283,974 detik dan batch pertama pada 291,669 detik (PR #267).
+Audit latar belakang dimulai dari 0/3278. Satu peer yang cocok menghasilkan
+status limited. Sesi ini belum membuktikan keragaman operator atau audit selesai.
+
+Launcher kini juga memeriksa batas rilis pada jurnal terisi bila URL baru
+belum punya progres dan checkpoint aktif. Petunjuk pin, awalan lokal lengkap,
+cabang dan baris batas harus cocok. Progres URL lain tidak disalin.
+Untuk satu peer lama yang maju 64 baris per putaran, launcher dapat langsung
+melanjutkan sampai delapan putaran awal sebelum kembali ke jeda biasa.
+Setelah empat detik tidak ada putaran tambahan dalam kelompok itu. Durasi
+permintaan yang sudah dimulai tetap mengikuti batas waktu transport.
+Semua baris tetap diperiksa. Catat hasil URL baru terpisah dari restart dengan
+cursor tersimpan. Jangan menghapus progres untuk mengulang uji.

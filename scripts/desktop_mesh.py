@@ -5,7 +5,7 @@ from maxsave.public_mempool import package_bytes
 from concurrent.futures import ThreadPoolExecutor
 from time import time
 
-from peer_v2 import page_limit, blocks_route
+from peer_v2 import MAX_PAGE, page_limit, blocks_route
 from scripts.peer_pipeline import PeerPipeline
 from scripts.peer_transport import Sessions
 
@@ -36,7 +36,7 @@ class DesktopMesh(PeerPipeline):
         self.stalled = self.skew = False
         self.health = None
         self.next_recovery = 0
-        self.fresh_release_journal = None
+        self.initial_alignment = True
 
     def prepare_verified_gateway(self, journal, url, status):
         from scripts.mesh_release import bootstrap, match_boundary
@@ -45,13 +45,14 @@ class DesktopMesh(PeerPipeline):
 
         installed = bootstrap(journal, request, status)
         if installed:
-            self.fresh_release_journal = journal
             print("[net] checkpoint rilis lokal · pemeriksaan jurnal peer", flush=True)
 
-        # A second peer must independently match the local release and its
-        # own boundary. Leave resumed journals and ordinary replay untouched.
-        if (self.fresh_release_journal is journal and url not in self.resumed
-                and not self.cursors[url] and status.get("branch_locator") is True):
+        # A new endpoint must prove its own release boundary even when the
+        # local journal was restored. Prefer an existing per-URL resume record.
+        if (url not in self.resumed and not self.cursors[url]
+                and status.get("branch_locator") is True
+                and getattr(journal, "checkpoint", None) is not None
+                and journal.load_peer_progress(url) is None):
             boundary = match_boundary(journal, request, status, check_branch=not installed)
             if boundary:
                 count, ident = boundary
@@ -192,7 +193,19 @@ class DesktopMesh(PeerPipeline):
             return self.last_ready
         self.revisions.clear()
         try:
-            ready = super().sync(journal, now, *args, **kwargs)
+            # Legacy listeners return eight frames per page. Avoid the outer
+            # five-second outage sleep while a single initial peer is advancing
+            # by full batches. Keep explicit limits and multi-peer fairness.
+            burst = self.initial_alignment and len(self.urls) == 1 and not args and not kwargs
+            url = self.urls[0]
+            for _ in range(8):
+                prior = self.cursors[url]
+                ready = super().sync(journal, now, *args, **kwargs)
+                if (not burst or ready or self.cursors[url] - prior != 8 * MAX_PAGE
+                        or self.clock() - tick >= 4 or self.skew):
+                    break
+            if ready and not args and not kwargs:
+                self.initial_alignment = False
         finally:
             for _, route in list(self.reads):
                 if route.startswith("blocks?"):
