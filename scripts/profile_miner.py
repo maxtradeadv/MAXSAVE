@@ -77,7 +77,7 @@ class Timing:
 
 def main(*, mesh_only=False):
     started = monotonic()
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--mine", required=True)
     parser.add_argument("--threads", type=int, choices=range(1, 5), default=1)
     parser.add_argument("--light", action="store_true")
@@ -101,6 +101,8 @@ def main(*, mesh_only=False):
                         help="Recover a missing pinned checkpoint from configured peers before mining")
     parser.add_argument("--mesh-metrics", action="store_true",
                         help="Print local aggregate peer and first mining batch timings")
+    parser.add_argument("--public-monitor", action="store_true",
+                        help="Send wallet address, device identity, label and hashrate to the public Cloudflare monitor")
     args = parser.parse_args()
     if args.browse_lan:
         from scripts.mesh_lan import browse
@@ -131,6 +133,8 @@ def main(*, mesh_only=False):
     independent = bool(args.peer or args.peer_seeds)
     if args.peer_operators and not args.recover_release:
         parser.error("--peer-operators requires --recover-release")
+    if args.public_monitor and not independent:
+        parser.error("--public-monitor requires independent peers")
     if args.recover_release and not independent:
         parser.error("--recover-release requires independent peers")
     if args.mesh_metrics and not independent:
@@ -199,6 +203,17 @@ def main(*, mesh_only=False):
             argv.append("--resume-offline")
     with ExitStack() as stack:
         stack.enter_context(patch.object(sys, "argv", argv))
+        if args.public_monitor:
+            # Scope consent to this invocation. Leave peer-only routing unchanged.
+            runtime = Path(__file__).resolve().parents[1] / "research" / "mobile-miner"
+            try:
+                with patch.object(sys, "path", [str(runtime)] + sys.path):
+                    from public_telemetry_runtime import mesh_monitor_opt_in
+            except ImportError:
+                tagged("[net] monitor publik tidak tersedia · mining tetap berjalan", flush=True)
+            else:
+                token = mesh_monitor_opt_in.set(True)
+                stack.callback(mesh_monitor_opt_in.reset, token)
         if independent and args.recover_release:
             stack.enter_context(patch.object(node, "ResearchJournal", mesh_journal(node.ResearchJournal)))
         if args.overlap:

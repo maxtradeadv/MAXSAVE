@@ -1,10 +1,12 @@
 """Optional desktop telemetry and local device claims; no wallet secrets or bearer token."""
+from contextvars import ContextVar
 import importlib.util
 import os
 import platform
 import subprocess
 from pathlib import Path
 
+mesh_monitor_opt_in = ContextVar("mesh_monitor_opt_in", default=False)
 PUBLIC_RELAYS = ["https://mobile.maxsave.workers.dev"]
 HERE = Path(__file__).resolve().parent
 
@@ -36,7 +38,7 @@ def device_label():
 
 def create_reporter(data_dir, *, allow_cloudflare=True, wallet=None):
     # Explicit peer-only mining must never silently contact Cloudflare for telemetry.
-    if not allow_cloudflare:
+    if not allow_cloudflare and not mesh_monitor_opt_in.get():
         return None
     protocol = _load("maxsave_public_telemetry", HERE / "public-telemetry.py")
     transport_module = _load("maxsave_public_telemetry_https", HERE / "public-telemetry-https.py")

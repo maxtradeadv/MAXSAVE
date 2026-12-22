@@ -278,3 +278,18 @@ Pada simulasi Linux dengan engine resmi dan relay lokal, jurnal di height
 sampai height 3278. Batch pertama tercatat 13,54 detik sejak peluncuran
 dengan cursor 127. Ukur lagi pada jaringan dan perangkat sebenarnya.
 Jangan menghapus database atau memajukan cursor secara manual.
+
+### Monitor publik opsional
+
+Tambahkan `--public-monitor` ke perintah mesh untuk sesi yang ingin
+ditampilkan di https://mobile.maxsave.workers.dev/monitor. Tanpa opsi
+ini, mesh tidak mengirim laporan publik. `--mesh-metrics` hanya mencatat
+metrik lokal. Gunakan nama opsi lengkap pada launcher ini.
+
+Relay monitor Cloudflare menerima alamat wallet publik, identitas perangkat
+pseudonim yang persisten, jenis perangkat dan hashrate. Operator dapat
+melihat IP pengirim. Laporan pertama baru ditawarkan setelah 60 detik
+mining. Pesan `public mining monitor reporter ready` menandakan pelapor
+lokal siap. Periksa wallet di monitor untuk memastikan laporan diterima.
+Jika monitor gagal, mining tetap memakai peer yang dikonfigurasi.
+Untuk uji tanpa Cloudflare, hilangkan `--public-monitor`.
