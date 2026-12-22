@@ -134,6 +134,38 @@ class DesktopTests(unittest.TestCase):
             start.assert_called_once()
         self.assertIs(online_node.PeerClient, original)
 
+    def test_public_monitor_scoped_to_one_mesh_launch(self):
+        import sys
+        import online_node
+        from scripts import profile_miner
+        wallet = "a" * 64
+        args = ["mesh", "--mine", wallet, "--peer", self.url]
+
+        def inspect():
+            from public_telemetry_runtime import create_reporter
+            self.assertIn("--no-cloudflare", sys.argv)
+            self.assertIn(self.url, sys.argv)
+            reporter = create_reporter(self.root, allow_cloudflare=False, wallet=wallet)
+            self.assertIsNotNone(reporter)
+            try:
+                self.assertEqual(reporter.wallet, wallet)
+                self.assertEqual(list(reporter.seeds), ["https://mobile.maxsave.workers.dev"])
+                with patch.object(reporter, "deliver", side_effect=OSError("offline")) as send:
+                    self.assertTrue(reporter.offer(1400))
+                    reporter.pending.join()
+                    send.assert_called_once()
+                    self.assertTrue(reporter.thread.is_alive())
+            finally:
+                reporter.close()
+            raise KeyboardInterrupt
+
+        with patch.object(sys, "argv", args + ["--public-monitor"]), patch(
+                "maxsave.online_wallet.ensure_native"), patch.object(online_node, "main", side_effect=inspect):
+            with self.assertRaises(KeyboardInterrupt):
+                profile_miner.main(mesh_only=True)
+        from public_telemetry_runtime import create_reporter
+        self.assertIsNone(create_reporter(self.root, allow_cloudflare=False, wallet=wallet))
+
     def test_lan_only_dials_private_answers(self):
         from scripts.peer_transport import connect_lan
         with patch("socket.getaddrinfo", return_value=[(0,0,0,"",("8.8.8.8",8443))]) as lookup, patch(
