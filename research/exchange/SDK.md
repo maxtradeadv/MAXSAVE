@@ -2,6 +2,92 @@
 
 **Batasi ke jaringan uji dan saldo simulasi.** Modul ini dapat meneruskan transaksi bertanda tangan melalui peer yang diberikan operator. Panggilan tersebut bisa memindahkan dana jika memakai jaringan nyata. Demo dan pengujian bawaan menggunakan data sementara. Tidak ada server API publik, layanan kustodi, atau akun nasabah yang dibuat di Coin.
 
+## API HTTP lokal untuk integrasi bursa
+
+Gunakan akun OS privat, Python 3.12 atau 3.13, dependensi
+`requirements-online.txt` dan ZIP engine resmi sesuai platform yang sudah
+diverifikasi. Dari akar repo, aktifkan virtual environment dan jalankan
+uji lengkap dua node dengan kunci sementara dan jaringan simulasi.
+
+```sh
+python -I -Bu research/exchange/two_nodes.py
+```
+
+Gunakan `--archive PATH_ZIP` bila ZIP tidak ada di lokasi standar.
+Uji otomatis membaca alamat deposit lewat HTTP, mengirim pembayaran lewat
+peer lokal, menunggu dua konfirmasi, mereservasi 40 dari 70 atom lewat HTTP,
+menandatangani secara terpisah, menguji relay mati dan ACK hilang, lalu
+memeriksa status `settled`, saldo 30 dan penerimaan 40 atom di kedua jurnal.
+Dua node pada satu mesin belum membuktikan independensi operator.
+
+### Coba dari dua terminal
+
+Di terminal pertama jalankan perintah berikut untuk membuka sandbox.
+
+```sh
+python -I -Bu research/exchange/two_nodes.py --serve 18449
+```
+
+Tunggu baris `Sandbox access file`. Di terminal kedua gunakan path file
+yang dicetak, termasuk nama file. Jaga kerahasiaan file ini karena memuat
+token sementara. Jangan mengunggah file atau memasukkannya ke repo.
+
+```sh
+python -B research/exchange/try_http.py "PATH_ACCESS_JSON"
+```
+
+Klien memakai HTTP di `127.0.0.1:18449`. Saldo awal 70 atom menjadi 30
+tersedia dengan 40 direservasi. Mode interaktif berhenti di `reserved`
+untuk mencegah penandatanganan otomatis atas permintaan klien.
+Ctrl+C di server menutup sandbox dan menghapus buku sementara.
+Jika buku kedaluwarsa, buat sesi baru. 100.000.000 atom setara 1 MSV.
+
+### Kontrak backend
+
+Kirim header `Authorization: Bearer TOKEN` di setiap permintaan. Satu
+listener terikat pada satu akun yang dipilih operator. Tanpa query string.
+Semua respons normal berupa JSON. GET menyertakan genesis, tip dan hold.
+
+| Metode | Path | Hasil |
+|---|---|---|
+| GET | /deposit | Alamat terdaftar dan daftar deposit beserta key, atoms, height dan credited |
+| GET | /balance | available_atoms setelah reservasi. Periksa hold sebelum memakai saldo |
+| POST | /withdraw | Reservasi lokal dengan Content-Type application/json |
+| GET | /withdraw | Daftar request_id, atoms, txid dan stage |
+
+Body POST berisi tepat tiga field. Gunakan ID unik global sepanjang 1–96
+karakter ASCII alfanumerik, tanda hubung atau garis bawah. Gunakan alamat
+tujuan yang valid dan jumlah atom bulat positif. Batas body 4.096 byte.
+
+```python
+from research.exchange.http_api import Client, serve
+
+# book adalah Exchange berbasis file yang telah disinkronkan di bawah.
+# Operator menyediakan token per akun dari secrets.token_hex(32).
+with serve(book, "customer-01", token, port=18449) as port:
+    client = Client(port, token)  # dapat berjalan di proses lain
+    code, balance = client.request("/balance")
+    if code == 200 and not balance["hold"]:
+        code, result = client.request("/withdraw", dict(
+            request_id=request_id, destination=destination, atoms=amount_atoms))
+    # Pertahankan context selama layanan berjalan.
+```
+
+HTTP 201 berarti reservasi baru. HTTP 200 dengan created=false berarti
+permintaan identik sudah tercatat. Periksa GET /withdraw untuk statusnya.
+Setelah timeout gunakan ID dan isi yang sama. HTTP 400 menunjukkan input
+salah, 401 token salah, 409 konflik ID atau saldo kurang, 503 buku belum
+siap. Saat hold terisi hentikan operasi termasuk pengkreditan saldo.
+Jangan menjumlah ulang seluruh daftar deposit setiap kali polling.
+
+Operator wajib memanggil book.sync saat tip berubah dan menjalankan
+persetujuan serta pengiriman sesuai bagian Penarikan. Listener membaca
+buku terakhir dan tidak menyinkronkan node sendiri. Tidak ada endpoint
+untuk menambah saldo, mengunggah kunci, menandatangani atau menyiarkan
+transaksi. Gunakan hanya untuk uji backend privat di loopback. Jangan
+teruskan port ke internet atau PWA. Belum ada autentikasi nasabah, limit
+per akun, rotasi token otomatis atau audit kesiapan dana riil.
+
 ## Uji lokal
 
 Dari akar checkout dengan dependensi requirements-online.txt aktif, jalankan

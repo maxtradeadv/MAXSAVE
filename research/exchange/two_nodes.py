@@ -15,6 +15,7 @@ from io import BytesIO
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sdk import Exchange
+from http_api import Client, serve
 from exchange import ResearchJournal, Verifier
 from maxsave.ledger import encode_payload
 from maxsave.native_release import PLATFORMS, ENGINE_LIMIT, signed_digest, find_archive
@@ -62,7 +63,7 @@ def loopback(source, genesis):
             thread.join()
 
 
-def exercise(root, native):
+def exercise(root, native, serve_port=None):
     genesis = sha256(b"MSV exchange local lab"+secrets.token_bytes(32)).digest()
     start = int(time.time())-3600
     hot, payer, deposit, recipient = [Wallet.generate() for _ in range(4)]
@@ -95,6 +96,9 @@ def exercise(root, native):
             return Exchange(root/"book.sqlite3", {deposit.address:"demo"}, hot.address,
                             depth=2,max_age=7200,genesis=genesis)
         book = ledger()
+        token = secrets.token_hex(32)
+        port = stack.enter_context(serve(book, "demo", token, serve_port or 0))
+        client = Client(port, token)
         print("1/4 Native RandomX · creating test rewards",flush=True)
         for n in range(42):
             append(hot.address if n%2 else payer.address)
@@ -108,7 +112,9 @@ def exercise(root, native):
             sync(peer)
             require(book.sync(a,b)=="synced","initial accounting")
             print("2/4 Two nodes synchronized · testing deposit",flush=True)
-            payment = payer.transfer(tip(),deposit.address,70,genesis_id=genesis)
+            status, info = client.request("/deposit")
+            require(status == 200 and info["addresses"] == [deposit.address], "deposit address")
+            payment = payer.transfer(tip(),info["addresses"][0],70,genesis_id=genesis)
             require(peer.publish_package([payment])==1,"deposit admission")
             require(peer.packages()==[[payment]],"deposit missing")
             append(payer.address,[payment])
@@ -124,7 +130,22 @@ def exercise(root, native):
             sync(peer)
             for _ in range(2):
                 require(book.sync(a,b)=="synced" and book.report("demo")["available"]==70,"credit")
-            require(book.reserve("withdraw","demo",recipient.address,40),"reservation")
+            require(client.request("/balance")[1]["available_atoms"] == 70, "HTTP balance")
+            require(client.request("/deposit")[1]["deposits"][0]["credited"], "HTTP credit")
+            if serve_port:
+                # Interactive sandbox never signs user requests or broadcasts payments.
+                access = root / "access.json"
+                with access.open("x", encoding="utf-8") as output:
+                    json.dump(dict(port=port, token=token, destination=recipient.address), output)
+                print("Sandbox access file:", access, flush=True)
+                try:
+                    while True:
+                        time.sleep(1)
+                except KeyboardInterrupt:
+                    return dict(result="stopped", mainnet=False)
+            request = dict(request_id="withdraw", destination=recipient.address, atoms=40)
+            require(client.request("/withdraw", request)[0] == 201, "HTTP reservation")
+            require(client.request("/withdraw", request)[0] == 200, "HTTP retry")
             signed = hot.transfer(tip(),recipient.address,40,genesis_id=genesis)
             txid = book.approve("withdraw",tip(),signed)
         print("3/4 Relay stopped · testing recovery and lost acknowledgement",flush=True)
@@ -159,6 +180,9 @@ def exercise(root, native):
             sync(live)
         print("4/4 Verifying settlement on both journals",flush=True)
         require(book.sync(a,b)=="synced","settlement")
+        require(client.request("/withdraw")[1]["withdrawals"][0]["stage"] == "settled",
+                "HTTP settlement")
+        require(client.request("/balance")[1]["available_atoms"] == 30, "HTTP final balance")
         report = ledger().report("demo")
         require(report["available"]==30 and len(report["deposits"])==1 and
                 report["payouts"]==[("withdraw",40,txid,"settled")],"accounting")
@@ -176,8 +200,11 @@ def exercise(root, native):
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive",type=Path)
+    parser.add_argument("--serve", type=int, metavar="PORT", help="interactive local reservation sandbox")
     args = parser.parse_args()
+    if args.serve is not None and not 1024 <= args.serve <= 65535:
+        parser.error("choose a port from 1024 to 65535")
     with tempfile.TemporaryDirectory(prefix="msv-exchange-") as tmp:
         root = Path(tmp)
-        result = exercise(root,engine(root,args.archive))
+        result = exercise(root,engine(root,args.archive),args.serve)
     print(json.dumps(result))

@@ -1,4 +1,4 @@
-"""Trusted in-process integration API. No HTTP listener or private-key storage."""
+"""Trusted in-process integration API. Optional loopback adapter in http_api.py. No private-key storage."""
 import json
 import sqlite3
 from pathlib import Path
