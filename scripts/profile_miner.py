@@ -41,6 +41,8 @@ class Timing:
                     s = self.seconds
                     other = max(0, elapsed - sum(s.values()))
                     active = self.hashes / s["hash"] if s["hash"] else 0
+                    if self.metrics is not None:
+                        self.metrics.emit(dict(profile_s=elapsed, hash_s=s["hash"], attempts=self.hashes))
                     self.emit(f"[profil] {elapsed:.1f}s · {self.hashes} hash · "
                               f"efektif {self.hashes/elapsed:.1f} H/s · aktif {active:.1f} H/s · "
                               f"hash {s['hash']:.1f}s · sync {s['sync']:.1f}s · "

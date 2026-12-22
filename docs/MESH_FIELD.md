@@ -143,3 +143,39 @@ kegagalan audit yang teramati. Median mencakup semua sesi yang mencapai batch.
 audit yang dimulai sebelum batch. Hanya `audit_matches` yang menghitung
 kecocokan yang tercatat tanpa kegagalan. Label dan hasil berasal dari
 laporan lokal yang tidak diautentikasi.
+
+## Mengukur waktu mining sampai audit rilis selesai
+
+Dengan `--mesh-metrics`, sesi baru mencatat durasi dan jumlah hash setiap
+jendela lengkap (minimal 60 detik). Perintah `--log` di atas menyertakan
+`audit_profile` jika tersedia. Periksa `audit_match_height` di dalam profil.
+Nilai null berarti belum ada kecocokan untuk target audit pertama.
+Laporan parsial tidak membuktikan audit selesai. Jika validasi gagal,
+profil tidak dilaporkan dan sesi harus dihentikan.
+
+`effective_hs` membagi total hash dengan durasi semua jendela lengkap.
+`active_hs` memakai total waktu di dalam panggilan mining saja.
+`active_fraction` adalah rasio kedua laju itu ketika ada percobaan hash.
+`at_least_90_percent` memakai angka sebelum pembulatan. Rasio ini mengukur
+porsi waktu mining termasuk penantian di dalam panggilan mining. Untuk
+menilai dampak kompetisi CPU dengan audit, perlu pembanding H/s terpisah
+pada perangkat sama. Durasi startup dan sisa jendela terakhir dikecualikan.
+Profil sesi lapangan bisa mencakup jeda audit atau lanjutan audit lama.
+
+### Uji terisolasi tanpa akses layanan resmi
+
+Gunakan mesin POSIX x64 yang didukung, arsip resmi, daya stabil, serta
+ruang dan memori yang cukup. Tes ini menjalankan CPU miner dan verifikasi
+native pada data sementara. Batas waktu default audit penuh tiga jam.
+
+```sh
+python -B scripts/verify_mesh_startup.py --archive PATH_ZIP --peer-only --dual --interrupt --offline-seeds 6 --light --full-audit
+```
+
+Mode ini memerlukan audit dari nol sampai tinggi rilis, kecocokan state
+dan minimal satu jendela lengkap berisi hash. Tanpa `--full-audit` tes
+tetap berhenti pada batch pertama. Bandingkan `launcher_to_batch_s` dan
+`launcher_to_match_s` secara terpisah. Payload pada mode penuh mencakup
+seluruh sesi. Kedua peer merupakan proses lokal di mesin yang sama tanpa
+bukti independensi operator. Pembatasan loopback berlaku pada koneksi
+Python launcher. Tes tidak mengubah jurnal produksi.
