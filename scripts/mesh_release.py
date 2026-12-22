@@ -236,11 +236,14 @@ def shares_release(request, snapshot):
 
 
 def match_boundary(journal, request, status, *, check_branch=False):
-    """Only after a fresh pinned install. Never take a cursor from the peer."""
+    """Verify a pinned local prefix. Never take a cursor from the peer."""
     remote = status.get("mesh_prefix_v1")
     if remote != release.PIN:
         return None
-    snapshot = json.loads(public_bytes())
+    try:
+        snapshot = json.loads(public_bytes())
+    except (OSError, ValueError):
+        return None
     count = len(snapshot["frames"])
     advertised = status.get("journal_sequence")
     if type(advertised) is not int or advertised < count:

@@ -106,6 +106,43 @@ class Resilience(TestCase):
                 finally:
                     mesh.close()
 
+    def test_populated_journal_new_relay_checks_own_boundary(self):
+        snapshot = release.release.read_release(GENESIS)
+        size = len(snapshot["frames"])
+        with journal(self.root/"src") as source, ResearchJournal(
+                self.root/"dst", GENESIS, online_node.GENESIS_TIME, online_node.INITIAL_TARGET,
+                oracle, pow_limit=online_node.POW_LIMIT, disk_index=True,
+                checkpoint=(bytes(32), bytes(32)), checkpoint_interval=60) as dest:
+            for db in (source, dest):
+                self.assertTrue(release.release.install(db, snapshot))
+            append(source, int(time()))
+            with serve(source) as url, serve(source) as other:
+                mesh = DesktopMesh([url], GENESIS, timeout=5)
+                self.addCleanup(mesh.close)
+                original = mesh.request
+                def legacy(address, path, body=None):
+                    result = original(address, path, body)
+                    if path == "status":
+                        result.pop("mesh_prefix_v1", None)
+                        result.pop("block_page_limit", None)
+                    return result
+                with patch.object(mesh, "request", side_effect=legacy), patch.object(mesh, "clock", return_value=mesh.changed):
+                    self.assertFalse(mesh.sync(dest, int(time())))
+                    self.assertEqual(mesh.cursors[url], 512)
+                    self.assertNotIn(url, mesh.verified_tips)
+                    self.assertFalse(mesh.sync(dest, int(time()), max_pages=1))
+                    self.assertEqual(mesh.cursors[url], 520)
+                self.assertNotEqual(other, url)
+                current = DesktopMesh([other], GENESIS, timeout=5)
+                self.addCleanup(current.close)
+                with patch.object(current, "request", wraps=current.request) as requests:
+                    self.assertTrue(current.sync(dest, int(time())))
+                reads = [c.args[1] for c in requests.call_args_list if c.args[1].startswith("blocks?")]
+                self.assertEqual(reads[0], "blocks?after=" + str(size-1))
+                self.assertEqual(dest.load_peer_progress(url)[0], 520)
+                self.assertEqual(dest.load_peer_progress(other)[0], size+1)
+                self.assertEqual(dest.chain.tip, source.chain.tip)
+
     def test_prefix_requires_all_frames_in_order(self):
         snapshot = release.release.read_release(GENESIS)
         with journal(self.root/"src") as source:
