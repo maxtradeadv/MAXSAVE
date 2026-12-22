@@ -99,6 +99,25 @@ def maintain(root, keep=10000, apply=False, compact=False, scheduled=False, *, r
         return stale, expired
 
 
+def periodic(root, hours, days, *, apply=False, keep=10000, emit=print, wait=time.sleep):
+    """Run one bounded pass per sample, never queue missed passes."""
+    if hours not in (1, 6, 12, 24) or days not in (7, 30):
+        raise ValueError("unsupported sampling interval or duration")
+    for index in range(days * 24 // hours + 1):
+        if index:
+            wait(hours * 3600)
+        sample = footprint(root)
+        if apply:
+            try:
+                stale, expired = maintain(root, keep, apply=True, scheduled=True)
+                sample.update(removed_acks=stale, removed_proofs=expired, status="removed")
+            except WalletWriterBusy:
+                sample.update(status="busy")
+        else:
+            sample.update(status="sample")
+        emit(json.dumps(sample), flush=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
@@ -109,7 +128,16 @@ if __name__ == "__main__":
                         help="one bounded pass, skip busy miner, no VACUUM")
     parser.add_argument("--report", action="store_true", help="emit JSON storage metrics")
     parser.add_argument("--sample", action="store_true", help="only stat files, no SQLite access")
+    parser.add_argument("--days", type=int, choices=(7, 30), help="periodic stat samples to stdout")
+    parser.add_argument("--hours", type=int, choices=(1, 6, 12, 24), help="sample interval, default 24")
     args = parser.parse_args()
+    if args.days:
+        if args.compact or args.report or args.sample or args.scheduled != args.apply:
+            parser.error("--days accepts sampling alone or --scheduled --apply")
+        periodic(args.root, args.hours or 24, args.days, apply=args.apply, keep=args.keep)
+        sys.exit(0)
+    if args.hours:
+        parser.error("--hours requires --days")
     if args.sample:
         if args.apply or args.compact or args.scheduled:
             parser.error("--sample cannot run maintenance")

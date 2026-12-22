@@ -179,3 +179,50 @@ tetap berhenti pada batch pertama. Bandingkan `launcher_to_batch_s` dan
 seluruh sesi. Kedua peer merupakan proses lokal di mesin yang sama tanpa
 bukti independensi operator. Pembatasan loopback berlaku pada koneksi
 Python launcher. Tes tidak mengubah jurnal produksi.
+
+### Pencarian relay dan iklan LAN
+
+Desktop online memakai CommunityDiscovery otomatis. Pada desktop mandiri,
+gunakan `--gossip` dengan seed independen untuk bertukar petunjuk peer
+publik. Untuk LAN tepercaya, pasang `zeroconf==0.132.2` pada kedua perangkat.
+Operator yang **sudah** menjalankan relay HTTPS di port 8443 dapat menjalankan
+contoh ini dengan nama sertifikat dan alamat antarmuka lokal miliknya.
+
+```sh
+python scripts/announce_lan.py --host maxsave-rumah.local --interface 192.168.1.42
+```
+
+Alat memeriksa status dan sertifikat pada IP lokal sebelum mengiklankan
+layanan dan setiap 60 detik. Kegagalan menghentikan iklan. Ctrl+C untuk
+berhenti. Nama dan IP terlihat di LAN. Tidak ada pembukaan port, instalasi
+sertifikat atau publikasi direktori internet. Miner kedua harus mempercayai
+sertifikat dan bisa meresolusi nama mDNS. Gunakan `--browse-lan` saat startup
+untuk mencari hingga dua layanan atau `--lan` untuk maxsave.local.
+Masih diperlukan paket engine terverifikasi dan checkpoint lokal atau
+`--recover-release` dengan sumber yang sesuai. Hasil DNS-SD hanya petunjuk.
+
+### Pengukuran tambahan
+
+- Tambahkan `--compare-after` pada uji audit penuh Linux. Jendela saat
+  audit berakhir dibuang. Lima jendela lengkap berikutnya menjadi acuan.
+  `throughput_ratio` membandingkan H/s efektif selama audit dengan sesudahnya.
+  Perbandingan berurutan pada mesin yang sama dapat dipengaruhi beban host.
+- Operator monitor dapat memakai Node 22+ untuk mengambil halaman publik
+  pertama dari satu hingga empat basis HTTPS secara paralel. Setiap relay
+  melihat IP pemanggil. Tidak ada pencarian wallet atau identitas. Angka
+  hanya mencakup laporan bertanda tangan yang terlihat dalam retensi 72 jam,
+  maksimum 20 per halaman. Identitas ganda dihitung sekali dan konflik pada
+  waktu terbaru dikeluarkan. Tanda tangan tidak membuktikan H/s atau jumlah
+  orang. Hasil null berarti tidak ada sumber yang dapat dibaca.
+- Catat pertumbuhan jurnal dan cache selama 7 atau 30 hari. Biarkan proses
+  berjalan. Default hanya membaca ukuran file setiap 24 jam. Sampel awal
+  diikuti satu per interval sepanjang proses hidup. Gunakan file baru per sesi.
+  Tambahkan `--scheduled --apply` hanya bila ingin memangkas maksimal 1.000
+  baris lama per tabel per interval. Penulis aktif menyebabkan status busy.
+  Jadwal berhenti saat proses ditutup. Tidak ada tugas sistem yang dipasang.
+
+```sh
+node scripts/monitor_relays.mjs https://mobile.maxsave.workers.dev/telemetry/v1
+python scripts/prune_miner.py --root ~/.maxsave-online --days 7 > disk7.jsonl
+python scripts/storage_trend.py < disk7.jsonl
+```

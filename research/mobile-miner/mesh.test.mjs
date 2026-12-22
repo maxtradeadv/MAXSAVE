@@ -70,3 +70,20 @@ test("discharging conserves at 30% before stopping at 20%",async()=>{
  ctl.abort();
  assert.deepEqual(events,["single","stop"]);
 });
+
+test("storage fence stops a resumed miner even without BroadcastChannel",async()=>{
+ const channel=globalThis.BroadcastChannel,values=new Map();
+ globalThis.window={localStorage:{getItem:key=>values.get(key),setItem:(key,v)=>values.set(key,v)}};
+ globalThis.BroadcastChannel=undefined;
+ try{
+  await singleMiner(null,async check=>{
+   check();
+   await singleMiner(null,next=>{
+    next();
+    assert.throws(check,/tab lain/);
+   });
+  });
+  delete window.localStorage;
+  await assert.rejects(singleMiner(null,()=>assert.fail()),/tidak tersedia/);
+ }finally{globalThis.BroadcastChannel=channel;delete globalThis.window;}
+});

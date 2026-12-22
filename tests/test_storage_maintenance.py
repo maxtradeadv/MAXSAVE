@@ -50,6 +50,28 @@ class StorageMaintenance(unittest.TestCase):
             self.assertEqual(db.execute("SELECT count(*),min(id),max(id) FROM proofs").fetchone(),
                              (10000, 1003, 11002))
 
+    def test_periodic_samples_skip_busy_writer_and_keep_replay(self):
+        rows, waits = [], []
+        def record(line, flush):
+            self.assertTrue(flush)
+            rows.append(json.loads(line))
+        with patch.object(prune, "maintain", side_effect=prune.WalletWriterBusy):
+            prune.periodic(self.root, 24, 7, apply=True, wait=waits.append, emit=record)
+        self.assertEqual(waits, [86400]*7)
+        self.assertEqual([r["status"] for r in rows], ["busy"]*8)
+        prune.periodic(self.root, 24, 7, apply=True, wait=waits.append, emit=record)
+        self.assertEqual(rows[8]["removed_acks"], 1000)
+        self.assertEqual(rows[9]["removed_acks"], 3)
+        self.check_retained()
+
+    def test_month_is_read_only_by_default(self):
+        rows = []
+        with patch.object(prune, "maintain") as maintain:
+            prune.periodic(self.root, 24, 30, wait=lambda _: None,
+                           emit=lambda line, flush: rows.append(json.loads(line)))
+            maintain.assert_not_called()
+        self.assertEqual(len(rows), 31)
+
     def test_schedule_and_report(self):
         cmd = [sys.executable, "-B", str(SCRIPTS / "prune_miner.py"), "--root", str(self.root),
                "--scheduled", "--report"]

@@ -145,6 +145,38 @@ class AuditProfile:
                     at_least_90_percent=self.active >= .9*self.duration if self.attempts else None)
 
 
+class PostAudit:
+    """Discard the window crossing the match and collect only idle-audit windows."""
+    def __init__(self, during):
+        self.during = during
+        self.after = AuditProfile()
+        self.after.height = during.height
+        self.crossing = True
+
+    def receive(self, line):
+        if "verifikasi historis · " in line or "audit tertunda · " in line:
+            raise RuntimeError("audit restarted during baseline")
+        if not line.startswith("[mesh] "):
+            return
+        count = self.after.windows
+        self.after.receive(line)
+        if count == self.after.windows:
+            return
+        if self.crossing:
+            self.crossing = False
+            self.after = AuditProfile()
+            self.after.height = self.during.height
+        elif self.after.windows == 5:
+            if not self.after.attempts:
+                raise RuntimeError("empty baseline")
+            ratio = (self.during.attempts * self.after.duration /
+                     (self.during.duration * self.after.attempts))
+            return dict(post_windows=self.after.windows, post_attempts=self.after.attempts,
+                        post_s=round(self.after.duration, 3),
+                        post_hs=round(self.after.attempts / self.after.duration, 3),
+                        throughput_ratio=round(ratio, 5), throughput_ge_90=ratio >= .9)
+
+
 def summarize(lines, device=None):
     result = dict(audit_before_batch=False, audit_match_height=None, audit_failed=False,
                   first_alignment_s=None, first_batch_s=None, recovery_count=0,

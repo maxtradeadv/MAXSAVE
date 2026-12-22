@@ -97,7 +97,7 @@ function stop(reason="Dihentikan"){
  el("summary").hidden=false;active=null;el("online-start").disabled=!secureMining||document.hidden;el("online-stop").disabled=true;el("online-address").disabled=false;if(el("dual-worker"))el("dual-worker").disabled=!secureMining||!dualSupported;display(reason);
 }
 if(el("copy-summary"))el("copy-summary").onclick=async()=>{try{await navigator.clipboard.writeText(el("summary-text").textContent);el("copy-status").textContent="Disalin";}catch{el("copy-status").textContent="Pilih dan salin teks summary secara manual.";}};
-async function run(state,address){
+async function run(state,address,checkOwner){
  const budget=sessionBudget(SESSION_BYTES);
  const audit=createAudit?.(state.abort.signal,budget);
  if(audit){
@@ -106,7 +106,7 @@ async function run(state,address){
    if(globalThis.maxsaveAudit===audit.api)delete globalThis.maxsaveAudit;
   },{once:true});
  }
- const check=()=>{budget.check();if(state.cancelled||document.hidden)throw Error("Stopped");};
+ const check=()=>{checkOwner?.();budget.check();if(state.cancelled||document.hidden)throw Error("Stopped");};
  let seq=0,worker=null,chain,cursor=0,cache=null,nextSync=0,retryDelay=SYNC_INTERVAL_MS;
  const m=state.metrics,ownBlocks=new Set();
  let nextComparison=0,branchAnchor=null;
@@ -662,7 +662,7 @@ if(el("online-start"))el("online-start").onclick=()=>{
  el("online-height").textContent="—";el("online-balance").textContent="Belum disinkronkan";restoreBalance(address);el("session-reward").textContent="—";
  state.clock=setInterval(()=>{if(active===state)render(state);},1000);render(state);display("Menghubungkan ke jaringan MAXSAVE…");
  void powerPolicy(navigator,state.abort.signal,()=>{if(active===state)stop("Baterai rendah");},()=>{state.conserve=true;});
- singleMiner(navigator.locks,()=>{if(active===state)return run(state,address);}).catch(e=>{if(active===state){state.metrics.lastError=e.message;stop("Berhenti: "+e.message);}});
+ singleMiner(navigator.locks,checkOwner=>{if(active===state)return run(state,address,checkOwner);}).catch(e=>{if(active===state){state.metrics.lastError=e.message;stop("Berhenti: "+e.message);}});
 };
 if(el("online-stop"))el("online-stop").onclick=stop;
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stop("Dihentikan karena halaman tersembunyi");else if(secureMining&&!active&&el("online-start"))el("online-start").disabled=false;});

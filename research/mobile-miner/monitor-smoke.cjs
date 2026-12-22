@@ -197,6 +197,8 @@ async function run(){
     await page.locator("#mining-wallet").fill(wallet);
     await page.getByRole("button",{name:"Monitor"}).click();
     await page.waitForFunction(()=>!document.getElementById("wallet-search").disabled);
+    // The search button is enabled before the separate history queue drains.
+    await curve.waitFor();
     const before=etagHits;
     const hashRequests=requests.filter(x=>x.startsWith("/telemetry/v1/snapshot")).length;
     // Newly submitted device must appear on manual refresh in the same hour.
@@ -243,11 +245,13 @@ async function run(){
     assert.equal(await page.locator("#global-blocks").textContent(),"1.169");
     assert.equal(await page.locator("#telemetry-read-token").count(),0);
     legacyNode=false;invalidLegacy=false;
+    await page.waitForFunction(()=>[...document.querySelectorAll(".worker-history")].every(row=>row.querySelector("svg")));
     await page.evaluate(address=>sessionStorage.setItem("maxsave-monitor-open",address),other);
     await page.reload();
     await page.waitForFunction(()=>!document.getElementById("wallet-search").disabled);
     assert.equal(await page.locator("#mining-wallet").inputValue(),other);
     assert.equal(await page.evaluate(()=>sessionStorage.getItem("maxsave-monitor-open")),null);
+    await curve.waitFor();
     assert.deepEqual(errors,[]);
    }finally{await browser.close();}
   }
