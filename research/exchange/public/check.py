@@ -26,7 +26,7 @@ def call(path, expected, token=None, data=None):
     with result:
         print(method, path, result.status, flush=True)
         if result.status != expected:
-            raise RuntimeError("unexpected HTTP status")
+            raise RuntimeError(f"{method} {path} returned {result.status}, expected {expected}")
         row = json.loads(result.read(32768))
         if row["mode"] != "sandbox" or row["mainnet"] is not False:
             raise RuntimeError("unexpected network")
@@ -55,4 +55,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as exc:
+        print("::error::" + (str(exc) if type(exc) is RuntimeError else type(exc).__name__))
+        raise

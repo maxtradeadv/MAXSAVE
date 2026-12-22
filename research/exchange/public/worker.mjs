@@ -25,7 +25,7 @@ async function dispatch(request, env) {
   const create = path === "/session";
   let token;
   if (create) {
-    if (request.body || request.headers.has("Authorization")) return error(400, "empty_request_required");
+    if ((request.body && request.headers.get("Content-Length") !== "0") || request.headers.has("Authorization")) return error(400, "empty_request_required");
     if (!(await env.CREATE.limit({key})).success) return error(429, "rate_limited");
     token = Array.from(crypto.getRandomValues(new Uint8Array(32)),
       b => b.toString(16).padStart(2,"0")).join("");
