@@ -180,7 +180,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 31 | Batas memori | Kode | Batas frame, halaman, worker, sesi dan antrean. Uji 256 paket maksimal |
 | 32 | Audit adaptif | Kode | Throttle adaptif per batch audit, tetap validasi semua proof |
 | 33 | Prioritas blok | Kode | Pool pengiriman terpisah, cadangan slot blok dan urutan ancestor |
-| 34 | Hashrate efektif | Kode | Linux ringan saat audit 3.240 blok, waktu mining aktif 98,23%. Perbandingan tanpa audit belum diukur. Lihat [hasil lokal](OFFLINE_RECOVERY.md#audit-penuh-sambil-mining) |
+| 34 | Hashrate efektif | Kode | Linux ringan saat audit 3.240 blok, waktu mining aktif 98,23%. Uji lanjutan --compare-after mencapai 106,03% dari laju pascaaudit pada satu sesi Linux. Lihat [hasil lokal](OFFLINE_RECOVERY.md#audit-penuh-sambil-mining) |
 | 35 | Checkpoint 60 | Kode | rolling_audit |
 | 36 | Berbagi snapshot | Kode | Pemulihan potongan terkompresi bergiliran dengan pin rilis dan pemeriksaan batas per peer |
 | 37 | Segmen 10.000 | Kode | rolling_exchange, belum batas nyata |

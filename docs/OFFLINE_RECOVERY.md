@@ -86,6 +86,16 @@ Porsi waktu mining 98,23% melewati target 90% untuk metrik ini.
 Pengukuran ini belum membandingkan laju dengan sesi tanpa audit atau
 membuktikan bootstrap lintas operator di internet.
 
+Pada uji lanjutan Linux x64 satu thread dengan `--compare-after`, enam
+seed mati, dua relay lokal dan transfer terputus, batch pertama tercapai
+5,515 detik sejak launcher dimulai. State cocok di blok 3.240 setelah
+7.216,509 detik. Selama audit ada 34.704 percobaan dalam 7.179,421 detik
+(118 jendela, 4,834 H/s). Setelah membuang jendela peralihan, lima
+jendela berikutnya menghasilkan 1.384 percobaan dalam 303,577 detik
+(4,559 H/s). Rasio 106,03% melewati ambang 90% dalam sesi ini. Perubahan
+beban host dan durasi pengamatan berbeda membatasi kesimpulan. Angka ini
+tidak membuktikan percepatan atau hasil yang sama pada perangkat lain.
+
 ### Tujuh seed tidak tersedia (#61–62)
 
 ```sh
