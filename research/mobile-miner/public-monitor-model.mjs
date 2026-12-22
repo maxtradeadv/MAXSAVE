@@ -21,7 +21,8 @@ export async function summarizePublicReports(snapshots,now,crypto=globalThis.cry
         selected.set(r.identity,{report:r,conflict:false});
       }else if(r.timestamp>old.report.timestamp){
         selected.set(r.identity,{report:r,conflict:false});
-      }else if(r.timestamp===old.report.timestamp&&r.rate_milli_hs!==old.report.rate_milli_hs){
+      }else if(r.timestamp===old.report.timestamp&&(r.rate_milli_hs!==old.report.rate_milli_hs||
+                r.wallet!==old.report.wallet||r.device!==old.report.device)){
         old.conflict=true;
       }
     }

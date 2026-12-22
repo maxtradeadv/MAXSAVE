@@ -367,10 +367,13 @@ async function refreshHistory(wallet,p,signal,force){
  }else clearHistory(kind,"Memuat snapshot historis…");
  try{
   const q=new URLSearchParams({period:p});if(wallet)q.set("wallet",wallet);
-  const response=await readReplica(MONITOR_ROUTES,"monitor-history?"+q,{cache:"no-store",credentials:"omit",redirect:"error",signal});
-  if(!response.ok)throw Error("History HTTP "+response.status);
-  const raw=await response.text();if(raw.length>16384)throw Error("History response too large");
-  const v=JSON.parse(raw);if(!validHistory(v,wallet,p))throw Error("Invalid monitoring snapshot");
+  const v=await publicSnapshot(wallet?MONITOR_ROUTES.slice(0,1):MONITOR_ROUTES,signal,async(route,attempt)=>{
+   const response=await readReplica([route],"monitor-history?"+q,{cache:"no-store",credentials:"omit",redirect:"error",signal:attempt});
+   if(!response.ok)throw Error("History HTTP "+response.status);
+   const raw=await response.text();if(raw.length>16384)throw Error("History response too large");
+   const value=JSON.parse(raw);if(!validHistory(value,wallet,p))throw Error("Invalid monitoring snapshot");
+   return value;
+  });
   v.cachedAt=Date.now();historyCache.set(key,v);if(historyCache.size>14)historyCache.delete(historyCache.keys().next().value);
   showHistory(v);
   // Persist global and only the currently selected wallet; remove stale wallet keys.
