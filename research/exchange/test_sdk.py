@@ -190,3 +190,57 @@ class Accounting(unittest.TestCase):
         for name in ('tip','deposits','payouts'):
             self.assertEqual(before[name],after[name])
         self.assertEqual(after['available'],0)
+
+
+class HTTPIntegration(unittest.TestCase):
+    def setUp(self):
+        from http_api import Client, serve
+        import secrets
+        self.lab = Accounting()
+        self.addCleanup(self.lab.doCleanups)
+        self.lab.setUp()
+        token = secrets.token_hex(32)
+        listener = serve(self.lab.book, "Alice", token)
+        self.port = listener.__enter__()
+        self.addCleanup(listener.__exit__, None, None, None)
+        self.client = Client(self.port, token)
+        self.req = dict(request_id="api-1", destination=self.lab.dest, atoms=40)
+
+    def test_scoped_reads_and_no_remote_credit(self):
+        from http_api import Client
+        self.assertEqual(Client(self.port, "wrong").request("/balance")[0], 401)
+        self.assertEqual(self.client.request("/deposit", {"atoms": 10})[0], 405)
+        self.assertEqual(self.client.request("/balance?customer=Bob")[0], 404)
+        status, row = self.client.request("/deposit")
+        self.assertEqual((status, row["addresses"]), (200, [self.lab.user.address]))
+        self.assertTrue(row["deposits"][0]["credited"])
+        self.assertEqual(self.client.request("/balance")[1]["available_atoms"], 70)
+
+    def test_http_reservation_and_settlement(self):
+        call = self.client.request
+        self.assertEqual(call("/withdraw", self.req)[0], 201)
+        self.assertEqual(call("/withdraw", self.req), (200, dict(request_id="api-1", created=False)))
+        self.assertEqual(call("/withdraw", dict(self.req, atoms=39))[0], 409)
+        self.assertEqual(call("/withdraw", dict(self.req, request_id="other"))[0], 409)
+        self.assertEqual(call("/balance")[1]["available_atoms"], 30)
+        self.assertEqual(call("/withdraw")[1]["withdrawals"][0]["stage"], "reserved")
+        lab = self.lab
+        txid = lab.book.approve("api-1", lab.parent, lab.out)
+        peer = Mock(genesis=DOMAIN.hex())
+        peer.publish_package.return_value = 1
+        lab.book.submit("api-1", peer)
+        self.assertEqual(call("/withdraw")[1]["withdrawals"][0]["stage"], "sent")
+        lab.sync([[lab.pay], [], [lab.out], []], 4)
+        self.assertEqual(call("/withdraw")[1]["withdrawals"],
+                         [dict(request_id="api-1", atoms=40, txid=txid, stage="settled")])
+        self.assertEqual(call("/balance")[1]["available_atoms"], 30)
+
+    def test_invalid_requests_and_hold(self):
+        for changes in (dict(atoms=True), dict(atoms=-1), dict(customer="Bob"),
+                        dict(destination="invalid"), dict(request_id="")):
+            self.assertEqual(self.client.request("/withdraw", dict(self.req, **changes))[0], 400)
+        with self.assertRaises(ValueError):
+            self.lab.book.sync(self.lab.primary, self.lab.node([[], []], 2))
+        self.assertTrue(self.client.request("/balance")[1]["hold"])
+        self.assertEqual(self.client.request("/withdraw", self.req)[0], 503)
+        self.assertEqual(self.client.request("/withdraw")[1]["withdrawals"], [])
