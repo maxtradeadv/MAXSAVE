@@ -255,3 +255,10 @@ Setelah empat detik tidak ada putaran tambahan dalam kelompok itu. Durasi
 permintaan yang sudah dimulai tetap mengikuti batas waktu transport.
 Semua baris tetap diperiksa. Catat hasil URL baru terpisah dari restart dengan
 cursor tersimpan. Jangan menghapus progres untuk mengulang uji.
+
+### Tampilan Terminal
+
+Saat dijalankan langsung di Terminal, launcher menampilkan waktu lokal
+hingga milidetik. Baris `net` mencatat koneksi dan keselarasan peer,
+`miner` mencatat batch pertama, kecepatan dan rincian profil. Pengalihan
+ke file atau pipe mempertahankan baris JSON `[mesh]` untuk analisis trial.

@@ -1,6 +1,5 @@
 """Desktop miner with timing, configured peer transport and optional public gossip."""
 import argparse
-import json
 from collections import defaultdict
 from contextlib import ExitStack
 from functools import wraps
@@ -10,6 +9,9 @@ from time import monotonic
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+
+from scripts.miner_console import metric, tagged
 
 
 def mesh_journal(factory):
@@ -146,7 +148,7 @@ def main(*, mesh_only=False):
             trial = dict(trial_id=secrets.token_hex(8), light=args.light, threads=args.threads,
                          recover_release=args.recover_release,
                          journal_present=(Path.home() / ".maxsave-online" / "v2.sqlite3").exists())
-            print("[mesh] " + json.dumps(trial), flush=True)
+            metric(trial)
         from peer_discovery import configured_peers
         from urllib.parse import urlsplit
         endpoints = configured_peers(args.peer, args.peer_seeds, exclude_port=args.serve_peer)
@@ -172,8 +174,8 @@ def main(*, mesh_only=False):
                         counts = {"release_sources": len(sources)}
                         if operators:
                             counts["release_operator_labels"] = len({operators[u] for u in sources})
-                        print("[mesh] " + json.dumps(counts), flush=True)
-                    print("[net] checkpoint peer terverifikasi", flush=True)
+                        metric(counts)
+                    tagged("[net] checkpoint peer terverifikasi", flush=True)
             except (OSError, ValueError) as exc:
                 parser.error(str(exc))
     else:
@@ -181,8 +183,8 @@ def main(*, mesh_only=False):
     metrics = None
     if args.mesh_metrics:
         from scripts.mesh_health import MeshMetrics
-        metrics = MeshMetrics(started, lambda event: print("[mesh] " + json.dumps(event), flush=True))
-    timing = Timing(metrics=metrics)
+        metrics = MeshMetrics(started, metric)
+    timing = Timing(emit=tagged, metrics=metrics)
     argv = [sys.argv[0], "--address", args.mine, "--threads", str(args.threads),
             "--native", str(native_path())]
     if args.light:
@@ -207,11 +209,11 @@ def main(*, mesh_only=False):
                                                 rate=(args.peer_kib or 1024)*1024))
             if metrics is not None:
                 relay.metrics = metrics
-            print("[profil] overlap · " + ("peer" if independent else "hemat"))
+            tagged("[profil] overlap · " + ("peer" if independent else "hemat"))
         elif args.hemat:
             from scripts.low_traffic import LowTrafficRelay
             stack.enter_context(patch.object(node, "CloudMinerRelay", LowTrafficRelay))
-            print("[profil] mode hemat", flush=True)
+            tagged("[profil] mode hemat", flush=True)
             relay = LowTrafficRelay
         else:
             relay = node.PeerClient if independent else node.CloudMinerRelay
@@ -221,6 +223,8 @@ def main(*, mesh_only=False):
                 (relay, "packages", "packages"),
                 (relay, "flush_deliveries", "send")):
             stack.enter_context(patch.object(cls, method, timing.measure(label, getattr(cls, method))))
+        if sys.stdout.isatty():
+            stack.enter_context(patch.object(node, "print", tagged, create=True))
         return node.main()
 
 
