@@ -213,7 +213,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 64 | Isolasi | Kode | Deteksi kehilangan jalur dan pemicu pencarian ulang di mesh desktop |
 | 65 | Partisi | Uji | Simulasi pemulihan cabang menurut kerja setelah partisi |
 | 66 | Korupsi | Uji | ledger_snapshot, miner_progress dan rolling_exchange |
-| 67 | Mati saat simpan | Parsial | Crash guard, publikasi, pemangkasan dan cache bootstrap mesh diuji, belum semua penulis |
+| 67 | Mati saat simpan | Parsial | Crash guard, publikasi, pemangkasan, cache bootstrap dan transaksi progres, kandidat serta bukti audit diuji, belum semua penulis |
 | 68 | Startup massal | Uji | Simulasi antrean FIFO selama 60 detik dan 24 jam, lihat OFFLINE_RECOVERY.md |
 | 69 | 10 ribu sampai sejuta | Uji | relay_simulation dan startup_capacity, tanpa beban jaringan nyata |
 | 70 | Pertumbuhan | Parsial | storage_trend dan journal_growth, perlu sampel nyata 7 dan 30 hari serta uji jangka panjang |
