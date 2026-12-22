@@ -7,6 +7,7 @@ from time import time
 
 from peer_v2 import MAX_PAGE, page_limit, blocks_route
 from scripts.peer_pipeline import PeerPipeline
+from scripts.miner_console import tagged
 from scripts.peer_transport import Sessions
 
 
@@ -45,7 +46,7 @@ class DesktopMesh(PeerPipeline):
 
         installed = bootstrap(journal, request, status)
         if installed:
-            print("[net] checkpoint rilis lokal · pemeriksaan jurnal peer", flush=True)
+            tagged("[net] checkpoint rilis lokal · pemeriksaan jurnal peer", flush=True)
 
         # A new endpoint must prove its own release boundary even when the
         # local journal was restored. Prefer an existing per-URL resume record.
@@ -187,7 +188,7 @@ class DesktopMesh(PeerPipeline):
         drift = abs((now-self.wall)-(tick-self.changed))
         if (drift > 30) != self.skew:
             self.skew = drift > 30
-            print("[net] periksa jam sistem" if self.skew else "[net] jam kembali stabil", flush=True)
+            tagged("[net] periksa jam sistem" if self.skew else "[net] jam kembali stabil", flush=True)
         if (not args and not kwargs and self.online and not self.skew and tick-self.changed < 4*self.spacing and
                 tick < self.next_beat and self.last_tip == before and tick < self.full_due):
             return self.last_ready
@@ -221,7 +222,7 @@ class DesktopMesh(PeerPipeline):
             self.loaded = None
         stalled = tick-self.changed >= 4*self.spacing
         if stalled and not self.stalled:
-            print("[net] tip stagnan · memeriksa jalur alternatif", flush=True)
+            tagged("[net] tip stagnan · memeriksa jalur alternatif", flush=True)
             self.next_compare = 0
         self.stalled = stalled
         from scripts.mesh_health import condition
@@ -233,7 +234,7 @@ class DesktopMesh(PeerPipeline):
         if getattr(self, "metrics", None) is not None:
             self.metrics.observe(self.clock(), state, journal.chain.tip, self.verified_tips, groups)
         if self.health != state:
-            print("[net] jalur peer utama · "+state, flush=True)
+            tagged("[net] jalur peer utama · "+state, flush=True)
             self.health = state
         if state in ("isolated", "fork", "stalled") and tick >= self.next_recovery:
             self.next_recovery = tick+30
