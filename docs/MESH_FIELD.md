@@ -226,3 +226,14 @@ node scripts/monitor_relays.mjs https://mobile.maxsave.workers.dev/telemetry/v1
 python scripts/prune_miner.py --root ~/.maxsave-online --days 7 > disk7.jsonl
 python scripts/storage_trend.py < disk7.jsonl
 ```
+
+### Jurnal lama setelah pembaruan
+
+Dengan peer mandiri dan `--recover-release`, launcher mencoba checkpoint
+lokal terautentikasi terlebih dahulu. Jika tidak dapat digunakan, bagian awal
+jurnal yang identik dengan rilis terverifikasi dapat dipulihkan dari paket
+atau cache. Log `verified local release prefix sequence` menunjukkan batasnya.
+Mulai baris pertama yang tidak cocok, replay biasa tetap wajib sebelum mining.
+`local journal replay` menghitung urutan lokal, bukan tinggi blok atau progres
+audit latar belakang. Gunakan `first_batch_s` untuk menilai waktu startup.
+Jangan hapus jurnal atau outbox untuk memaksa startup baru.
