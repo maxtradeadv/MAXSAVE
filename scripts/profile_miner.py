@@ -12,6 +12,24 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
+def mesh_journal(factory):
+    """Opt-in release recovery for existing peer journals as well as empty ones."""
+    @wraps(factory)
+    def open_journal(*args, **kwargs):
+        from scripts import mesh_release
+        from release_checkpoint import read_release
+        if kwargs.get("checkpoint") is None:
+            return factory(*args, **kwargs)
+        kwargs["release_resume"] = True
+        # restore_local_prefix rechecks the pin, genesis and exact local frames.
+        # An installation missing the bundled checkpoint may have only the cached JSON.
+        if read_release(mesh_release.GENESIS) is None:
+            with patch.object(mesh_release.release, "FILE", mesh_release.cache_path()):
+                return factory(*args, **kwargs)
+        return factory(*args, **kwargs)
+    return open_journal
+
+
 class Timing:
     def __init__(self, clock=monotonic, emit=print, metrics=None):
         self.metrics = metrics
@@ -179,6 +197,8 @@ def main(*, mesh_only=False):
             argv.append("--resume-offline")
     with ExitStack() as stack:
         stack.enter_context(patch.object(sys, "argv", argv))
+        if independent and args.recover_release:
+            stack.enter_context(patch.object(node, "ResearchJournal", mesh_journal(node.ResearchJournal)))
         if args.overlap:
             from scripts.peer_pipeline import install
             from scripts.independent_directory import load_groups
