@@ -43,6 +43,12 @@ def status(client, url):
     data, reason = read(client, url, "status")
     if data is None:
         return None, reason
+    return check_status(data)
+
+
+def check_status(data):
+    if not isinstance(data, dict) or data.get("genesis") != NETWORK:
+        return None, "wrong_network"
     if (data.get("database_ok") is not True or data.get("emission_version") != 4
             or data.get("branch_locator") is not True):
         return None, "incompatible"
