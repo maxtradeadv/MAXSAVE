@@ -443,3 +443,22 @@ cache usang tetap utuh dan proses baru harus mengambil ulang checkpoint.
 Sesudah penggantian, proses baru dapat membaca checkpoint tanpa membuka
 sesi peer. Uji ini tidak mengukur ketahanan terhadap kehilangan daya fisik
 atau menjamin pembersihan file sementara setelah proses mati.
+
+### Ukuran berkas setelah pemangkasan (#40)
+
+Untuk inspeksi offline gunakan `python -B scripts/prune_miner.py --root DIREKTORI --report`.
+Tanpa `--apply`, jumlah baris menunjukkan kandidat saja. `before_bytes`
+dan `total_bytes` menjumlahkan panjang berkas jurnal, cache dan berkas
+pendamping SQLite sebelum dan sesudah operasi. `change_bytes` adalah
+selisih akhir dikurangi awal. Nilai negatif berarti ukuran berkas mengecil.
+Perubahan WAL juga dapat memengaruhi hasil. Alokasi fisik disk dapat berbeda.
+
+`reusable_bytes` menunjukkan ukuran halaman kosong yang sudah tersedia
+di masing-masing database saat diperiksa. SQLite bisa memakai kembali
+halaman itu meski ukuran berkas tetap. Saat status `busy`, ketiga metrik
+baru bernilai null. Pemadatan tetap manual dan terpisah dari mode terjadwal.
+
+Uji `test_storage_maintenance.py` pada database sementara di Linux
+menghapus 1.003 entri kedaluwarsa dari masing-masing tabel. Ukuran tetap
+1.040.384 byte dengan 122.880 byte halaman kosong. Setelah pemadatan
+ukurannya 901.120 byte. Hasil bergantung pada isi dan konfigurasi SQLite.
