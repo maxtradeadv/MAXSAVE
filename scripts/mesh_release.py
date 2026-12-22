@@ -263,18 +263,33 @@ def match_boundary(journal, request, status, *, check_branch=False):
     return None
 
 
-def bootstrap(journal, request, status):
+def extends_tip(snapshot, tip):
+    """Only advance along the active ancestry of the pinned release."""
+    current = snapshot["tip"]
+    if current == tip.hex():
+        return False
+    for row in reversed(snapshot["entries"]):
+        if row[0] == current:
+            current = row[1]
+            if current == tip.hex():
+                return True
+    return False
+
+
+def bootstrap(journal, request, status, *, advance=False):
     # Never assign another journal's cursor. The regular sync still checks
     # branches, sequence numbers and all frames outside the installed release.
-    if (journal.chain.anchor_id != GENESIS or journal.chain.tip != GENESIS
+    if (journal.chain.anchor_id != GENESIS or (not advance and journal.chain.tip != GENESIS)
             or getattr(journal, "checkpoint", None) is None
             or status.get("branch_locator") is not True
             or status.get("genesis") != GENESIS.hex()
             or status.get("database_ok") is not True or status.get("emission_version") != 4
-            or journal.db.execute("SELECT 1 FROM lab_blocks LIMIT 1").fetchone()):
+            or (journal.chain.tip == GENESIS and journal.db.execute("SELECT 1 FROM lab_blocks LIMIT 1").fetchone())):
         return False
     try:
         snapshot = json.loads(public_bytes())
+        if journal.chain.tip != GENESIS and not extends_tip(snapshot, journal.chain.tip):
+            return False
         if not shares_release(request, snapshot):
             return False
     except (OSError, ValueError, RecursionError):

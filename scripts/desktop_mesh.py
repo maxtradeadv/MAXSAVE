@@ -13,6 +13,7 @@ from scripts.peer_transport import Sessions
 
 class DesktopMesh(PeerPipeline):
     rate = 1048576
+    active_first = False
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -38,13 +39,20 @@ class DesktopMesh(PeerPipeline):
         self.health = None
         self.next_recovery = 0
         self.initial_alignment = True
+        self._branch_status = {}
+        self._aligned = {}
+        self._page_end = {}
+        self.backfilling = set()
 
     def prepare_verified_gateway(self, journal, url, status):
         from scripts.mesh_release import bootstrap, match_boundary
         def request(route):
             return self.request(url, route)
 
-        installed = bootstrap(journal, request, status)
+        advance = self.active_first and self.initial_alignment
+        installed = bootstrap(journal, request, status, advance=advance)
+        if self.active_first and getattr(journal, "checkpoint", None) is not None:
+            self._branch_status[url] = status
         if installed:
             tagged("[net] checkpoint rilis lokal · pemeriksaan jurnal peer", flush=True)
 
@@ -59,6 +67,48 @@ class DesktopMesh(PeerPipeline):
                 count, ident = boundary
                 journal.save_peer_progress(url, count, ident)
                 self.cursors[url] = count
+
+    def sync_branch(self, journal, url, now):
+        # Each page goes through PeerClient's linkage, proof and ledger checks.
+        status = self._branch_status.get(url)
+        pages = 8 if status and self.initial_alignment else 1
+        for _ in range(pages):
+            before = journal.chain.tip
+            entry = super().sync_branch(journal, url, now)
+            if entry is not None:
+                if (status and entry.block_id == journal.chain.tip
+                        and entry.block_id.hex() == status.get("local_tip")
+                        and self._verified_peer_tip(journal, status)):
+                    self._aligned[url] = entry.block_id
+                return entry
+            if journal.chain.tip == before:
+                break
+
+    def _resume(self, journal, url):
+        pending = super()._resume(journal, url)
+        if url in self._aligned:
+            # Only grant early readiness after ALL eight ordinary pages have
+            # advanced through validation. A resume page may be partly consumed.
+            status = self._branch_status[url]
+            count = status.get("journal_sequence")
+            start = self.cursors[url]
+            limit = page_limit(status, count, start)
+            end = start + (len(pending) if pending else limit) + 7 * limit
+            if type(count) is int and end < count:
+                self._page_end[url] = end
+        return pending
+
+    def _backfill_ready(self, journal):
+        added = 0
+        for url, end in self._page_end.items():
+            if (url not in self.verified_tips and self.cursors[url] == end
+                    and self._aligned[url] == journal.chain.tip):
+                self.verified_tips[url] = journal.chain.tip
+                if url not in self.backfilling:
+                    tagged("[net] tip tervalidasi · pemeriksaan jurnal peer berlanjut", flush=True)
+                self.backfilling.add(url)
+                added += 1
+        return added
 
     def close(self):
         self.sessions.close()
@@ -201,7 +251,14 @@ class DesktopMesh(PeerPipeline):
             url = self.urls[0]
             for _ in range(8):
                 prior = self.cursors[url]
+                self._branch_status.clear()
+                self._aligned.clear()
+                self._page_end.clear()
                 ready = super().sync(journal, now, *args, **kwargs)
+                self.backfilling.difference_update(self.verified_tips)
+                if self._page_end and not args and not kwargs and not self.skew:
+                    ready += self._backfill_ready(journal)
+                    self.online = bool(ready)
                 if (not burst or ready or self.cursors[url] - prior != 8 * MAX_PAGE
                         or self.clock() - tick >= 4 or self.skew):
                     break

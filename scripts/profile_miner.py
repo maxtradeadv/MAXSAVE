@@ -207,6 +207,8 @@ def main(*, mesh_only=False):
             relay = stack.enter_context(install(node, independent, gossip=args.gossip,
                                                 mapping=load_groups(args.asn_map, precise=True), own_url=args.announce_url,
                                                 rate=(args.peer_kib or 1024)*1024))
+            if independent:
+                relay.active_first = args.recover_release
             if metrics is not None:
                 relay.metrics = metrics
             tagged("[profil] overlap · " + ("peer" if independent else "hemat"))
