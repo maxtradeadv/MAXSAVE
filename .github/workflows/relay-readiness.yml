@@ -1,5 +1,8 @@
 name: Verify community relay delivery
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/relay-readiness.yml'
   workflow_dispatch:
     inputs:
       relay:
@@ -30,14 +33,19 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.13'
-      - run: python -m pip install --only-binary=:all: -r requirements-online.txt
+      - run: |
+          python -m pip install --only-binary=:all: -r requirements-online.txt
       - name: Check one public block and optional announcement
         env:
-          RELAY_URL: ${{ inputs.relay }}
+          RELAY_URL: ${{ inputs.relay || 'https://mobile.maxsave.workers.dev/backup/api/v2/' }}
           WITNESS_URL: ${{ inputs.witness }}
-          MIN_HEIGHT: ${{ inputs.minimum }}
+          MIN_HEIGHT: ${{ inputs.minimum || '3278' }}
         run: |
           args=("--min-height=$MIN_HEIGHT")
           if [[ -n "$WITNESS_URL" ]]; then args+=("--witness=$WITNESS_URL"); fi
-          python -B scripts/relay_readiness.py "${args[@]}" -- "$RELAY_URL" | tee -a "$GITHUB_STEP_SUMMARY"
+          if ! python -B scripts/relay_readiness.py "${args[@]}" -- "$RELAY_URL" | tee report.json; then
+            echo "::error::Relay check failed $(cat report.json)"
+            exit 1
+          fi
+          cat report.json >> "$GITHUB_STEP_SUMMARY"
         shell: bash
