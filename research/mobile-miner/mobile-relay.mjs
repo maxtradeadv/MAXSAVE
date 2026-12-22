@@ -44,6 +44,18 @@ async function limitedBody(request, limit) {
  }
 }
 
+// The monitor allows 14.5–15 seconds. Retry only an upstream timeout before
+// headers, once on the same origin. Never repeat a submission or an HTTP error.
+async function monitorRead(request, upstream, init) {
+ const first=AbortSignal.timeout(8000);
+ try {
+  return await fetch(upstream,{...init,signal:first});
+ } catch(error) {
+  if (request.signal?.aborted || (!first.aborted && error?.name!=="TimeoutError")) throw error;
+  return fetch(upstream,{...init,signal:AbortSignal.timeout(5000)});
+ }
+}
+
 async function forward(request, env, url, path, backup) {
  const route = apiRoute.exec(path)?.[1];
  const nativeLookup = route === "branch" || route === "block" || route === "monitor-stats" || route === "monitor-history" || route === "peers";
@@ -69,10 +81,11 @@ async function forward(request, env, url, path, backup) {
  if (backup) headers.Authorization = "Bearer " + backup.token;
  const upstream = new URL(path + url.search,backup?.origin ?? coinOrigin);
  const started = Date.now();
- const signal = backup ? AbortSignal.timeout(8000) : undefined;
+ const monitor = backup && request.method==="GET" && (route==="monitor-stats" || route==="monitor-history");
+ const signal = backup && !monitor ? AbortSignal.timeout(8000) : undefined;
  try {
   const init = {method:request.method,headers,body,redirect:"manual"};
-  const response = backup
+  const response = monitor ? await monitorRead(request,upstream,{...init,cache:"no-store"}) : backup
    ? await fetch(upstream,{...init,signal})
    : await env.COIN.fetch(new Request(upstream,init));
   if (response.status >= 300 && response.status < 400) {
@@ -110,10 +123,12 @@ async function localTelemetry(request,env,url) {
   if (body===null||write&&!body.length) return Response.json({error:"Invalid body size"},{status:413});
   const headers={"Authorization":"Bearer "+relay.token,"Accept":"application/json"};
   if (write) headers["Content-Type"]="application/json";
-  // Match the known-working backup mining transport, including its timeout.
   stage="fetch";
-  signal=AbortSignal.timeout(8000);
-  const response=await fetch(new URL(url.pathname+url.search,relay.origin),{method:request.method,headers,body,redirect:"manual",signal,cache:"no-store"});
+  const upstream=new URL(url.pathname+url.search,relay.origin);
+  const init={method:request.method,headers,body,redirect:"manual",cache:"no-store"};
+  const monitor=request.method==="GET" && ["snapshot","history","reports"].includes(op);
+  if (!monitor) signal=AbortSignal.timeout(8000);
+  const response=monitor ? await monitorRead(request,upstream,init) : await fetch(upstream,{...init,signal});
   const replyHeaders={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
   if (response.status>=300&&response.status<400) {
    return Response.json({error:"Local public telemetry unavailable",reason:"upstream-redirect"},{status:503,headers:replyHeaders});

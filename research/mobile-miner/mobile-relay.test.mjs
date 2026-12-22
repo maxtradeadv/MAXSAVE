@@ -382,3 +382,45 @@ test("Coin guide can read only the public backup status via CORS",async t=>{
   assert.equal(result.headers.has("Access-Control-Allow-Credentials"),false);
  }
 });
+
+test("monitor GET retries one timeout on the same origin, preserving wallet scope",async()=>{
+ const original=globalThis.fetch, wallet="c".repeat(64);
+ try{
+  for(const path of ["/backup/api/v2/monitor-stats","/backup/api/v2/monitor-history?period=24h",
+                     "/telemetry/v1/snapshot?limit=20&wallet="+wallet,"/telemetry/v1/history?identity="+wallet]){
+   const calls=[];
+   globalThis.fetch=async(url,init)=>{
+    calls.push([url.href,init]);
+    if(calls.length===1)throw new DOMException("late","TimeoutError");
+    return Response.json({source:"node-reported",ledger_authority:false});
+   };
+   const response=await relay.fetch(request(path),env);
+   assert.equal(response.status,200);
+   assert.equal(calls.length,2);
+   assert.equal(calls[0][0],calls[1][0]);
+   assert.ok(calls[1][0].endsWith(path.replace(/^\/backup/,"")));
+   assert.notEqual(calls[0][1].signal,calls[1][1].signal);
+   assert.equal(calls[1][1].cache,"no-store");
+  }
+ }finally{globalThis.fetch=original;}
+});
+
+test("retry is bounded and excludes telemetry writes, mining and HTTP errors",async()=>{
+ const original=globalThis.fetch,warn=console.warn;
+ console.warn=()=>{};
+ try{
+  for(const [path,method,expected] of [["/telemetry/v1/snapshot","GET",2],
+   ["/backup/api/v2/monitor-stats","GET",2],["/backup/api/v2/status","GET",1],
+   ["/telemetry/v1/submit","POST",1],["/telemetry/v1/challenge","POST",1]]){
+   let calls=0;
+   globalThis.fetch=async()=>{calls++;throw new DOMException("late","TimeoutError");};
+   const res=await relay.fetch(request(path,method==="POST"?{method,body:"{}"}:{}),env);
+   assert.equal((await res.json()).reason,"timeout");
+   assert.equal(calls,expected);
+  }
+  let calls=0;
+  globalThis.fetch=async()=>{calls++;return Response.json({error:"busy"},{status:429});};
+  assert.equal((await relay.fetch(request("/telemetry/v1/snapshot"),env)).status,429);
+  assert.equal(calls,1);
+ }finally{globalThis.fetch=original;console.warn=warn;}
+});
