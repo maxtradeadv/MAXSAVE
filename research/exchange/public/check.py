@@ -10,7 +10,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def call(path, expected, token=None, data=None):
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", "User-Agent": "MAXSAVE-Exchange-Kit/0.2"}
     if token:
         headers["Authorization"] = "Bearer " + token
     if data is not None:
@@ -26,6 +26,9 @@ def call(path, expected, token=None, data=None):
     with result:
         print(method, path, result.status, flush=True)
         if result.status != expected:
+            print("HTTP server", result.headers.get("Server"), result.headers.get("Content-Type"))
+            if path == "/":
+                print("Public service response:", result.read(512).decode(errors="replace"))
             raise RuntimeError(f"{method} {path} returned {result.status}, expected {expected}")
         row = json.loads(result.read(32768))
         if row["mode"] != "sandbox" or row["mainnet"] is not False:
