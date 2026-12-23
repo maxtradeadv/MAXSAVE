@@ -81,6 +81,7 @@ async function run(){
    assert.ok(reads.some(([i,,url])=>i!==failed&&new URL(url,site).searchParams.get("after")==="0"));
    assert.ok(wasm);
    assert.deepEqual(blocked,[]);
+   if(process.env.GITHUB_ACTIONS==="true")console.log("::notice::Standalone session "+(failed+1)+" first observed online hash "+elapsed+" ms");
    console.log(JSON.stringify({failed,firstObservedHashMs:elapsed,externalRequests:blocked.length}));
   }
  }finally{

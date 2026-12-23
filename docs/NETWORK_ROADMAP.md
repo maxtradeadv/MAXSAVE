@@ -207,7 +207,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 49 | Resume mobile | Parsial | Uji buka ulang, reset cursor dan pemeriksaan genesis per gateway, perlu uji perangkat |
 | 50 | Baterai dan data | Parsial | Worker kedua dilepas saat hemat data atau baterai ≤30% tanpa pengisian, berhenti ≤20% bila API tersedia. Perlu ukur konsumsi nyata |
 | 51 | Lintas tab | Parsial | Web Locks atau koordinasi BroadcastChannel. Pemeriksaan generasi lokal saat tab kembali bila tersedia. BroadcastChannel saja masih terbatas |
-| 52 | Mobile tanpa Cloudflare | Parsial | Paket diuji saat startup dan buka ulang dengan dua gateway simulasi tanpa Cloudflare. Perlu uji jaringan nyata |
+| 52 | Mobile tanpa Cloudflare | Parsial | [Chromium dan WASM asli](TRIAL_HISTORY.md) lulus startup serta reload dengan dua gateway HTTPS loopback bergantian gagal. Perlu jurnal aktif dan jaringan nyata |
 | 53 | Telemetri terdistribusi | Parsial | Relay opt-in berbagi batas kirim 15 detik. monitor_relays.mjs mengambil hingga empat halaman publik otomatis, belum uji lintas operator |
 | 54 | Terpisah dari konsensus | Kode | desktop_telemetry dan mode independen |
 | 55 | Pseudonim | Kode | Identitas telemetry lokal |
