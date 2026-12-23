@@ -21,7 +21,8 @@ def footprint(root):
     if not (root / "v2.sqlite3").is_file():
         raise ValueError("no miner journal")
     sizes = {}
-    for name in ("v2.sqlite3", "verified-proof-cache/proof-cache.sqlite3"):
+    for name in ("v2.sqlite3", "verified-proof-cache/proof-cache.sqlite3",
+                 "historical-audit/audit.sqlite3", "public-device-history.sqlite3"):
         for suffix in ("", "-wal", "-shm", "-journal"):
             path = root / (name + suffix)
             try:
@@ -110,8 +111,14 @@ def periodic(root, hours, days, *, apply=False, keep=10000, emit=print, wait=tim
         if apply:
             try:
                 stale, expired = maintain(root, keep, apply=True, scheduled=True)
+                sample = footprint(root)
                 sample.update(removed_acks=stale, removed_proofs=expired, status="removed")
             except WalletWriterBusy:
+                sample.update(status="busy")
+            except sqlite3.OperationalError as exc:
+                from maxsave.local import is_sqlite_busy
+                if not is_sqlite_busy(exc):
+                    raise
                 sample.update(status="busy")
         else:
             sample.update(status="sample")

@@ -161,3 +161,22 @@ prune_miner.maintain(Path(sys.argv[2]), apply=True, scheduled=True)
         self.assertEqual(result["peak_sample_bytes"], first["total_bytes"] + 512)
         with self.assertRaises(ValueError):
             summarize(map(json.dumps, [second, first]))
+
+    def test_periodic_busy_sql_and_audit_footprint(self):
+        from storage_trend import summarize
+        audit = self.root/"historical-audit"
+        audit.mkdir()
+        initial = prune.footprint(self.root)["total_bytes"]
+        (audit/"audit.sqlite3").write_bytes(bytes(512))
+        self.assertEqual(prune.footprint(self.root)["total_bytes"], initial+512)
+        rows = []
+        with closing(sqlite3.connect(self.journal)) as lock:
+            lock.execute("BEGIN IMMEDIATE")
+            prune.periodic(self.root, 24, 7, apply=True, wait=lambda _: None,
+                           emit=lambda line, **kw: rows.append(json.loads(line)))
+        for i, row in enumerate(rows):
+            row["timestamp"] = i*86400
+        summary = summarize(map(json.dumps, rows))
+        self.assertEqual(summary["busy_samples"], 8)
+        self.assertEqual(summary["longest_gap_seconds"], 86400)
+        self.assertEqual(prune.maintain(self.root), (1003, 1003))
