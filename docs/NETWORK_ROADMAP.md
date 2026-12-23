@@ -1,4 +1,6 @@
 # MAXSAVE — kemandirian jaringan
+Lihat [bukti A, B dan C](ABC_FIELD.md) untuk hasil uji dan batasannya.
+
 
 [Petunjuk uji dua perangkat dan pemulihan multisumber](OFFLINE_RECOVERY.md)
 
@@ -200,7 +202,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 44 | State commitment | Kajian | Vektor Python dan browser di luar konsensus |
 | 45 | WebRTC | Parsial | Audit manual 1–8 blok berurutan via RTCDataChannel, tanpa impor ke chain aktif |
 | 46 | Multi-gateway persisten | Parsial | Paket menyimpan 1–4 URL tetap, riwayat lokal per genesis dan URL |
-| 47 | Pemilihan gateway | Parsial | Failover mengutamakan host berbeda yang tidak baru gagal, independensi operator belum terbukti |
+| 47 | Pemilihan gateway | Parsial | Failover mengutamakan label operator berbeda bila tersedia lalu host berbeda yang tidak baru gagal, independensi operator belum terbukti |
 | 48 | Cache mobile | Parsial | Status lokal gateway selama 15 menit, tanpa menerima alamat dari penyimpanan |
 | 49 | Resume mobile | Parsial | Uji buka ulang, reset cursor dan pemeriksaan genesis per gateway, perlu uji perangkat |
 | 50 | Baterai dan data | Parsial | Worker kedua dilepas saat hemat data atau baterai ≤30% tanpa pengisian, berhenti ≤20% bila API tersedia. Perlu ukur konsumsi nyata |

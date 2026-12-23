@@ -2,12 +2,19 @@
 import {verifyReport} from "./public-telemetry-mobile.mjs";
 
 const MAX_RELAYS=8, MAX_REPORTS=2048, MAX_IDENTITIES=2048;
-export async function summarizePublicReports(snapshots,now,crypto=globalThis.crypto){
+export async function summarizePublicReports(snapshots,now,crypto=globalThis.crypto,policy={}){
   if(!Number.isSafeInteger(now)||now<0||!Array.isArray(snapshots)||snapshots.length>MAX_RELAYS)
     throw new Error("Invalid observation window");
+  const {operators=null,minOperators=1,maxMilliHs=null}=policy;
+  if(operators!==null&&(!Array.isArray(operators)||operators.length!==snapshots.length||
+     operators.some(op=>typeof op!=="string"||!/^[a-z0-9_-]{1,40}$/.test(op)))||
+     !Number.isSafeInteger(minOperators)||minOperators<1||minOperators>1&&(!operators||new Set(operators).size<minOperators)||
+     maxMilliHs!==null&&(!Number.isSafeInteger(maxMilliHs)||maxMilliHs<1))
+    throw Error("Invalid monitor policy");
   let checked=0,available=0,rejected=0;
   const selected=new Map();
-  for(const snapshot of snapshots){
+  for(const [index,snapshot] of snapshots.entries()){
+    const operator=operators?.[index]??"unlabelled";
     // null means unavailable; empty array means successfully observed no reports.
     if(snapshot===null)continue;
     if(!Array.isArray(snapshot)||snapshot.length>MAX_REPORTS-checked)throw new Error("Observation budget exceeded");
@@ -18,19 +25,30 @@ export async function summarizePublicReports(snapshots,now,crypto=globalThis.cry
       const r=envelope.report,old=selected.get(r.identity);
       if(!old){
         if(selected.size>=MAX_IDENTITIES)throw new Error("Identity budget exceeded");
-        selected.set(r.identity,{report:r,conflict:false});
+        selected.set(r.identity,{report:r,conflict:false,seen:new Set([operator])});
       }else if(r.timestamp>old.report.timestamp){
-        selected.set(r.identity,{report:r,conflict:false});
+        selected.set(r.identity,{report:r,conflict:false,seen:new Set([operator])});
       }else if(r.timestamp===old.report.timestamp&&(r.rate_milli_hs!==old.report.rate_milli_hs||
                 r.wallet!==old.report.wallet||r.device!==old.report.device)){
         old.conflict=true;
+      }else if(r.timestamp===old.report.timestamp){
+        old.seen.add(operator);
       }
     }
   }
   const rows=[...selected.values()].filter(x=>!x.conflict);
   const active=rows.filter(x=>now-x.report.timestamp<=76*60);
+  const high=x=>maxMilliHs!==null&&x.report.rate_milli_hs>maxMilliHs;
+  const screened=active.filter(x=>!high(x)&&x.seen.size>=minOperators);
   const total=rows.reduce((sum,x)=>sum+BigInt(x.report.rate_milli_hs),0n);
   return Object.freeze({source:"miner-reported",ledgerAuthority:false,
+    ...(operators||maxMilliHs!==null?{screening:{
+      minOperators,maxMilliHs,
+      aboveLimit:available?active.filter(high).length:null,
+      insufficientOperators:available?active.filter(x=>x.seen.size<minOperators).length:null,
+      identities:available?screened.length:null,
+      milliHs:available?screened.reduce((n,x)=>n+BigInt(x.report.rate_milli_hs),0n).toString():null
+    }}:{}),
     activeIdentities:available?active.length:null,
     activeMilliHs:available?active.reduce((sum,x)=>sum+BigInt(x.report.rate_milli_hs),0n).toString():null,
     observedIdentities:available?rows.length:null,
