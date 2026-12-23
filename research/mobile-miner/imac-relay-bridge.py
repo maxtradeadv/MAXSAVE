@@ -190,7 +190,7 @@ class LocalPublicTelemetry:
                     self.snapshot=(hour,now,rows)
                 _,observed,rows=self.snapshot
                 selected=[e for e in rows if wallet is None or e["report"].get("wallet")==wallet]
-                active=[e for e in selected if now-e["report"]["timestamp"]<=7200]
+                active=[e for e in selected if now-e["report"]["timestamp"]<=76*60]
                 page=[e for e in selected if e["report"]["identity"]>after][:limit+1]
                 value={"schema":1,"genesis":GENESIS,"source":"miner-reported","ledger_authority":False,"retention_seconds":PUBLIC_TTL,"observed_identities":len(selected),"active_identities":len(active),"rate_milli_hs":str(sum(e["report"]["rate_milli_hs"] for e in active)),"observed_at":observed,"reports":page[:limit],"next_cursor":page[limit-1]["report"]["identity"] if len(page)>limit else None}
                 value["wallet_history"]=True

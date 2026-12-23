@@ -293,3 +293,61 @@ mining. Pesan `public mining monitor reporter ready` menandakan pelapor
 lokal siap. Periksa wallet di monitor untuk memastikan laporan diterima.
 Jika monitor gagal, mining tetap memakai peer yang dikonfigurasi.
 Untuk uji tanpa Cloudflare, hilangkan `--public-monitor`.
+
+### Trial telemetri komunitas (#53, #59)
+
+Dari terminal kedua, jalankan dengan Python venv tanpa menghentikan miner.
+
+```sh
+python -B scripts/monitor_field.py https://mobile.maxsave.workers.dev
+curl -fsS --max-time 15 'https://mobile.maxsave.workers.dev/telemetry/v1/snapshot?limit=20' | python -B scripts/monitor_field.py --stdin
+```
+
+Pilih satu perintah. Mode langsung memakai DNS publik dan TLS tanpa proxy.
+Mode stdin untuk lingkungan dengan proxy tepercaya. Perintah hanya membaca
+halaman publik pertama, maksimal 20 laporan per sumber. Mode langsung
+menerima hingga empat origin HTTPS. Tidak ada pencarian wallet. Operator
+dapat melihat IP pemanggil. Bandingkan active dan active_milli_hs pada
+menit yang sama. Hanya laporan bertanda tangan berumur hingga 76 menit
+masuk ke angka aktif. signed_observed mencakup 72 jam. Nilai null berarti
+sumber tidak terbaca. Laporan H/s berasal dari perangkat. Pengamatan ini
+tidak mengukur seluruh jaringan maupun mengonfirmasi independensi operator.
+
+Pada sesi mesh berikutnya, hanya jika punya operator tepercaya, sertakan
+`--public-monitor` dan ulangi `--monitor-relay https://host.example` untuk
+1–4 origin. Alternatifnya gunakan `--monitor-directory relays.json`
+berisi array lokal 1–256 origin HTTPS berbeda tanpa path (port 443 atau
+8443). Daftar menggantikan tujuan bawaan. Monitor resmi mungkin tidak
+menampilkan perangkat ini. Setiap operator tujuan dapat melihat IP dan
+laporan publik termasuk alamat wallet. Jangan gunakan alamat peer blok.
+Pilih hanya relay yang mendukung protokol telemetri v1. Layanan HTTP
+loopback untuk tes harus tetap lokal.
+
+Desktop memilih maksimal empat kandidat secara stabil per identitas
+dengan 128 titik per origin pada cincin hash. Seleksi deskriptor tetap
+memeriksa kecocokan shard dan mengirim hingga dua salinan dengan kunci
+relay berbeda. Kandidat yang gagal tidak memicu pencarian di luar empat
+tujuan tersebut. Jika semua gagal, mining tetap memakai peer semula.
+Kunci berbeda tidak membuktikan operator berbeda. Tidak ada perubahan
+pada rute penambang yang tidak memilih daftar. Bridge iMac perlu diperbarui
+terpisah untuk menyamakan jumlah aktif API dengan batas 76 menit di web.
+
+### Kapasitas offline (#68, #69)
+
+`python -B scripts/monitor_capacity.py --devices 1000000 --relays 128 --mbps 100`
+memakai identitas sintetis, empat kandidat kompatibel, dua salinan per jam
+dan satu descriptor per kandidat per jam. Per salinan ada satu challenge dan
+satu submit. Tanpa retry, pembacaan monitor, atau churn selama retensi 72 jam.
+Angka permintaan menghitung operasi HTTP klien. Tidak mengukur biaya penyedia.
+
+| Perangkat | Identitas maksimum per relay | Permintaan maksimum per relay per hari | Transfer selesai ≤60 dtk saat startup tersebar 60 dtk |
+|---|---|---|---|
+| 10.000 | 193 | 18.000 | 1.426 |
+| 100.000 | 1.778 | 170.760 | 1.258 |
+| 1.000.000 | 17.318 | 1.664.976 | 1.258 |
+
+Kolom transfer memakai model FIFO terpisah pada satu link 100 Mbps,
+595.992 byte per pemulihan checkpoint Light dari OFFLINE_RECOVERY.md.
+Jika tersebar acak 24 jam semua transfer simulasi selesai dalam 60 detik.
+Model tidak memasukkan instalasi, latensi, CPU, validasi dan sinkronisasi
+lanjutan. Hasil belum membuktikan kapasitas produksi atau kuota gratis.

@@ -317,6 +317,11 @@ class PublicTelemetryTests(unittest.TestCase):
                 try:
                     self.assertEqual(set(reporter.deliver(456000)),set(origins))
                     pages=[transport.page(origin)["reports"] for origin in origins]
+                    for origin in origins:
+                        snap=json.loads(transport.request(origin,"/telemetry/v1/snapshot?limit=20",limit=262144))
+                        self.assertEqual(snap["reports"],pages[0])
+                        self.assertEqual(snap["observed_at"],1000)
+                        self.assertFalse(snap["ledger_authority"])
                     self.assertEqual([len(p) for p in pages],[1,1])
                     merged=protocol.merge_signed_snapshots(pages,1000)
                     self.assertEqual(merged["observed_identities"],1)
@@ -329,6 +334,12 @@ class PublicTelemetryTests(unittest.TestCase):
                         transport.request(origins[0],"/telemetry/v1/reports?limit=257")
                     self.assertEqual(error.exception.code,400)
                     error.exception.close()
+                    servers[0].shutdown()
+                    servers[0].server_close()
+                    reporter.clock=lambda:4600
+                    servers[1].clock=lambda:4600
+                    self.assertEqual(reporter.deliver(1500),[origins[1]])
+                    self.assertEqual(transport.page(origins[1])["reports"][0]["report"]["rate_milli_hs"],1500)
                 finally:
                     reporter.close()
             finally:

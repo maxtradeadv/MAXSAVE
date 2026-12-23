@@ -103,7 +103,27 @@ def main(*, mesh_only=False):
                         help="Print local aggregate peer and first mining batch timings")
     parser.add_argument("--public-monitor", action="store_true",
                         help="Send wallet address, device identity, label and hashrate to the public Cloudflare monitor")
+    parser.add_argument("--monitor-relay", action="append", default=[],
+                        help="Replace the public monitor with 1–4 trusted HTTPS origins (repeat for each)")
+    parser.add_argument("--monitor-directory", type=Path,
+                        help="Trusted local JSON array of HTTPS origins, select at most four per device")
     args = parser.parse_args()
+    if args.monitor_directory:
+        import json
+        if args.monitor_relay or not args.public_monitor:
+            parser.error("--monitor-directory requires --public-monitor and excludes --monitor-relay")
+        try:
+            with args.monitor_directory.open("rb") as stream:
+                data = stream.read(131073)
+            if len(data) > 131072:
+                raise ValueError
+            args.monitor_relay = json.loads(data)
+            if not isinstance(args.monitor_relay, list) or not 1 <= len(args.monitor_relay) <= 256:
+                raise ValueError
+        except (OSError, ValueError, RecursionError):
+            parser.error("Expected a local JSON array of 1–256 trusted monitor origins")
+    if not args.monitor_directory and args.monitor_relay and (not args.public_monitor or len(args.monitor_relay)>4):
+        parser.error("--monitor-relay requires --public-monitor and at most four origins")
     if args.browse_lan:
         from scripts.mesh_lan import browse
         try:
@@ -208,11 +228,15 @@ def main(*, mesh_only=False):
             runtime = Path(__file__).resolve().parents[1] / "research" / "mobile-miner"
             try:
                 with patch.object(sys, "path", [str(runtime)] + sys.path):
-                    from public_telemetry_runtime import mesh_monitor_opt_in
+                    from public_telemetry_runtime import mesh_monitor_opt_in, monitor_origins
             except ImportError:
                 tagged("[net] monitor publik tidak tersedia · mining tetap berjalan", flush=True)
             else:
-                token = mesh_monitor_opt_in.set(True)
+                try:
+                    origins = monitor_origins(args.monitor_relay)
+                except ValueError:
+                    parser.error("Expected distinct public HTTPS monitor origins without paths or credentials")
+                token = mesh_monitor_opt_in.set(origins)
                 stack.callback(mesh_monitor_opt_in.reset, token)
         if independent and args.recover_release:
             stack.enter_context(patch.object(node, "ResearchJournal", mesh_journal(node.ResearchJournal)))

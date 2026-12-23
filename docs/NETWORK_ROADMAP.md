@@ -2,6 +2,13 @@
 
 [Petunjuk uji dua perangkat dan pemulihan multisumber](OFFLINE_RECOVERY.md)
 
+## Bukti tambahan #53, #59, #68 dan #69
+
+[Uji distribusi dan kapasitas](MESH_FIELD.md#trial-telemetri-komunitas-53-59)
+mencakup dua relay loopback, deduplikasi, kehilangan satu relay, pengamatan
+publik dan simulasi hingga satu juta identitas. Uji operator terpisah,
+cakupan jaringan, trafik WAN dan biaya aktual masih terbuka.
+
 ## P0 desktop
 
 [Reproduksi dan batas uji P0](P0_MESH.md)
