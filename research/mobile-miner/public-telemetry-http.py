@@ -66,6 +66,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("invalid route")
             if url.path=="/telemetry/v1/descriptor" and not url.query:
                 return self.reply(200,protocol.relay_descriptor(self.server.key,self.server.origin,0,1,now))
+            if url.path=="/telemetry/v1/snapshot" and url.query=="limit=20":
+                page=self.server.store.page(now,limit=20)
+                return self.reply(200,dict(page,schema=1,genesis=protocol.GENESIS,
+                    source="miner-reported",ledger_authority=False,observed_at=now,
+                    retention_seconds=protocol.RETENTION_SECONDS))
             if url.path=="/telemetry/v1/reports":
                 q=parse_qs(url.query,keep_blank_values=True,strict_parsing=True,max_num_fields=2)
                 if set(q)-{"after","limit"} or any(len(v)!=1 for v in q.values()):

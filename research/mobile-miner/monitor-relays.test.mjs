@@ -34,3 +34,13 @@ test("reject private queries, oversized pages and unavailable sources",async()=>
  assert.equal(result.availableRelays,0);
  assert.equal(result.reportedMilliHs,null);
 });
+test("active totals expire after 76 minutes and exclude duplicates across operators",async()=>{
+ const old=await signReport(key,2000,900);
+ const recent=await signReport(await createIdentity(),1500,5460);
+ const read=now=>collect(urls,async()=>Response.json({...page,observed_at:now,reports:[old,recent]}),now);
+ assert.equal((await read(5460)).activeIdentities,2);
+ const result=await read(5461);
+ assert.equal(result.activeIdentities,1);
+ assert.equal(result.activeMilliHs,"1500");
+ assert.equal(result.reportedMilliHs,"3500");
+});

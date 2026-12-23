@@ -28,8 +28,11 @@ export async function summarizePublicReports(snapshots,now,crypto=globalThis.cry
     }
   }
   const rows=[...selected.values()].filter(x=>!x.conflict);
+  const active=rows.filter(x=>now-x.report.timestamp<=76*60);
   const total=rows.reduce((sum,x)=>sum+BigInt(x.report.rate_milli_hs),0n);
   return Object.freeze({source:"miner-reported",ledgerAuthority:false,
+    activeIdentities:available?active.length:null,
+    activeMilliHs:available?active.reduce((sum,x)=>sum+BigInt(x.report.rate_milli_hs),0n).toString():null,
     observedIdentities:available?rows.length:null,
     reportedMilliHs:available?total:null,
     availableRelays:available,configuredRelays:snapshots.length,

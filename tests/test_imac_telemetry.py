@@ -173,6 +173,9 @@ class PublicDiskTelemetryTests(unittest.TestCase):
             self.assertEqual(samples[0]["timestamp"],base+3*3600)
             self.assertEqual(samples[-1]["timestamp"],now)
             self.assertEqual(call("snapshot",now,query="?token=secret")[0],400)
+            self.assertEqual(call("snapshot",now+4560)[1]["active_identities"],1)
+            expired=call("snapshot",now+4561)[1]
+            self.assertEqual((expired["active_identities"],expired["rate_milli_hs"],expired["observed_identities"]),(0,"0",1))
             self.assertEqual(call("snapshot",now+72*3600)[1]["observed_identities"],0)
             with store.connection() as db:
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM samples").fetchone()[0],0)

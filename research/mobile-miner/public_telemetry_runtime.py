@@ -1,12 +1,14 @@
 """Optional desktop telemetry and local device claims; no wallet secrets or bearer token."""
 from contextvars import ContextVar
 import importlib.util
+import hashlib
+import bisect
 import os
 import platform
 import subprocess
 from pathlib import Path
 
-mesh_monitor_opt_in = ContextVar("mesh_monitor_opt_in", default=False)
+mesh_monitor_opt_in = ContextVar("mesh_monitor_opt_in", default=None)
 PUBLIC_RELAYS = ["https://mobile.maxsave.workers.dev"]
 HERE = Path(__file__).resolve().parent
 
@@ -36,6 +38,38 @@ def device_label():
         return "macOS"
     return {"Windows":"Windows", "Linux":"Linux"}.get(system, "Other")
 
+def monitor_origins(values):
+    if not values:
+        return tuple(PUBLIC_RELAYS)
+    protocol = _load("maxsave_public_telemetry", HERE / "public-telemetry.py")
+    if not isinstance(values, list) or len(values) > 256:
+        raise ValueError("invalid monitor directory")
+    origins = [protocol.relay_seeds([value])[0] for value in values]
+    if len(set(origins)) != len(origins):
+        raise ValueError("invalid monitor origins")
+    return tuple(origins)
+
+
+def relay_ring(origins):
+    # Virtual nodes keep placement stable when the operator list changes.
+    return sorted((hashlib.sha256(f"{origin}/{i}".encode()).digest(), origin)
+                  for origin in origins for i in range(128))
+
+
+def nearest_origins(ring, identity):
+    if not ring:
+        raise ValueError("empty monitor ring")
+    index = bisect.bisect_left(ring, (identity,))
+    chosen = []
+    for offset in range(len(ring)):
+        origin = ring[(index + offset) % len(ring)][1]
+        if origin not in chosen:
+            chosen.append(origin)
+            if len(chosen) == 4:
+                break
+    return chosen
+
+
 def create_reporter(data_dir, *, allow_cloudflare=True, wallet=None):
     # Explicit peer-only mining must never silently contact Cloudflare for telemetry.
     if not allow_cloudflare and not mesh_monitor_opt_in.get():
@@ -43,8 +77,11 @@ def create_reporter(data_dir, *, allow_cloudflare=True, wallet=None):
     protocol = _load("maxsave_public_telemetry", HERE / "public-telemetry.py")
     transport_module = _load("maxsave_public_telemetry_https", HERE / "public-telemetry-https.py")
     key = protocol.identity(Path(data_dir) / "public-telemetry-ed25519.key")
-    transport = transport_module.PublicHTTPS(PUBLIC_RELAYS)
-    return protocol.DesktopReporter(key, PUBLIC_RELAYS, transport, device=device_label(), wallet=wallet)
+    seeds = list(mesh_monitor_opt_in.get() or PUBLIC_RELAYS)
+    if len(seeds) > 4:
+        seeds = nearest_origins(relay_ring(seeds), key.public_key().public_bytes_raw())
+    transport = transport_module.PublicHTTPS(seeds)
+    return protocol.DesktopReporter(key, seeds, transport, device=device_label(), wallet=wallet)
 
 
 class LocalClaimRecorder:
