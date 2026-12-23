@@ -6,7 +6,7 @@ const encoder=new TextEncoder();
 const HEX=/^[a-f0-9]{64}$/;
 const SIGNATURE=/^[a-f0-9]{128}$/;
 const DEVICES=new Set(["iMac","MacBook","macOS","Windows","Linux","Android","iPhone","iPad","iOS","Other","Desktop"]);
-const HOURS=72, TTL=HOURS*3600, ONLINE=2*3600, MIN_INTERVAL=3300, MAX_WORKERS=20000, MAX_BODY=4096, PAGE_MAX=100, BITS=10;
+const HOURS=72, TTL=HOURS*3600, ONLINE=76*60, MIN_INTERVAL=3300, MAX_WORKERS=20000, MAX_BODY=4096, PAGE_MAX=100, BITS=10;
 const json=(value,status=200)=>Response.json(value,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const hex=value=>Array.from(new Uint8Array(value),b=>b.toString(16).padStart(2,"0")).join("");
 const unhex=value=>Uint8Array.from(value.match(/../g)||[],b=>parseInt(b,16));

@@ -277,6 +277,10 @@ test("local telemetry union deduplicates across relays and ignores unsigned tota
   source:"miner-reported",ledger_authority:false,retention_seconds:259200,wallet,reports,
   next_cursor:null,rate_milli_hs:"987654321",...extra});
  const read=pages=>combineSnapshots(pages,10000,webcrypto);
+ assert.equal((await combineSnapshots([page([first])],14560,webcrypto)).valid_identities,1);
+ assert.equal((await combineSnapshots([page([first])],14561,webcrypto)).valid_identities,0);
+ const restarted=await signReport(a,15,14621,webcrypto,"Other",wallet);
+ assert.equal((await combineSnapshots([page([first,restarted])],14621,webcrypto)).rate_milli_hs,"15");
  const union=await read([page([first]),page([first,second],{next_cursor:wallet})]);
  assert.equal(union.valid_identities,2);
  assert.equal(union.rate_milli_hs,"30");

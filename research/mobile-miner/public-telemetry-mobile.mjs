@@ -247,7 +247,7 @@ export async function combineSnapshots(pages,now=Math.floor(Date.now()/1000),cry
   partial ||= page.next_cursor!==null;
   reports.push(...page.reports);
  }
- const valid=await currentReports(reports,wallet,now,7200,crypto);
+ const valid=await currentReports(reports,wallet,now,76*60,crypto);
  return {source:"miner-reported",ledger_authority:false,pages:pages.length,
   more_pages_advertised:partial,valid_identities:valid.length,
   rate_milli_hs:valid.reduce((sum,item)=>sum+BigInt(item.report.rate_milli_hs),0n).toString()};

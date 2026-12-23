@@ -71,7 +71,7 @@ async function run(){
     const page=after?[]:selected;
     res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"}).end(JSON.stringify({
      schema:1,genesis:GENESIS,source:"miner-reported",ledger_authority:false,retention_seconds:259200,
-     observed_identities:selected.length,active_identities:selected.filter(x=>now-x.report.timestamp<=7200).length,rate_milli_hs:String(selected.filter(x=>now-x.report.timestamp<=7200).reduce((a,x)=>a+x.report.rate_milli_hs,0)),observed_at:now,...(filter?{wallet:filter}:{}),
+     observed_identities:selected.length,active_identities:selected.filter(x=>now-x.report.timestamp<=4560).length,rate_milli_hs:String(selected.filter(x=>now-x.report.timestamp<=4560).reduce((a,x)=>a+x.report.rate_milli_hs,0)),observed_at:now,...(filter?{wallet:filter}:{}),
      wallet_history:true,reports:page,next_cursor:null
     }));return;
    }
@@ -202,7 +202,7 @@ async function run(){
     const before=etagHits;
     const hashRequests=requests.filter(x=>x.startsWith("/telemetry/v1/snapshot")).length;
     // Newly submitted device must appear on manual refresh in the same hour.
-    const stale=await signReport(await createIdentity(webcrypto),900000,now-7201,webcrypto,"Windows",wallet);
+    const stale=await signReport(await createIdentity(webcrypto),900000,now-4561,webcrypto,"Windows",wallet);
     reports.push(macBook,stale);
     await page.getByRole("button",{name:"Monitor"}).click();
     await page.waitForFunction(()=>!document.getElementById("wallet-search").disabled);

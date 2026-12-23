@@ -1,7 +1,7 @@
 import {currentReports,publicSnapshot,verifyReport,readReplica,TELEMETRY_ROUTES,MONITOR_ROUTES} from "../public-telemetry-mobile.mjs";
 
 const GENESIS="c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389";
-const HOURS=72,RETENTION=HOURS*3600,ONLINE=2*3600,PAGE_SIZE=20;
+const HOURS=72,RETENTION=HOURS*3600,ONLINE=76*60,PAGE_SIZE=20;
 const $=id=>document.getElementById(id);
 const number=new Intl.NumberFormat("id-ID");
 const dateTime=new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Jakarta"});
