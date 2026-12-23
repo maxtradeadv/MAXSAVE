@@ -1,5 +1,7 @@
 # Codex instructions — MAXSAVE (MSV)
 
+Before requesting a new device trial, consult [trial history](docs/TRIAL_HISTORY.md) and the linked PR evidence. Reuse prior results where applicable and explain what new evidence a repeat would provide.
+
 ## Mission
 
 Continue the existing MAXSAVE research project rather than generating a new coin or blockchain from scratch. Work in small, reviewable steps with reproducible evidence. The user develops on an Intel iMac (macOS Catalina 10.15.x, Python 3.8.2) and can also test on Windows. Python research scripts should run with Python 3.8 and standard library unless dependencies are documented explicitly.
