@@ -424,3 +424,18 @@ test("mesh rejects broken sequence before replay and resets to the alternate jou
  assert.deepEqual(await client.api("blocks",undefined,{retry:false}),{blocks:[{seq:1}]});
  assert.deepEqual(calls,[bases[0]+"status",bases[0]+"blocks?after=30",bases[1]+"status",bases[1]+"blocks?after=0"]);
 });
+
+test("expired read route switches operators and resets the cursor",async t=>{
+ const bases=["a","alias","b"].map(h=>"https://"+h+".example/api/v2/");
+ let cursor=25;
+ const calls=[];
+ t.mock.method(globalThis,"fetch",async url=>{
+  calls.push(url);
+  if(url.endsWith("status"))return Response.json({genesis:"g",emission_version:4,database_ok:true});
+  return url.startsWith(bases[0])?new Response(null,{status:410}):Response.json({blocks:[]});
+ });
+ const client=createGatewayClient(bases,{operators:["one","one","two"],genesis:()=>"g",cursor:()=>cursor,
+  signal:new AbortController().signal,check(){},onSwitch(){cursor=0;},onRetry:assert.fail});
+ await client.api("blocks",undefined,{retry:false});
+ assert.deepEqual(calls,[bases[0]+"status",bases[0]+"blocks?after=25",bases[2]+"status",bases[2]+"blocks?after=0"]);
+});

@@ -81,3 +81,21 @@ test("series audit checks continuity and leaves the active chain untouched",asyn
  await assert.rejects(auditSeries(chain,Array(9).fill(data),now),/Invalid/);
  assert.equal(chain.entries.size,1);
 });
+
+test("side branches and duplicates do not break the recent path",async()=>{
+ const audit=manualAudit(new AbortController().signal,{});
+ function add(id,parent){
+  const raw=new Uint8Array(120);
+  raw.fill(parent,8,40);
+  audit.remember({id:id.toString(16).padStart(2,"0").repeat(32),raw,payload:new Uint8Array()});
+ }
+ add(1,0);add(2,1);add(3,1);add(4,2);add(2,1);
+ assert.equal(audit.api.available(),3);
+ add(5,12);
+ assert.equal(audit.api.available(),1);
+});
+test("abort during ledger verification discards the result",async()=>{
+ const {chain,data}=await fixture(),ctl=new AbortController();
+ chain.nextState=()=>{ctl.abort();return {};};
+ await assert.rejects(auditSeries(chain,[data],now,ctl.signal),/stopped/);
+});

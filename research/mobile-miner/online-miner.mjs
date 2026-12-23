@@ -248,7 +248,7 @@ async function run(state,address,checkOwner){
   }
   return dual;
  }
- let dual=dualAllowed(state.dual&&!navigator.connection?.saveData,navigator.deviceMemory,navigator.hardwareConcurrency);
+ let dual=dualAllowed(state.dual&&!state.conserve&&!navigator.connection?.saveData,navigator.deviceMemory,navigator.hardwareConcurrency);
  const fresh=await HeaderChain.create(verifyProof,verifyLedger);
  chain=fresh;
  if(warm&&warm.chain.id===fresh.id&&warm.gateway===gateway.base()){chain=warm.chain;cursor=warm.cursor;lastId=warm.lastId;chain.hash=verifyProof;}
@@ -305,7 +305,7 @@ async function run(state,address,checkOwner){
   if(online){
    gateway.synced();
    m.relay=gateway.base()==="/api/v2/"?"Coin":gateway.base()==="/backup/api/v2/"?"Cadangan":"Komunitas";
-   retryDelay=navigator.connection?.saveData?30000:SYNC_INTERVAL_MS;
+   retryDelay=state.conserve||navigator.connection?.saveData?30000:SYNC_INTERVAL_MS;
   }
   nextSync=performance.now()+retryDelay;
   if(!online)retryDelay=Math.min(retryDelay*2,MAX_SYNC_RETRY_MS);
@@ -316,7 +316,7 @@ async function run(state,address,checkOwner){
  async function compareRelays(){
   const external=GATEWAY_BASES.length>1&&GATEWAY_BASES.every(u=>u.startsWith("https://"));
   if((!external&&!gateway.hasBridge())||performance.now()<nextComparison)return;
-  nextComparison=performance.now()+30000;
+  nextComparison=performance.now()+(state.conserve||navigator.connection?.saveData?60000:30000);
   const other=external?gateway.rotate():null;
   if(external){branchAnchor=alternateAnchors.get(other)??null;}else if(gateway.base()!=="/api/v2/")return;
   const before=chain.entries.size;
@@ -662,7 +662,7 @@ if(el("online-start"))el("online-start").onclick=()=>{
  el("online-height").textContent="—";el("online-balance").textContent="Belum disinkronkan";restoreBalance(address);el("session-reward").textContent="—";
  state.clock=setInterval(()=>{if(active===state)render(state);},1000);render(state);display("Menghubungkan ke jaringan MAXSAVE…");
  void powerPolicy(navigator,state.abort.signal,()=>{if(active===state)stop("Baterai rendah");},()=>{state.conserve=true;});
- singleMiner(navigator.locks,checkOwner=>{if(active===state)return run(state,address,checkOwner);}).catch(e=>{if(active===state){state.metrics.lastError=e.message;stop("Berhenti: "+e.message);}});
+ singleMiner(navigator.locks,checkOwner=>{if(active===state)return run(state,address,checkOwner);},()=>{if(active===state)stop("Mining sudah aktif di tab lain");}).catch(e=>{if(active===state){state.metrics.lastError=e.message;stop("Berhenti: "+e.message);}});
 };
 if(el("online-stop"))el("online-stop").onclick=stop;
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stop("Dihentikan karena halaman tersembunyi");else if(secureMining&&!active&&el("online-start"))el("online-start").disabled=false;});

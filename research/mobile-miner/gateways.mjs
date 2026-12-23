@@ -1,6 +1,7 @@
 import {decode,hex,sha} from "./header-chain.mjs";
 // Operators may add independently operated, CORS-enabled HTTPS API bases.
 // The relative endpoint preserves the existing preview deployment.
+const GATEWAY_OPERATORS = [];
 export const GATEWAY_BASES = ["/api/v2/"];
 
 export function gatewayBases(values) {
@@ -48,7 +49,7 @@ export async function requestGateway(base, path, {body, signal, genesis, verifie
  const request=(route,data)=>fetch(base+route,{
   method:data?"POST":"GET",headers:data?{"Content-Type":"application/json"}:{},
   body:data?JSON.stringify(data):undefined,signal,cache:"no-store",
-  credentials:"omit",redirect:"error",
+  credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",
  });
  async function read(route, data) {
   budget?.check();
@@ -61,6 +62,7 @@ export async function requestGateway(base, path, {body, signal, genesis, verifie
    const retryable = [408,429,500,502,503,504,525].includes(response.status);
    const error = retryable ? new TypeError("HTTP " + response.status) : new Error("Relay HTTP " + response.status);
    error.status = response.status;
+   try{await response.body?.cancel();}catch{}
    throw error;
   }
   return readGatewayJSON(response,800000,budget);
@@ -76,7 +78,7 @@ export async function requestGateway(base, path, {body, signal, genesis, verifie
 
 // A health hint can only select a configured route or the fixed same-origin bridge.
 // Never load arbitrary peer URLs from browser storage.
-export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,onSwitch,onRetry,onFailover,health,prepareResume,budget}) {
+export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,onSwitch,onRetry,onFailover,health,prepareResume,budget,operators=GATEWAY_OPERATORS}) {
  const gateways=gatewayBases(values);
  let index=0, verified=false, catchupUntil=0;
  const base=()=>gateways[index];
@@ -86,10 +88,17 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
  // timestamps and outcomes, never endpoints, sequence numbers or trust.
  const mesh=gateways.length>1&&gateways.every(u=>u.startsWith("https://"));
  const hosts=mesh?gateways.map(u=>new URL(u).hostname):[];
+ // Labels are pinned by the package operator, never learned from storage.
+ if(operators.length&&(!mesh||operators.length!==gateways.length||
+    operators.some(v=>typeof v!=="string"||!/^[a-z0-9_-]{1,40}$/.test(v))))
+  throw Error("Invalid gateway operator directory");
+ const groups=operators.length?[...operators]:hosts;
  const recordKey=i=>"maxsave-mesh-v1:"+genesis()+":"+gateways[i];
  function recent(i){
   try{
-   const value=JSON.parse(health?.getItem(recordKey(i)));
+   const raw=health?.getItem(recordKey(i));
+   if(typeof raw!=="string"||raw.length>128)return;
+   const value=JSON.parse(raw);
    const age=Date.now()-value?.at;
    if(Number.isSafeInteger(value?.at)&&age>=0&&age<900000&&typeof value.ok==="boolean")return value;
   }catch{}
@@ -104,7 +113,7 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
   const candidates=gateways.map((_,i)=>i).filter(i=>!excluded.has(i));
   const rank=i=>{
    const entry=recent(i);
-   return [entry?.ok===false?1:0,hosts[i]===hosts[index]?1:0,
+   return [entry?.ok===false?1:0,groups[i]===groups[index]?1:0,hosts[i]===hosts[index]?1:0,
     entry?.ok?-entry.at:0,i];
   };
   return candidates.map(i=>({i,score:rank(i)})).sort((a,b)=>{
@@ -140,7 +149,7 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
    failedPrimaryAt=0;
   }catch{}
  }
- function select(next){index=next;verified=false;catchupUntil=0;return onSwitch();}
+ function select(next){index=next;alternateBase=null;comparison=0;verified=false;catchupUntil=0;return onSwitch();}
  async function tryBackup(){
   const backup=gateways.indexOf("/backup/api/v2/");
   if(base()!=="/api/v2/"||backup===-1)return false;
@@ -200,7 +209,8 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
     if(bulk&&error.status===400){catchupUntil=0;continue;}
     const retryable=error instanceof TypeError||error.name==="AbortError";
     const relayFull=path==="blocks"&&!!body&&error.status===507;
-    const alternate=gateways.length>1&&(error.name==="SyntaxError"||!verified||relayFull);
+    const alternate=gateways.length>1&&(error.name==="SyntaxError"||!verified||relayFull||
+      (mesh&&path==="blocks"&&!body&&[401,403,404,410].includes(error.status)));
     if(!retryable&&!alternate)throw error;
     const uncertainSubmission=!!body;
     // Read-only failover immediately tries the next untried journal in this round.
@@ -232,6 +242,8 @@ export function createGatewayClient(values, {genesis,cursor,signal,check,sleep,o
  let comparison=0, alternateBase=null;
  function rotate(){
   const choices=gateways.filter(u=>u!==base());
+  if(operators.length)choices.sort((a,b)=>
+   Number(groups[gateways.indexOf(a)]===groups[index])-Number(groups[gateways.indexOf(b)]===groups[index]));
   if(!choices.length)return null;
   alternateBase=choices[comparison++%choices.length];
   return alternateBase;

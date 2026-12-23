@@ -20,7 +20,10 @@ class MobileMesh(unittest.TestCase):
                         "https://a.example *", "https://a.example:99999"):
                 self.assertNotEqual(subprocess.run(cmd+[bad], capture_output=True).returncode, 0)
                 self.assertFalse(out.exists())
-            subprocess.run(cmd+["https://a.example", "--gateway", "https://b.example"], check=True)
+            pair = cmd+["https://a.example", "--gateway", "https://b.example"]
+            for bad in (pair+["--operator","a"],cmd+["https://a.example","--gateway","https://a.example:443"]):
+                self.assertNotEqual(subprocess.run(bad,capture_output=True).returncode,0)
+            subprocess.run(pair+["--operator","a","--operator","b"], check=True)
             if shutil.which("node"):
                 # Exercise the generated module, with no public network or DNS.
                 subprocess.run(["node", "--input-type=module", "-e", """

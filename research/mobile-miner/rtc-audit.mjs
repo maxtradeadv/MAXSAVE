@@ -1,5 +1,5 @@
 // Optional manual pairing for up to eight public relay blocks. Never expose the outbox.
-import {HeaderChain,concat} from "./header-chain.mjs";
+import {HeaderChain,concat,hex} from "./header-chain.mjs";
 
 const LIMIT=120+65536, CHUNK=16384, LABEL="maxsave-block-v1";
 const SERIES="maxsave-series-v1", MAX_BLOCKS=8;
@@ -20,13 +20,24 @@ export async function auditSeries(chain,blocks,now,signal){
    throw Error("Invalid audit input");
   const parent=entry?.id;
   entry=await trial.accept(data.slice(0,120),data.slice(120),now);
+  if(signal?.aborted)throw Error("Audit stopped");
   if(parent&&entry.parent!==parent)throw Error("Discontinuous audit");
  }
  return {id:entry.id,height:entry.height,known:chain.entries.has(entry.id),count:blocks.length};
 }
 
 export function manualAudit(signal,budget){
+ // A relay journal may interleave side branches. Follow locally checked IDs.
  const recent=[];
+ function suffix(){
+  const frames=[];
+  let current=recent[recent.length-1];
+  while(current&&frames.length<MAX_BLOCKS){
+   frames.unshift(current.data);
+   current=recent.find(f=>f.id&&f.id===current.parent);
+  }
+  return frames;
+ }
  let inbox=null,connection=null,result="idle";
  function close(){
   const old=connection;
@@ -38,8 +49,8 @@ export function manualAudit(signal,budget){
  async function pair(offer,count=1){
   const sender=offer===undefined;
   if(signal.aborted||connection||inbox||result==="checking")throw Error("Audit unavailable");
-  if(sender&&(!Number.isInteger(count)||count<1||count>recent.length))throw Error("No recent relay block");
-  const blocks=sender?recent.slice(-count):null;
+  if(sender&&(!Number.isInteger(count)||count<1||count>suffix().length))throw Error("No recent relay block");
+  const blocks=sender?suffix().slice(-count):null;
   const pc=new RTCPeerConnection({iceServers:[]});
   const session={pc};
   connection=session;
@@ -139,6 +150,7 @@ export function manualAudit(signal,budget){
    delete connection.finish;
    return finish(sdp);
   },
+  available:()=>suffix().length,
   status:()=>result,
   cancel:()=>{close();inbox=null;if(result!=="checking")result="closed";}
  });
@@ -146,7 +158,8 @@ export function manualAudit(signal,budget){
   remember(frame){
    if(!signal.aborted&&frame.raw.length===120&&frame.payload.length<=65536)
    {
-    recent.push(concat(frame.raw,frame.payload));
+    if(frame.id&&recent.some(item=>item.id===frame.id))return;
+    recent.push({id:frame.id,parent:hex(frame.raw.slice(8,40)),data:concat(frame.raw,frame.payload)});
     if(recent.length>MAX_BLOCKS)recent.shift();
    }
   },

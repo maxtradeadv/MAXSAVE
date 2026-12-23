@@ -87,3 +87,19 @@ test("storage fence stops a resumed miner even without BroadcastChannel",async()
   await assert.rejects(singleMiner(null,()=>assert.fail()),/tidak tersedia/);
  }finally{globalThis.BroadcastChannel=channel;delete globalThis.window;}
 });
+
+test("losing storage ownership stops the old session and removes the listener",async()=>{
+ const channel=globalThis.BroadcastChannel;
+ let value,lost=0;
+ globalThis.window=Object.assign(new EventTarget(),{localStorage:{getItem:()=>value,setItem:(k,v)=>{value=v;}}});
+ globalThis.BroadcastChannel=undefined;
+ const event=Object.assign(new Event("storage"),{key:null});
+ try{
+  await singleMiner(null,()=>{
+   value="replacement";
+   window.dispatchEvent(event);
+  },()=>lost++);
+  window.dispatchEvent(event);
+  assert.equal(lost,1);
+ }finally{globalThis.BroadcastChannel=channel;delete globalThis.window;}
+});
