@@ -170,7 +170,9 @@ async function run(){
      const reads=requests.slice(requests.indexOf(posts[0])+1,posts[1]?requests.indexOf(posts[1]):undefined);
      assert.ok(reads.some(([i,,url])=>i===1&&url==="/api/v2/blocks?after=0"));
      if(mode==="retry"){
-      assert.equal(await trial.textContent("#online-found"),"1");
+      // Mining online changes before the next periodic counter render.
+      await trial.waitForFunction(()=>document.querySelector("#online-found").textContent==="1",null,{timeout:10000});
+      assert.equal(requests.filter(([,method])=>method==="POST").length,2);
       notice("Missing block resubmitted once to B after reading its journal and acknowledged");
      }else notice("Pending block echoed by B after lost acknowledgement on A, exactly one POST");
     }
