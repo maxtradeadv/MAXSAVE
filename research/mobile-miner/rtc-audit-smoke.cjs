@@ -32,7 +32,7 @@ async function run(){
    await page.goto("http://localhost/");
    await page.evaluate(async()=>{
     const {manualAudit}=await import("./rtc-audit.mjs");
-    const {HeaderChain,GENESIS_TIME,bytes,concat,unhex,sha}=await import("./header-chain.mjs");
+    const {HeaderChain,GENESIS_TIME,bytes,concat,unhex,sha,hex}=await import("./header-chain.mjs");
     window.chain=await HeaderChain.create(()=>new Uint8Array(32),()=>({}));
     window.now=GENESIS_TIME+1n;
     window.total=0;
@@ -41,7 +41,7 @@ async function run(){
     const payload=new Uint8Array(65536);
     const raw=concat(new TextEncoder().encode("MSVPOW02"),unhex(chain.id),
      await sha(payload),bytes(target,32),bytes(now,8),bytes(0n,8));
-    audit.remember({raw,payload});
+    audit.remember({raw,payload,id:hex(await sha(await sha(raw)))});
    });
   }
   const offer=signal(await a.evaluate(()=>audit.api.offer()));
@@ -60,14 +60,14 @@ async function run(){
   }),[65656,1,1]);
   assert.equal(await a.evaluate(()=>total),65656);
   await a.evaluate(async()=>{
-   const {bytes,concat,unhex,sha}=await import("./header-chain.mjs");
+   const {bytes,concat,unhex,sha,hex}=await import("./header-chain.mjs");
    const payload=new Uint8Array(65536);
    for(let i=0;i<2;i++){
     const {target}=await chain.context(chain.tip);
     const raw=concat(new TextEncoder().encode("MSVPOW02"),unhex(chain.tip),
      await sha(payload),bytes(target,32),bytes(now+BigInt(i),8),bytes(0n,8));
     await chain.accept(raw,payload,now);
-    if(i)audit.remember({raw,payload});
+    if(i)audit.remember({raw,payload,id:hex(await sha(await sha(raw)))});
    }
   });
   const series=signal(await a.evaluate(()=>audit.api.offer(2)));

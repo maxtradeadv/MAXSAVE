@@ -20,7 +20,7 @@ def origin(value):
                    for label in u.hostname.split("."))
             or u.hostname.endswith((".workers.dev", ".github.io", ".githubusercontent.com"))):
         raise argparse.ArgumentTypeError("supply a dedicated HTTPS origin without path")
-    return value
+    return "https://"+u.hostname+(":"+str(u.port) if u.port not in (None,443) else "")
 
 
 def replace(path, old, new):
@@ -35,10 +35,14 @@ def main():
     p.add_argument("--compiled", required=True, type=Path)
     p.add_argument("--output", required=True, type=Path)
     p.add_argument("--gateway", action="append", required=True, type=origin)
+    p.add_argument("--operator", action="append", default=[], help="one local label per gateway in order")
     p.add_argument("--telemetry", action="append", default=[], type=origin)
     p.add_argument("--session-mib", type=int, default=64)
     p.add_argument("--rtc-audit", action="store_true")
     a = p.parse_args()
+    if a.operator and (len(a.gateway)<2 or len(a.gateway)!=len(a.operator)
+                       or any(not re.fullmatch("[a-z0-9_-]{1,40}",v) for v in a.operator)):
+        p.error("supply one operator label per gateway with at least two gateways")
     for values in (a.gateway,a.telemetry):
         if len(set(values)) != len(values) or len(values)>4:
             p.error("use at most four distinct origins per service")
@@ -64,6 +68,7 @@ def main():
     copyfile(HERE/"mobile-headers",out/"_headers")
     origins = " ".join(sorted(set(a.gateway+a.telemetry)))
     replace(out/"_headers","https://coin.maxsave.workers.dev",origins)
+    replace(out/"gateways.mjs","GATEWAY_OPERATORS = []","GATEWAY_OPERATORS = "+json.dumps(a.operator))
     gateways = json.dumps([u+"/api/v2/" for u in a.gateway])
     replace(out/"gateways.mjs",'GATEWAY_BASES = ["/api/v2/"]',"GATEWAY_BASES = "+gateways)
     replace(out/"public-telemetry-mobile.mjs",'MONITOR_ROUTES = ["/backup/api/v2/"]',"MONITOR_ROUTES = "+gateways)

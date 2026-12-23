@@ -19,7 +19,7 @@ export function serialProof(prove){
 
 // A dormant tab may miss the election. Fence it out on its next batch.
 // Leave the random generation in place so cleanup cannot erase a newer owner.
-async function fencedRun(run,requireStorage){
+async function fencedRun(run,requireStorage,onLost){
  const key="maxsave-mobile-generation-v1";
  const id=crypto.getRandomValues(new Uint32Array(4)).join("-");
  let store;
@@ -35,17 +35,23 @@ async function fencedRun(run,requireStorage){
  };
  if(requireStorage)await new Promise(resolve=>setTimeout(resolve,200));
  check();
- return run(check);
+ const changed=event=>{
+  if(event.key!==key&&event.key!==null)return;
+  try{check();}catch{onLost?.();}
+ };
+ window.addEventListener?.("storage",changed);
+ try{return await run(check);}
+ finally{window.removeEventListener?.("storage",changed);}
 }
 
 // Hold the writer lock until all async cleanup from run() has finished.
-export async function singleMiner(locks,run){
+export async function singleMiner(locks,run,onLost){
  if(!locks?.request){
   // Best effort only: a suspended tab may not answer in time.
   if(typeof window==="undefined")return run();
-  if(typeof BroadcastChannel!=="function")return fencedRun(run,true);
+  if(typeof BroadcastChannel!=="function")return fencedRun(run,true,onLost);
   let channel;
-  try{channel=new BroadcastChannel("maxsave-mobile-miner-v1");}catch{return fencedRun(run,true);}
+  try{channel=new BroadcastChannel("maxsave-mobile-miner-v1");}catch{return fencedRun(run,true,onLost);}
   try{
    const id=crypto.getRandomValues(new Uint32Array(4)).join("-");
    let busy=false,running=false;
@@ -60,7 +66,7 @@ export async function singleMiner(locks,run){
    await new Promise(resolve=>setTimeout(resolve,200));
    if(busy)throw Error("Mining sudah aktif di tab lain");
    running=true;
-   return await fencedRun(run,false);
+   return await fencedRun(run,false,onLost);
   }finally{channel.close();}
  }
  return locks.request("maxsave-mobile-miner-v1",{mode:"exclusive",ifAvailable:true},lock=>{

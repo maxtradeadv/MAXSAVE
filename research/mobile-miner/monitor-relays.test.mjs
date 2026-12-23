@@ -44,3 +44,31 @@ test("active totals expire after 76 minutes and exclude duplicates across operat
  assert.equal(result.activeMilliHs,"1500");
  assert.equal(result.reportedMilliHs,"3500");
 });
+
+test("screening counts operators for the latest matching report and preserves raw totals",async()=>{
+ const policy={operators:["a","a","b","c"],minOperators:2,maxMilliHs:3000};
+ const high=await signReport(await createIdentity(),3001,900);
+ const newer=await signReport(key,2100,901);
+ const read=async rows=>collect(urls,async()=>Response.json({...page,reports:rows.shift()}),1000,policy);
+ const mirrored=await read([[first,high],[first],[high],[]]);
+ assert.deepEqual(mirrored.screening,{minOperators:2,maxMilliHs:3000,aboveLimit:1,
+  insufficientOperators:1,identities:0,milliHs:"0"});
+ assert.equal(mirrored.activeMilliHs,"5001");
+ assert.equal((await read([[first],[first],[first],[newer]])).screening.identities,0);
+ assert.equal((await read([[first],[],[first],[]])).screening.milliHs,"2000");
+ assert.equal((await collect(urls,async()=>{throw Error();},1000,policy)).screening.milliHs,null);
+ let calls=0;
+ await assert.rejects(collect(urls,()=>calls++,1000,{...policy,minOperators:4}),/policy/);
+ assert.equal(calls,0);
+});
+
+test("opt-in hourly cache preserves signed expiry and rejects old hours or future clocks",async()=>{
+ const stamp=await signReport(key,2000,1000);
+ const read=observed_at=>collect([urls[0]],async()=>Response.json({...page,reports:[stamp],observed_at}),6000,{hourlyCache:true});
+ const ok=await read(3600);
+ assert.equal(ok.cachedOverFiveMinutes,1);
+ assert.equal(ok.observedIdentities,1);
+ assert.equal(ok.activeIdentities,0);
+ assert.equal((await read(3599)).availableRelays,0);
+ assert.equal((await read(6301)).availableRelays,0);
+});
