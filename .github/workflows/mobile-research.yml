@@ -127,6 +127,11 @@ jobs:
           node --check mobile-preview/offline-sw.js
           mkdir -p mobile-preview/guide
           cp pwa/*.html pwa/*.js pwa/*.css pwa/*.png pwa/*.webmanifest pwa/peer-directory.json pwa/MAXSAVE-relay-* mobile-preview/guide/
+      - name: Standalone Chromium mining with two loopback HTTPS gateways
+        timeout-minutes: 5
+        run: |
+          cp research/mobile-miner/standalone-smoke.cjs /tmp/mobile-browser-test/
+          node /tmp/mobile-browser-test/standalone-smoke.cjs research/mobile-miner/package-mesh.py mobile-preview
       - name: Verify mobile dashboard during origin outage
         timeout-minutes: 8
         run: |
