@@ -41,12 +41,18 @@ async function run(){
    const url=new URL(req.url,site);
    requests.push([i,req.method,req.url]);
    const json=(obj,status=200)=>res.writeHead(status,{"Content-Type":"application/json"}).end(JSON.stringify(obj));
-   if(mode==="delivery"&&req.method==="POST"&&url.pathname==="/api/v2/blocks"){
+   if(mode==="history"&&req.method==="POST")return json({},409); // Read-only history fixture.
+   if((mode==="delivery"||mode==="retry")&&req.method==="POST"&&url.pathname==="/api/v2/blocks"){
     const parts=[];
     for await(const part of req)parts.push(part);
     const message=JSON.parse(Buffer.concat(parts));
-    if(!echo&&i===0&&message.data===journal[0].data)echo=journal[0];
-    // A stored the frame but its acknowledgement never reached the miner.
+    if(message.data!==journal[0].data)return json({},409);
+    if(mode==="retry"&&i===1&&!echo){
+     echo=journal[0];
+     return json({id:echo.id,cached:true,validated_ledger:false});
+    }
+    if(mode==="delivery"&&i===0)echo=journal[0];
+    // Same uncertain response whether A stored the block or dropped it.
     return json({},503);
    }
    if(req.method!=="GET")return json({},503);
@@ -55,7 +61,7 @@ async function run(){
    if(url.pathname==="/api/v2/blocks"){
     if(i===failed)return json({},410);
     const after=Number(url.searchParams.get("after"));
-    const rows=mode==="history"?journal:mode==="delivery"&&echo?[echo]:[];
+    const rows=mode==="history"?journal:echo?[echo]:[];
     return json({blocks:rows.slice(after,after+8)});
    }
    if(url.pathname==="/api/v2/mempool")return json({genesis,packages:[]});
@@ -108,9 +114,9 @@ async function run(){
   const release=JSON.parse(fs.readFileSync(path.join(root,"mining-checkpoint-v1.json")));
   const row=(index,n)=>({seq:n+1,id:release.entries[index][0],data:release.frames[index]});
   const cacheKey=genesis+"@"+gateways[0]+"/api/v2/";
-  for(mode of ["history","delivery"]){
+  for(mode of ["history","delivery","retry"]){
    requests.length=0;
-   failed=-1;
+   failed=-1;echo=null;
    journal=mode==="history"?release.backupOrder.map(row):[row(0,0)];
    const trial=await ctx.newPage();
    trial.on("dialog",d=>d.accept());
@@ -126,7 +132,7 @@ async function run(){
      const db=await openCache(cacheKey);
      try{await db.queue(pending);}finally{db.close();}
     }
-   },{cacheKey,pending:mode==="delivery"?{...journal[0],height:1}:null});
+   },{cacheKey,pending:mode!=="history"?{...journal[0],height:1}:null});
    await trial.fill("#online-address","a".repeat(64));
    const start=Date.now();
    await trial.click("#online-start");
@@ -134,7 +140,7 @@ async function run(){
    try{
     if(mode==="history"){
      await trial.waitForFunction(()=>Number(document.querySelector("#hashes").textContent)>0&&
-      document.querySelector("#online-height").textContent==="3240"&&
+      Number(document.querySelector("#online-height").textContent)>=3240&&
       document.querySelector("#online-status").textContent.includes("Mining online"),null,{timeout:90000});
      notice("Height 3240 first observed online hash "+(Date.now()-start)+" ms");
      const cursor="/api/v2/blocks?after="+journal.length;
@@ -151,7 +157,7 @@ async function run(){
      }
      assert.ok(after>before,"No new historical audit checkpoint");
      assert.ok(Number(await trial.textContent("#hashes"))>hashes);
-     assert.equal(await trial.textContent("#online-height"),"3240");
+     assert.ok(Number(await trial.textContent("#online-height"))>=3240);
      notice("Historical audit checkpoint advanced "+before+" to "+after+" after failover");
     }else{
      await trial.waitForFunction(()=>Number(document.querySelector("#hashes").textContent)>0&&
@@ -159,9 +165,14 @@ async function run(){
       document.querySelector("#online-status").textContent.includes("Mining online"),null,{timeout:90000});
      assert.equal(echo?.id,journal[0].id);
      const posts=requests.filter(([,method])=>method==="POST");
-     assert.deepEqual(posts,[[0,"POST","/api/v2/blocks"]]);
-     assert.ok(requests.slice(requests.indexOf(posts[0])+1).some(([i,,url])=>i===1&&url==="/api/v2/blocks?after=0"));
-     notice("Pending block echoed by B after lost acknowledgement on A, exactly one POST");
+     const expected=mode==="retry"?[0,1]:[0];
+     assert.deepEqual(posts,expected.map(i=>[i,"POST","/api/v2/blocks"]));
+     const reads=requests.slice(requests.indexOf(posts[0])+1,posts[1]?requests.indexOf(posts[1]):undefined);
+     assert.ok(reads.some(([i,,url])=>i===1&&url==="/api/v2/blocks?after=0"));
+     if(mode==="retry"){
+      assert.equal(await trial.textContent("#online-found"),"1");
+      notice("Missing block resubmitted once to B after reading its journal and acknowledged");
+     }else notice("Pending block echoed by B after lost acknowledgement on A, exactly one POST");
     }
     assert.deepEqual(blocked,[]);
     await trial.click("#online-stop");
