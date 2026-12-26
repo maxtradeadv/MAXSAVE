@@ -29,6 +29,7 @@ Ringkasan percakapan dan log operator. PR menunjukkan versi fitur. Log lapangan 
 
 | Sesi | Bukti yang sudah ada | Yang belum bisa disimpulkan |
 |---|---|---|
+| MacBook · relay setelah idle sleep, 23 Desember 2026 | `pmset` mencatat sleep 13.39.34–13.53.46 WIB (852 detik), bertepatan dengan timeout sekitar 847 detik. Relay kembali merespons tanpa restart manual. Status loopback HTTP 200 dalam 12,8 ms, tinggi 3311, sequence 3458, checkpoint 3300 dan tip identik. | Bukti pemulihan perangkat itu setelah wake. Perpindahan otomatis miner lain selama MacBook sleep masih perlu diuji. |
 | Windows, trial setelah #270 | Checkpoint lokal sequence 3425, height 3279. Selaras 6,403 detik, batch pertama 15,346 detik. Audit berjalan dari 202. | Pengguna lama. Uji instalasi baru #61 masih berbeda. |
 | Windows semalaman | Blok 3292–3294 muncul berurutan pada backup. Saat pemeriksaan berikutnya outbox kosong, cursor iMac 3445, receipt audit 3240 dan tidak ada marker mismatch. | Receipt pada batas 60 blok. Tidak mengesahkan semua height sesudahnya. Status stalled bisa terjadi karena tip lama walau peer masih cocok. |
 | #271–273 · monitor | Windows dan MacBook muncul bersama pada satu wallet. Dua perangkat dan 2,573 H/s cocok antara snapshot dan perhitungan cloud saat pengamatan pasca pembaruan bridge. MacBook dan Windows juga berhasil membaca laporan bertanda tangan pada waktu berbeda. | Perangkat aktif berarti laporan baru dalam 76 menit. Dua perangkat tidak berarti dua operator. |

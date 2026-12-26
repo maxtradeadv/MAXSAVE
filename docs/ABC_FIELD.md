@@ -12,15 +12,22 @@ Contoh untuk direktori tujuan baru pada volume yang mendukung hard link.
 
 ```sh
 python3 -B scripts/journal_copy.py ~/.maxsave-online/v2.sqlite3 ./backup-01
-python3 -B scripts/journal_copy.py ./backup-01/snapshot.sqlite3 ./replay-01 --restore-sha256 "$DIGEST"
+python3 -B scripts/journal_copy.py ./backup-01/snapshot.sqlite3 ./replay-01 \
+  --restore-sha256 "$DIGEST" --verify-native ./maxsave-rx-light --expect-tip "$TIP"
 ```
 
 Simpan nilai sha256 dari keluaran pertama secara terpisah dan gunakan sebagai
-DIGEST. Gunakan hanya salinan sendiri yang tepercaya. Lindungi direktori
+DIGEST. Isi TIP dengan ID blok lengkap dari jurnal terverifikasi pada saat
+backup. Ambil nilai tersebut dari posisi snapshot yang sama saat memeriksa
+jurnal yang masih bertambah. Gunakan engine lokal yang sudah diverifikasi
+dan salinan sendiri yang tepercaya. Lindungi direktori
 dengan izin sistem berkas privat. SQLite backup mencakup WAL yang sudah
 commit. Pemeriksaan integritas, urutan dan referensi outbox dilakukan sebelum
 publikasi. Salinan tidak mencakup kunci, guard, checkpoint atau basis audit.
-Lakukan replay terisolasi dan cocokkan tip serta guard sebelum pemulihan.
+Opsi `--verify-native` menjalankan replay terisolasi seluruh jurnal sebelum
+publikasi dan dapat memakan waktu. Keluaran mencantumkan tinggi dan tip hasil
+replay. Opsi `--expect-tip` mewajibkan tip yang cocok. Periksa guard sebelum
+memakai salinan untuk pemulihan.
 Jangan menimpa direktori aktif atau mengirim ulang outbox dari salinan.
 Sesudah interupsi gunakan tujuan baru. Uji penghentian proses sebelum
 publikasi tidak membuktikan ketahanan pada listrik padam. Masih perlu

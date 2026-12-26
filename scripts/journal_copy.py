@@ -5,8 +5,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
+import sys
 import tempfile
 import time
 
@@ -38,8 +40,49 @@ def check(path):
         return dict(sequence=last or 0, pending=pending)
 
 
-def stage(source, destination, expected=None):
+def replay(path, native, expected_tip):
+    """Apply the normal journal replay to a disposable copy with no proof cache."""
+    root = Path(__file__).resolve().parents[1]
+    sys.path[:0] = [str(root), str(root / "engine-v2")]
+    from online_node import GENESIS, GENESIS_TIME, INITIAL_TARGET, POW_LIMIT
+    from pow_journal import ResearchJournal
+    from randomx_native_session import NativeSession
+
+    session = None
+
+    def verify(key, raw):
+        nonlocal session
+        if session is None or session.key != key:
+            if session is not None:
+                session.close()
+            session = NativeSession(str(native), key)
+        return session(key, raw)
+
+    # The journal opener runs schema initialization even during normal replay.
+    # Keep the staged snapshot byte-for-byte identical to the verified input.
+    scratch = path.with_name("replay.sqlite3")
+    shutil.copyfile(path, scratch)
+    try:
+        with ResearchJournal(scratch, GENESIS, GENESIS_TIME, INITIAL_TARGET, verify,
+                             pow_limit=POW_LIMIT, disk_index=True) as journal:
+            tip = journal.chain._header_entry(journal.chain.tip)
+            tip_id = tip.block_id.hex()
+            if expected_tip is not None and tip_id != expected_tip:
+                raise ValueError("Replayed tip does not match the expected tip")
+            return {"verified_height": tip.height, "verified_tip": tip_id}
+    finally:
+        if session is not None:
+            session.close()
+
+
+def stage(source, destination, expected=None, *, native=None, expected_tip=None):
     """Destination must be new. Only the final hard link publishes a usable file."""
+    if expected_tip is not None and (native is None or not re.fullmatch(r"[0-9a-f]{64}", expected_tip)):
+        raise ValueError("An expected tip requires a native verifier and a 64-digit lowercase block ID")
+    if native is not None:
+        native = native.resolve(strict=True)
+        if not native.is_file():
+            raise ValueError("Expected an installed native engine executable")
     if source.is_symlink() or not source.is_file():
         raise ValueError("Expected a regular database")
     source = source.resolve()
@@ -65,6 +108,8 @@ def stage(source, destination, expected=None):
             if digest(path) != expected:
                 raise ValueError("Snapshot digest mismatch")
         result = check(path)
+        if native is not None:
+            result.update(replay(path, native, expected_tip))
         os.chmod(path, 0o600)
         with path.open("rb+") as stream:
             os.fsync(stream.fileno())
@@ -85,5 +130,8 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("new_directory", type=Path)
     parser.add_argument("--restore-sha256", help="Digest recorded separately at backup time")
+    parser.add_argument("--verify-native", type=Path, help="Replay before publishing using this local engine")
+    parser.add_argument("--expect-tip", help="Require the replay to reach this trusted block ID")
     options = parser.parse_args()
-    print(json.dumps(stage(options.source, options.new_directory, options.restore_sha256)))
+    print(json.dumps(stage(options.source, options.new_directory, options.restore_sha256,
+                           native=options.verify_native, expected_tip=options.expect_tip)))
