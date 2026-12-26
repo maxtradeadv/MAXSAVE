@@ -29,9 +29,32 @@ publikasi dan dapat memakan waktu. Keluaran mencantumkan tinggi dan tip hasil
 replay. Opsi `--expect-tip` mewajibkan tip yang cocok. Periksa guard sebelum
 memakai salinan untuk pemulihan.
 Jangan menimpa direktori aktif atau mengirim ulang outbox dari salinan.
-Sesudah interupsi gunakan tujuan baru. Uji penghentian proses sebelum
-publikasi tidak membuktikan ketahanan pada listrik padam. Masih perlu
-cakupan semua penulis dan sampel 7/30 hari dengan jeda serta status busy.
+Sesudah interupsi gunakan tujuan baru. Cakupan penulis lain dan kegagalan
+daya fisik masih terbuka.
+
+### Simulasi durability 7 dan 30 hari
+
+```sh
+python3 -B -m unittest discover -s tests -p test_storage_durability.py
+```
+
+Jam simulasi maju enam jam per langkah. Setiap menit menambah satu baris
+jurnal, satu bukti cache dan satu tanda terima yang sudah boleh dibuang.
+SQLite, penguncian, pemangkasan, pengukuran file, backup dan restore berjalan
+di direktori sementara. Tiga jadwal berurutan melewati pemangkasan karena
+penulis aktif. Jadwal berikutnya mengejar tunggakan dengan batas 1.000 baris
+per tabel per putaran. Cache berakhir dengan 10.000 bukti terbaru.
+
+| Durasi simulasi | Sampel | Baris jurnal akhir | Cache akhir | Puncak total terukur |
+|---|---:|---:|---:|---:|
+| 7 hari | 29 | 10.081 | 1.777.664 byte | 4.763.648 byte |
+| 30 hari | 121 | 43.201 | 1.777.664 byte | 14.286.848 byte |
+
+Kedua salinan lolos pemeriksaan SQLite dan checksum saat restore. Satu
+blok tertunda dan tanda terima terkait tetap ada pada masing-masing skenario.
+Baris memakai payload sintetis berukuran tetap. Angka disk berlaku untuk
+beban ini. Tes pemulihan proses terhenti tetap dijalankan terpisah dari
+simulasi jadwal.
 
 ## B · #45–52
 

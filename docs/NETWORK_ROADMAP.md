@@ -144,8 +144,8 @@ dan MacBook. Jumlah ini menunjukkan jenis bukti yang tersedia.
 | Status | Jumlah | Nomor |
 |---|---:|---|
 | Kode | 44 | 1–8, 10–39, 41, 43, 54–56, 64 |
-| Parsial | 16 | 40, 42, 45–53, 57–59, 67, 70 |
-| Uji | 9 | 9, 60–63, 65, 66, 68, 69 |
+| Parsial | 14 | 42, 45–53, 57–59, 67 |
+| Uji | 11 | 9, 40, 60–63, 65, 66, 68–70 |
 | Kajian | 1 | 44 |
 
 
@@ -195,7 +195,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 37 | Segmen 10.000 | Kode | rolling_exchange, belum batas nyata |
 | 38 | Multi-sumber | Kode | mesh_restore bergilir per rentang, fallback sumber tunggal dan batas terverifikasi |
 | 39 | Audit latar | Kode | rolling_audit dan restart MacBook |
-| 40 | Pruning | Parsial | prune_miner --scheduled membatasi 1.000 baris per tabel. Jadwal opsional --days 7 atau 30 |
+| 40 | Pruning | Uji | [Simulasi 7/30 hari](ABC_FIELD.md#simulasi-durability-7-dan-30-hari) mempertahankan cache 10.000 bukti terbaru, outbox dan jurnal setelah tiga jadwal terhalang penulis aktif |
 | 41 | Rollback | Kode | Guard eksternal memeriksa checkpoint sebelum replikasi selama volume tetap utuh |
 | 42 | Listrik mati | Parsial | Uji crash proses pada guard serta pemangkasan jurnal dan cache, belum uji daya fisik |
 | 43 | Replika arsip | Kode | watch-replica dan uji RandomX dua proses melalui loopback |
@@ -225,7 +225,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 67 | Mati saat simpan | Parsial | Crash guard, publikasi, pemangkasan, cache bootstrap dan transaksi progres, kandidat serta bukti audit diuji, belum semua penulis |
 | 68 | Startup massal | Uji | Simulasi antrean FIFO selama 60 detik dan 24 jam, lihat OFFLINE_RECOVERY.md |
 | 69 | 10 ribu sampai sejuta | Uji | relay_simulation dan startup_capacity, tanpa beban jaringan nyata |
-| 70 | Pertumbuhan | Parsial | storage_trend dan journal_growth, perlu sampel nyata 7 dan 30 hari serta uji jangka panjang |
+| 70 | Pertumbuhan | Uji | [Simulasi 7/30 hari](ABC_FIELD.md#simulasi-durability-7-dan-30-hari) berakhir di 10.081 dan 43.201 baris jurnal. Cache akhir sama pada beban uji |
 
 ## Pengukuran lokal yang dapat diulang
 
@@ -367,12 +367,12 @@ juga belum berarti siap produksi.
 |---|---|
 | 9, 60, 61 | Bootstrap dua mesin dengan operator terpisah, tanpa iMac resmi, Cloudflare atau GitHub. Catat waktu startup, sumber seed, dan hasil audit penuh. |
 | 62, 63, 65 | Ukur pemulihan koneksi dan keselarasan setelah partisi pada jaringan uji terpisah. Bedakan operator dari kelompok subnet. |
-| 40, 42, 66, 67 | Verifikasi retensi, pemulihan salinan, pemutusan daya pada media uji dan interupsi setiap penulis data. |
+| 42, 66, 67 | Pemutusan daya pada media uji dan interupsi setiap penulis data. Retensi dan salinan sudah diperiksa pada simulasi. |
 | 44 | Kajian state commitment terpisah sesuai PEER_RESILIENCE.md. Tidak ada perubahan konsensus. |
 | 45–49 | Evaluasi sinkronisasi WebRTC, persistensi direktori gateway, keragaman operator, cache dan resume di perangkat nyata. |
 | 50–52 | Ukur baterai, trafik, koordinasi tab dan operasi paket mandiri lintas dua origin komunitas. |
 | 53, 57–59 | Uji agregasi lokal lintas operator, kualitas data, privasi dan monitor mandiri. Pisahkan laporan H/s dari kerja terverifikasi. |
-| 68–70 | Ukur trafik startup dan sinkronisasi penuh per miner, biaya layanan gratis, puncak disk dan pertumbuhan arsip selama 7 lalu 30 hari. |
+| 68–69 | Ukur trafik startup dan sinkronisasi penuh per miner serta biaya layanan gratis. |
 
 Pengukuran lokal Linux x86-64, satu thread, basis 866dc79, tinggi 3.240
 dan 3.386 frame. Satu pengulangan per mode dengan pemeriksaan tanda audit.
