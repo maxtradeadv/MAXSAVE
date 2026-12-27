@@ -56,7 +56,8 @@ async function checkTabHandover(page, origin, mode) {
    const browser=await type.launch({headless:true});
    let releaseBlock;
    try{
-    const page=await browser.newPage({viewport:{width:390,height:844}});
+    const context=await browser.newContext({viewport:{width:390,height:844}});
+    const page=await context.newPage();
     await require("./checkpoint-browser.cjs")(page,"http://127.0.0.1:"+server.address().port);
     console.log(type.name(),"PASS per-relay checkpoint after reload");
     const origin = "http://127.0.0.1:"+server.address().port;
