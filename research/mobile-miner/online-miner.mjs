@@ -603,7 +603,7 @@ async function run(state,address,checkOwner){
   const prefix=concat(enc.encode("MSVPOW02"),unhex(parent.id),payloadHash,bytes(target,32),bytes(t,8));
   // Random nonce start avoids overlap with other devices using the same address.
   const seed=crypto.getRandomValues(new Uint8Array(8));let nonce=integer(seed);
-  const onlineStatus=m.relay.startsWith("Komunitas")?"Mining online · "+m.relay:"Mining online";
+  const onlineStatus=m.relay?.startsWith("Komunitas")?"Mining online · "+m.relay:"Mining online";
   display((online?onlineStatus:"Mining lokal · reward sementara")+" · blok "+(parent.height+1));
   for(let n=0;n<32;){
    check();if(now()-t>=60n||performance.now()>=nextSync)break;
