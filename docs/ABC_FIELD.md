@@ -75,6 +75,21 @@ node scripts/monitor_relays.mjs --hourly-cache https://mobile.maxsave.workers.de
 node scripts/monitor_relays.mjs --operators=tim_a,tim_b --min-operators=2 --max-milli-hs=100000 "$BASE_A" "$BASE_B"
 ```
 
+Untuk ringkasan satu wallet tanpa mengirim alamat ke relay, isi
+`PUBLIC_WALLET` dengan alamat publik 64 digit heksadesimal huruf kecil
+lalu gunakan mode lokal.
+
+```sh
+printf '%s\n' "$PUBLIC_WALLET" | node scripts/monitor_relays.mjs \
+  --hourly-cache --wallet-stdin "$BASE_A" "$BASE_B"
+```
+
+Permintaan tetap memakai snapshot publik yang sama. Setelah memverifikasi
+laporan dan menyelesaikan konflik pada seluruh sampel, CLI memfilter wallet
+secara lokal. Keluaran `scope: "sampled-wallet"` hanya menghitung laporan
+yang terlihat di halaman pertama. Jumlah penolakan dan konflik tetap
+merujuk seluruh sampel. Relay tetap dapat melihat IP koneksi.
+
 BASE_A dan BASE_B adalah URL HTTPS yang berakhir /telemetry/v1.
 CLI hanya mengambil halaman publik pertama, maksimal 20 laporan per URL.
 Tidak mengirim kueri wallet atau identitas. Operator tetap melihat IP.

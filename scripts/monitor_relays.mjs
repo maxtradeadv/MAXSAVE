@@ -46,6 +46,14 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const routes=[],policy={};
  for(const arg of process.argv.slice(2)){
   if(arg==="--hourly-cache")policy.hourlyCache=true;
+  else if(arg==="--wallet-stdin"){
+   let input="";
+   for await(const chunk of process.stdin){
+    input+=chunk.toString("utf8");
+    if(input.length>128)throw Error("Expected one public wallet address on stdin");
+   }
+   policy.localWallet=input.trim();
+  }
   else if(arg.startsWith("--operators="))policy.operators=arg.slice(12).split(",");
   else if(arg.startsWith("--min-operators="))policy.minOperators=Number(arg.slice(16));
   else if(arg.startsWith("--max-milli-hs="))policy.maxMilliHs=Number(arg.slice(15));

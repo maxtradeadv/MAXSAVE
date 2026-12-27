@@ -5,11 +5,12 @@ const MAX_RELAYS=8, MAX_REPORTS=2048, MAX_IDENTITIES=2048;
 export async function summarizePublicReports(snapshots,now,crypto=globalThis.crypto,policy={}){
   if(!Number.isSafeInteger(now)||now<0||!Array.isArray(snapshots)||snapshots.length>MAX_RELAYS)
     throw new Error("Invalid observation window");
-  const {operators=null,minOperators=1,maxMilliHs=null}=policy;
+  const {operators=null,minOperators=1,maxMilliHs=null,localWallet=null}=policy;
   if(operators!==null&&(!Array.isArray(operators)||operators.length!==snapshots.length||
      operators.some(op=>typeof op!=="string"||!/^[a-z0-9_-]{1,40}$/.test(op)))||
      !Number.isSafeInteger(minOperators)||minOperators<1||minOperators>1&&(!operators||new Set(operators).size<minOperators)||
-     maxMilliHs!==null&&(!Number.isSafeInteger(maxMilliHs)||maxMilliHs<1))
+     maxMilliHs!==null&&(!Number.isSafeInteger(maxMilliHs)||maxMilliHs<1)||
+     localWallet!==null&&(typeof localWallet!=="string"||!/^[a-f0-9]{64}$/.test(localWallet)))
     throw Error("Invalid monitor policy");
   let checked=0,available=0,rejected=0;
   const selected=new Map();
@@ -36,12 +37,15 @@ export async function summarizePublicReports(snapshots,now,crypto=globalThis.cry
       }
     }
   }
-  const rows=[...selected.values()].filter(x=>!x.conflict);
+  // Resolve conflicts across the full sample before applying the local filter.
+  const rows=[...selected.values()].filter(x=>!x.conflict&&
+    (localWallet===null||x.report.wallet===localWallet));
   const active=rows.filter(x=>now-x.report.timestamp<=76*60);
   const high=x=>maxMilliHs!==null&&x.report.rate_milli_hs>maxMilliHs;
   const screened=active.filter(x=>!high(x)&&x.seen.size>=minOperators);
   const total=rows.reduce((sum,x)=>sum+BigInt(x.report.rate_milli_hs),0n);
   return Object.freeze({source:"miner-reported",ledgerAuthority:false,
+    ...(localWallet!==null?{scope:"sampled-wallet"}:{}),
     ...(operators||maxMilliHs!==null?{screening:{
       minOperators,maxMilliHs,
       aboveLimit:available?active.filter(high).length:null,
