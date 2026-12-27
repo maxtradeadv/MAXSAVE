@@ -197,7 +197,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 39 | Audit latar | Kode | rolling_audit dan restart MacBook |
 | 40 | Pruning | Uji | [Simulasi 7/30 hari](ABC_FIELD.md#simulasi-durability-7-dan-30-hari) mempertahankan cache 10.000 bukti terbaru, outbox dan jurnal setelah tiga jadwal terhalang penulis aktif |
 | 41 | Rollback | Kode | Guard eksternal memeriksa checkpoint sebelum replikasi selama volume tetap utuh |
-| 42 | Listrik mati | Parsial | Uji crash proses pada guard serta pemangkasan jurnal dan cache, belum uji daya fisik |
+| 42 | Listrik mati | Parsial | Uji crash proses pada guard, jurnal dan cache. [Uji daya fisik iMac](TRIAL_HISTORY.md) lulus pada SQLite sintetis. Jalur jurnal produksi masih terbuka |
 | 43 | Replika arsip | Kode | watch-replica dan uji RandomX dua proses melalui loopback |
 | 44 | State commitment | Kajian | Vektor Python dan browser di luar konsensus |
 | 45 | WebRTC | Parsial | Audit manual 1–8 blok berurutan via RTCDataChannel, tanpa impor ke chain aktif |
