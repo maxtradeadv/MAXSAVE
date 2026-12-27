@@ -1,6 +1,13 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {createGatewayClient,gatewayBases,readGatewayJSON,requestGateway} from "./gateways.mjs";
+import {createGatewayClient,gatewayBases,readGatewayJSON,relayLabel,requestGateway} from "./gateways.mjs";
+
+test("relay labels distinguish configured origins without exposing hostnames",()=>{
+ const routes=["https://one.example:8443/api/v2/","https://one.example:10000/api/v2/"];
+ assert.deepEqual(routes.map(route=>relayLabel(route,routes)),["Komunitas 1","Komunitas 2"]);
+ assert.equal(relayLabel("/api/v2/"),"Coin");
+ assert.equal(relayLabel("/backup/api/v2/"),"Cadangan");
+});
 
 test("gateway configuration accepts the local API and explicit HTTPS peers",()=>{
  assert.deepEqual(gatewayBases(["/api/v2/","/backup/api/v2/","https://peer.example/api/v2/","/api/v2/"]),

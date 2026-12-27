@@ -23,12 +23,13 @@ Baseline [e02c5b5](https://github.com/maxtradeadv/MAXSAVE/tree/e02c5b5), 23 Dese
 | PR #157, #198, #237–239, #244, #256 | Discovery, pemulihan Funnel, replikasi, pengujian transfer terputus dan pemulihan cabang. Lihat [relay](COMMUNITY_RELAYS.md), [uji pemulihan](OFFLINE_RECOVERY.md) dan [tes partisi](../tests/test_mesh_resilience.py). | Pisahkan simulasi, dua proses lokal, dua jaringan fisik dan dua operator. |
 | PR #267–270 · [catatan mesh](MESH_FIELD.md) | MacBook ke iMac dengan jurnal lama mencapai batch pertama 291,669 detik. Reproduksi Linux dari height 3090 dan cursor 64 mencapai 3278, batch pertama sekitar 14 detik. | Kondisi awal berbeda. Tidak ada perbandingan sebelum dan sesudah pada MacBook dengan beban identik. |
 
-### Log lapangan operator, 22–23 Desember 2026
+### Log lapangan operator, Desember 2026
 
 Ringkasan percakapan dan log operator. PR menunjukkan versi fitur. Log lapangan berikut tidak seluruhnya tersimpan di GitHub.
 
 | Sesi | Bukti yang sudah ada | Yang belum bisa disimpulkan |
 |---|---|---|
+| iPhone 12 · Safari dan dua relay tailnet, 27 Desember 2026 | Kedua relay lulus preflight CORS. Safari mencapai tinggi 3314 dan cursor 3461. API siap dalam 3,675–4,830 detik dan sesi menghasilkan 88–242 hash tanpa retry atau error. [Hasil trial](MOBILE_WAN_TRIAL.md#hasil-safari-iphone-12) | Jalur privat dengan satu operator. Perpindahan relay setelah gangguan belum teramati. |
 | iMac Intel · pemadaman saat transaksi SQLite terbuka | Database uji dibuka kembali dengan `integrity: ok`, `sequence: 1`, dan `pending: 1`. Satu baris yang telah commit bertahan dan tidak ditemukan baris dari transaksi yang masih terbuka. | Satu percobaan pada SQLite sintetis di iMac. Pemadaman pada jurnal produksi dan cakupan penulis lainnya masih terbuka. |
 | MacBook · relay setelah idle sleep, 23 Desember 2026 | `pmset` mencatat sleep 13.39.34–13.53.46 WIB (852 detik), bertepatan dengan timeout sekitar 847 detik. Relay kembali merespons tanpa restart manual. Status loopback HTTP 200 dalam 12,8 ms, tinggi 3311, sequence 3458, checkpoint 3300 dan tip identik. | Bukti pemulihan perangkat itu setelah wake. Perpindahan otomatis miner lain selama MacBook sleep masih perlu diuji. |
 | Windows, trial setelah #270 | Checkpoint lokal sequence 3425, height 3279. Selaras 6,403 detik, batch pertama 15,346 detik. Audit berjalan dari 202. | Pengguna lama. Uji instalasi baru #61 masih berbeda. |

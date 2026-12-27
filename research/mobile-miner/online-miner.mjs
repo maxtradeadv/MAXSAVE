@@ -7,7 +7,7 @@ import {onlineWalletPolicy} from "./online-wallet-policy.mjs";
 import {openCache,OUTBOX_LIMIT} from "./block-cache.mjs";
 import {singleMiner,sessionBudget,powerPolicy,serialProof,dualAllowed,keepDual,proofPair} from "./worker-policy.mjs";
 import {replayPair} from "./parallel-replay.mjs";
-import {GATEWAY_BASES,compareBranch,createGatewayClient,readGatewayJSON,requestGateway} from "./gateways.mjs";
+import {GATEWAY_BASES,compareBranch,createGatewayClient,readGatewayJSON,relayLabel,requestGateway} from "./gateways.mjs";
 import {auditCache,auditRelease,AuditMismatch,RELEASE_SHA256,chainstateCache,reuseVerifiedHistory,matchesBoundary,restoreRelease,RELEASE_COIN,RELEASE_BACKUP} from "./chainstate-cache.mjs";
 import {cachedProofVerifier} from "./proof-cache.mjs";
 import {createProofWorker} from "./proof-worker-client.mjs";
@@ -304,7 +304,7 @@ async function run(state,address,checkOwner){
   online=available;
   if(online){
    gateway.synced();
-   m.relay=gateway.base()==="/api/v2/"?"Coin":gateway.base()==="/backup/api/v2/"?"Cadangan":"Komunitas";
+   m.relay=relayLabel(gateway.base());
    retryDelay=state.conserve||navigator.connection?.saveData?30000:SYNC_INTERVAL_MS;
   }
   nextSync=performance.now()+retryDelay;
@@ -603,7 +603,8 @@ async function run(state,address,checkOwner){
   const prefix=concat(enc.encode("MSVPOW02"),unhex(parent.id),payloadHash,bytes(target,32),bytes(t,8));
   // Random nonce start avoids overlap with other devices using the same address.
   const seed=crypto.getRandomValues(new Uint8Array(8));let nonce=integer(seed);
-  display((online?"Mining online":"Mining lokal · reward sementara")+" · blok "+(parent.height+1));
+  const onlineStatus=m.relay?.startsWith("Komunitas")?"Mining online · "+m.relay:"Mining online";
+  display((online?onlineStatus:"Mining lokal · reward sementara")+" · blok "+(parent.height+1));
   for(let n=0;n<32;){
    check();if(now()-t>=60n||performance.now()>=nextSync)break;
    const raw=concat(prefix,bytes(nonce,8)),begin=performance.now(),wallBegin=Date.now();
