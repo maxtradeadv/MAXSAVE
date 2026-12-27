@@ -1,0 +1,70 @@
+# Trial mobile dengan dua operator relay
+
+Gunakan dua gateway HTTPS dari operator yang berbeda dan origin HTTPS
+khusus untuk paket mobile. Minta izin kedua operator untuk akses trial
+dan jadwalkan gangguan hanya pada gateway staging A. Gunakan jaringan
+yang berbeda untuk perangkat mobile dan relay. Satu sesi dapat mengukur
+startup, perpindahan relay, resume, trafik dan pembacaan monitor.
+
+## Pemeriksaan sebelum sesi
+
+- Catat operator, fungsi tiap origin, dan waktu UTC. Konfirmasi bahwa
+  kedua origin adalah gateway yang dikelola operator tersebut.
+- Gateway menyediakan `/api/v2/status`, `/api/v2/blocks`, dan
+  `/api/v2/mempool`. Periksa genesis, tinggi dan tip, serta akses satu
+  blok sesuai panduan [relay komunitas](COMMUNITY_RELAYS.md).
+- Untuk setiap gateway, respons GET harus mengizinkan origin PWA melalui
+  `Access-Control-Allow-Origin`. OPTIONS untuk JSON POST harus memberi
+  respons 2xx, mengizinkan metode POST, header content-type dan origin
+  yang sama. Contoh pemeriksaan dari jaringan klien memakai variabel
+  `SITE`, `GATEWAY_A` dan `GATEWAY_B` yang berisi origin HTTPS.
+
+```sh
+for gateway in "$GATEWAY_A" "$GATEWAY_B"; do
+  curl -fsS --max-time 15 -D - -H "Origin: $SITE" "$gateway/api/v2/status"
+  curl -fsS --max-time 15 -D - -o /dev/null -X OPTIONS \
+    -H "Origin: $SITE" -H 'Access-Control-Request-Method: POST' \
+    -H 'Access-Control-Request-Headers: content-type' "$gateway/api/v2/blocks"
+done
+```
+
+Buat paket dengan [package-mesh.py](../research/mobile-miner/package-mesh.py)
+dan artefak build tepercaya. Beri satu label `--operator` per
+`--gateway` dan tambahkan `--telemetry` untuk origin yang melayani
+snapshot publik. Publikasikan paket pada origin trial yang memakai
+aturan `_headers` dari hasil build. Arahkan browser perangkat ke origin itu.
+
+## Satu sesi, tiga pengukuran
+
+1. Pada browser mobile, gunakan profil baru dan alamat publik wallet uji.
+   Catat browser, jenis jaringan, kondisi baterai, waktu ke hash pertama,
+   relay awal dan tinggi terverifikasi. Simpan ringkasan sesi.
+2. Biarkan hashing berjalan. Hentikan endpoint staging A dengan kesepakatan
+   operator. Catat waktu gangguan dan waktu saat hashing dilaporkan
+   online kembali lewat B. Periksa tinggi dan penambahan hash, lalu tutup
+   dan buka kembali paket ketika A masih mati. Catat relay pertama setelah
+   reload, waktu ke hash pertama dan tinggi terverifikasi. Aktifkan lagi
+   endpoint A setelah trial. Jika alat ukur browser mendukung, simpan byte
+   per origin untuk startup, perpindahan dan resume, serta tandai cache
+   dingin atau hangat. Catatan kondisi baterai satu sesi memberi konteks
+   pengujian.
+3. Jalankan monitor dari jaringan klien dengan dua URL telemetri. Pakai
+   label dari operator asli di langkah awal. Bila keduanya memuat laporan
+   yang sama, periksa bahwa identitas dihitung sekali. Catat waktu snapshot,
+   total sumber tersedia, identitas aktif dan konflik. Ringkasan otomatis
+   bersifat parsial dan H/s adalah angka yang dilaporkan perangkat.
+
+```sh
+node scripts/monitor_relays.mjs --hourly-cache --operators=operator_a,operator_b \
+  --min-operators=2 "$TELEMETRY_A" "$TELEMETRY_B"
+```
+
+## Pemeriksaan cloud sebelum relay kedua tersedia
+
+Coin dan Mobile backup memberi HTTP 200 untuk status dan genesis yang sama.
+Backup melaporkan tinggi 3.314, sequence 3.461 dan daftar `peers` kosong.
+Coin melaporkan 3.457 blok cache. Kedua rute menjawab HTTP 405 pada OPTIONS
+blok untuk origin staging baru. Monitor publik melayani satu snapshot
+dengan nol identitas aktif saat pengamatan. Hasil ini menunjukkan
+ketersediaan rute yang ada. Cakupannya masih satu infrastruktur dan
+belum menjadi bukti trial di dua operator.
