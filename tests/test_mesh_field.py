@@ -41,25 +41,37 @@ class FieldTrial(TestCase):
                     self.assertEqual(result["configured_https_hosts"], 1)
 
     def test_roadmap_register(self):
+        def expand(numbers):
+            ids = []
+            for group in numbers.split(","):
+                limits = list(map(int, group.split("–")))
+                ids.extend(range(limits[0], limits[-1]+1))
+            return ids
+
         doc = Path(__file__).resolve().parents[1] / "docs" / "NETWORK_ROADMAP.md"
-        section = doc.read_text(encoding="utf-8").split("## Register 70 pekerjaan\n")[1].split("\n## ")[0]
+        text = doc.read_text(encoding="utf-8")
+        section = text.split("## Register 70 pekerjaan\n")[1].split("\n## ")[0]
         rows = [line.strip("|").split("|") for line in section.splitlines()
                 if line.startswith("| ") and line[2].isdigit()]
         self.assertEqual([int(row[0]) for row in rows], list(range(1, 71)))
         for row in rows:
             self.assertEqual(len(row), 4)
             self.assertTrue(all(field.strip() for field in row))
-            self.assertIn(row[2].strip(), {"Kode", "Parsial", "Kajian", "Uji", "Terbuka"})
+            self.assertIn(row[2].strip(), {"Kode", "Tuntas", "Parsial", "Kajian", "Uji", "Terbuka"})
         summary = [line.strip("|").split("|") for line in section.splitlines()
                    if line.startswith("| ") and line.count("|") == 4 and line.split("|")[2].strip().isdigit()]
         self.assertEqual({item[0].strip() for item in summary}, {row[2].strip() for row in rows})
         for status, count, numbers in summary:
-            ids = []
-            for group in numbers.split(","):
-                limits = list(map(int, group.split("–")))
-                ids.extend(range(limits[0], limits[-1]+1))
+            ids = expand(numbers)
             self.assertEqual(len(ids), int(count))
             self.assertEqual(ids, [int(r[0]) for r in rows if r[2].strip() == status.strip()])
+        remaining = text.split("### Pekerjaan tersisa\n")[1].split("\n\nPengukuran")[0]
+        open_ids = [number for line in remaining.splitlines()
+                    if line.startswith("| ") and line[2].isdigit()
+                    for number in expand(line.split("|")[1])]
+        self.assertEqual(sorted(open_ids),
+                         [int(row[0]) for row in rows
+                          if row[2].strip() in {"Parsial", "Kajian", "Terbuka"}])
 
     def test_release_metrics_keep_only_aggregate_counts(self):
         events = ['[mesh] {"first_alignment_s": 2}', '[mesh] {"first_batch_s": 7}']
