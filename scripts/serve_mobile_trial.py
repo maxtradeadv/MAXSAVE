@@ -38,6 +38,33 @@ def prepare(directory, gateways):
     for gateway in gateways:
         command.extend(("--gateway", gateway, "--operator", "maxsave"))
     subprocess.run(command, check=True)
+    # A separate page skips the cached dashboard navigation while retaining
+    # the trial's own module URLs and security headers.
+    dashboard = (site / "index.html").read_text(encoding="utf8")
+    scripts = '<script type="module" src="online-miner.mjs"></script><script src="offline-register.js"></script>'
+    if scripts not in dashboard:
+        raise ValueError("Unexpected trial dashboard entry point")
+    (site / "safari-check.html").write_text(
+        dashboard.replace(scripts, '<script src="safari-check.js"></script>'), encoding="utf8")
+    (site / "safari-check.js").write_text("""var statusLine = document.getElementById("online-status");
+var startButton = document.getElementById("online-start");
+startButton.disabled = true;
+statusLine.textContent = "Memuat modul miner di Safari...";
+import("./online-miner.mjs?safari-check=1").then(function () {
+ if (!window.isSecureContext || !window.crypto || !window.crypto.subtle) {
+  statusLine.textContent = "Safari tidak menyediakan Web Crypto. Periksa HTTPS dan sertifikat.";
+  return;
+ }
+ if (typeof startButton.onclick !== "function") {
+  statusLine.textContent = "Modul termuat tanpa handler Start.";
+  return;
+ }
+ startButton.disabled = false;
+ statusLine.textContent = "Siap · modul miner termuat";
+}).catch(function (error) {
+ statusLine.textContent = "Gagal memuat modul miner · " + (error.message || String(error));
+});
+""", encoding="utf8")
     return site
 
 
@@ -60,7 +87,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def end_headers(self):
         path = urlsplit(self.path).path
-        if path == "/index.html":
+        if path in ("/index.html", "/safari-check.html"):
             path = "/"
         for route, headers in self.server.trial_headers.items():
             if path == route or route.endswith("/*") and path.startswith(route[:-1]):
