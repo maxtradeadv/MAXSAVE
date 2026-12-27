@@ -204,10 +204,10 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 46 | Multi-gateway persisten | Parsial | Paket menyimpan 1–4 URL tetap, riwayat lokal per genesis dan URL |
 | 47 | Pemilihan gateway | Parsial | Failover mengutamakan label operator berbeda bila tersedia lalu host berbeda yang tidak baru gagal, independensi operator belum terbukti |
 | 48 | Cache mobile | Parsial | Status lokal gateway selama 15 menit, tanpa menerima alamat dari penyimpanan |
-| 49 | Resume mobile | Parsial | Uji buka ulang, reset cursor dan pemeriksaan genesis per gateway, perlu uji perangkat |
+| 49 | Resume mobile | Parsial | Reset cursor dan pemeriksaan genesis per gateway diuji. [Safari iPhone](MOBILE_WAN_TRIAL.md#hasil-safari-iphone-12) mulai lagi setelah Stop dan relay menerima satu blok. Resume sesudah browser ditutup masih perlu bukti perangkat |
 | 50 | Baterai dan data | Parsial | Worker kedua dilepas saat hemat data atau baterai ≤30% tanpa pengisian, berhenti ≤20% bila API tersedia. Perlu ukur konsumsi nyata |
 | 51 | Lintas tab | Uji | Dua tab pada origin yang sama menguji penolakan tab kedua dan pengambilalihan setelah sesi lama selesai. CI mencakup Web Locks pada browser yang mendukung dan fallback BroadcastChannel. Penangguhan tab tetap bergantung platform |
-| 52 | Mobile tanpa Cloudflare | Parsial | [Chromium dan WASM asli](TRIAL_HISTORY.md) lulus startup serta reload dengan dua gateway HTTPS loopback bergantian gagal. [PR #276](TRIAL_HISTORY.md) menambah riwayat 3.386 frame dan pergantian saat mining. Perlu jaringan nyata dengan operator berbeda |
+| 52 | Mobile tanpa Cloudflare | Parsial | [Chromium dan WASM asli](TRIAL_HISTORY.md) lulus startup serta reload dengan dua gateway HTTPS loopback bergantian gagal. [PR #276](TRIAL_HISTORY.md) menambah riwayat 3.386 frame dan pergantian saat mining. [Safari iPhone](MOBILE_WAN_TRIAL.md#hasil-safari-iphone-12) menambah bukti hashing, perpindahan gateway dan penerimaan relay dalam satu tailnet. Bukti operator berbeda masih terbuka |
 | 53 | Telemetri terdistribusi | Parsial | Relay opt-in berbagi batas kirim 15 detik. monitor_relays.mjs mengambil hingga empat halaman publik otomatis, belum uji lintas operator |
 | 54 | Terpisah dari konsensus | Kode | desktop_telemetry dan mode independen |
 | 55 | Pseudonim | Kode | Identitas telemetry lokal |
