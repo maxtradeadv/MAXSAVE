@@ -100,3 +100,12 @@ Komunitas 1 adalah iMac dan Komunitas 2 adalah MacBook. Saat mining online
 sudah berjalan, putus hanya rute Serve :10000 milik gateway yang tampil.
 Biarkan Serve :443 untuk halaman Safari tetap aktif. Salin ringkasan
 saat gateway pertama masih terputus, lalu pulihkan rute trialnya.
+
+Sesi gangguan berikutnya berlangsung 84 detik dengan API siap 8.597 ms,
+158 hash, laju aktif 2,48 H/s dan tinggi terverifikasi 3.314. Ringkasan
+mencatat dua kali perpindahan gateway dengan alasan terakhir `Load failed`
+dan relay terakhir tersinkron `Komunitas`. Ini menunjukkan mekanisme
+perpindahan aktif dan sesi dapat sinkron lewat gateway komunitas. Penghitung
+bertambah saat gateway dipilih, sehingga angka dua tidak menyatakan dua
+pemulihan berhasil. Ringkasan ini tidak mengikat sinkronisasi ke arah
+perpindahan tertentu atau mengukur durasi pemulihan selama rute terputus.
