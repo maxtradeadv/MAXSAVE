@@ -109,3 +109,13 @@ perpindahan aktif dan sesi dapat sinkron lewat gateway komunitas. Penghitung
 bertambah saat gateway dipilih, sehingga angka dua tidak menyatakan dua
 pemulihan berhasil. Ringkasan ini tidak mengikat sinkronisasi ke arah
 perpindahan tertentu atau mengukur durasi pemulihan selama rute terputus.
+
+Setelah Stop dan Start kembali, sesi iPhone berikutnya berlangsung 88 detik.
+API siap dalam 4.056 ms dan miner menghasilkan 159 hash pada 2,54 H/s.
+Ringkasan melaporkan satu blok ditemukan, satu pengakuan penerimaan dari
+relay, tinggi terverifikasi lokal 3.315, satu retry koneksi dan satu
+perpindahan dengan alasan `Load failed`. Saldo masih ditandai sementara
+dan reward sesi pada chain aktif lokal tercatat nol. Bukti ini mencakup
+start ulang serta penerimaan relay dari perangkat fisik dalam tailnet.
+Label generik `Komunitas` belum mengidentifikasi relay dan data ini belum
+memastikan blok itu disertakan pada chain yang dilihat node lain.
