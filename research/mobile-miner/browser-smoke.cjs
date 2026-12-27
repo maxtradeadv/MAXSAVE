@@ -11,6 +11,43 @@ const server=http.createServer((req,res)=>{
  res.setHeader("Content-Type",mime[path.extname(p)]||"text/plain");
  fs.createReadStream(p).pipe(res);
 });
+
+async function checkTabHandover(page, origin, mode) {
+ const peer = await page.context().newPage();
+ try {
+  await Promise.all([page.goto(origin+"/checkpoint.html"), peer.goto(origin+"/checkpoint.html")]);
+  await page.evaluate(async mode => {
+   const {singleMiner} = await import("./worker-policy.mjs");
+   if (mode === "locks" && !navigator.locks?.request) throw Error("Web Locks unavailable");
+   const hold = new Promise(resolve => {window.releaseTrialOwner = resolve;});
+   await new Promise((resolve, reject) => {
+    window.trialOwner = singleMiner(mode === "locks" ? navigator.locks : null, async () => {
+     resolve();
+     await hold;
+    });
+    window.trialOwner.catch(reject);
+   });
+  }, mode);
+  const tryPeer = () => peer.evaluate(async mode => {
+   const {singleMiner} = await import("./worker-policy.mjs");
+   try {
+    return await singleMiner(mode === "locks" ? navigator.locks : null, () => "acquired");
+   } catch (error) {
+    if (error.message.includes("tab lain")) return "busy";
+    throw error;
+   }
+  }, mode);
+  assert.equal(await tryPeer(), "busy");
+  await page.evaluate(async () => {
+   window.releaseTrialOwner();
+   await window.trialOwner;
+  });
+  assert.equal(await tryPeer(), "acquired");
+ } finally {
+  await peer.close();
+ }
+}
+
 (async()=>{
  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
  try{
@@ -19,9 +56,17 @@ const server=http.createServer((req,res)=>{
    const browser=await type.launch({headless:true});
    let releaseBlock;
    try{
-    const page=await browser.newPage({viewport:{width:390,height:844}});
+    const context=await browser.newContext({viewport:{width:390,height:844}});
+    const page=await context.newPage();
     await require("./checkpoint-browser.cjs")(page,"http://127.0.0.1:"+server.address().port);
     console.log(type.name(),"PASS per-relay checkpoint after reload");
+    const origin = "http://127.0.0.1:"+server.address().port;
+    if(type===chromium || await page.evaluate(()=>Boolean(navigator.locks?.request))){
+     await checkTabHandover(page, origin, "locks");
+     console.log(type.name(), "PASS Web Locks tab handover");
+    }
+    await checkTabHandover(page, origin, "broadcast");
+    console.log(type.name(), "PASS BroadcastChannel tab handover");
     if(type===firefox)continue;
     await page.goto("http://127.0.0.1:"+server.address().port);
     assert.equal(await page.locator("#status").textContent(),"Siap");

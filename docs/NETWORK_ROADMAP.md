@@ -144,8 +144,8 @@ dan MacBook. Jumlah ini menunjukkan jenis bukti yang tersedia.
 | Status | Jumlah | Nomor |
 |---|---:|---|
 | Kode | 44 | 1–8, 10–39, 41, 43, 54–56, 64 |
-| Parsial | 14 | 42, 45–53, 57–59, 67 |
-| Uji | 11 | 9, 40, 60–63, 65, 66, 68–70 |
+| Parsial | 13 | 42, 45–50, 52–53, 57–59, 67 |
+| Uji | 12 | 9, 40, 51, 60–63, 65, 66, 68–70 |
 | Kajian | 1 | 44 |
 
 
@@ -197,7 +197,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 39 | Audit latar | Kode | rolling_audit dan restart MacBook |
 | 40 | Pruning | Uji | [Simulasi 7/30 hari](ABC_FIELD.md#simulasi-durability-7-dan-30-hari) mempertahankan cache 10.000 bukti terbaru, outbox dan jurnal setelah tiga jadwal terhalang penulis aktif |
 | 41 | Rollback | Kode | Guard eksternal memeriksa checkpoint sebelum replikasi selama volume tetap utuh |
-| 42 | Listrik mati | Parsial | Uji crash proses pada guard serta pemangkasan jurnal dan cache, belum uji daya fisik |
+| 42 | Listrik mati | Parsial | Uji crash proses pada guard, jurnal dan cache. [Uji daya fisik iMac](TRIAL_HISTORY.md) lulus pada SQLite sintetis. Jalur jurnal produksi masih terbuka |
 | 43 | Replika arsip | Kode | watch-replica dan uji RandomX dua proses melalui loopback |
 | 44 | State commitment | Kajian | Vektor Python dan browser di luar konsensus |
 | 45 | WebRTC | Parsial | Audit manual 1–8 blok berurutan via RTCDataChannel, tanpa impor ke chain aktif |
@@ -206,7 +206,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 48 | Cache mobile | Parsial | Status lokal gateway selama 15 menit, tanpa menerima alamat dari penyimpanan |
 | 49 | Resume mobile | Parsial | Uji buka ulang, reset cursor dan pemeriksaan genesis per gateway, perlu uji perangkat |
 | 50 | Baterai dan data | Parsial | Worker kedua dilepas saat hemat data atau baterai ≤30% tanpa pengisian, berhenti ≤20% bila API tersedia. Perlu ukur konsumsi nyata |
-| 51 | Lintas tab | Parsial | Web Locks atau koordinasi BroadcastChannel. Pemeriksaan generasi lokal saat tab kembali bila tersedia. BroadcastChannel saja masih terbatas |
+| 51 | Lintas tab | Uji | Dua tab pada origin yang sama menguji penolakan tab kedua dan pengambilalihan setelah sesi lama selesai. CI mencakup Web Locks pada browser yang mendukung dan fallback BroadcastChannel. Penangguhan tab tetap bergantung platform |
 | 52 | Mobile tanpa Cloudflare | Parsial | [Chromium dan WASM asli](TRIAL_HISTORY.md) lulus startup serta reload dengan dua gateway HTTPS loopback bergantian gagal. [PR #276](TRIAL_HISTORY.md) menambah riwayat 3.386 frame dan pergantian saat mining. Perlu jaringan nyata dengan operator berbeda |
 | 53 | Telemetri terdistribusi | Parsial | Relay opt-in berbagi batas kirim 15 detik. monitor_relays.mjs mengambil hingga empat halaman publik otomatis, belum uji lintas operator |
 | 54 | Terpisah dari konsensus | Kode | desktop_telemetry dan mode independen |
@@ -370,7 +370,7 @@ juga belum berarti siap produksi.
 | 42, 66, 67 | Pemutusan daya pada media uji dan interupsi setiap penulis data. Retensi dan salinan sudah diperiksa pada simulasi. |
 | 44 | Kajian state commitment terpisah sesuai PEER_RESILIENCE.md. Tidak ada perubahan konsensus. |
 | 45–49 | Evaluasi sinkronisasi WebRTC, persistensi direktori gateway, keragaman operator, cache dan resume di perangkat nyata. |
-| 50–52 | Ukur baterai, trafik, koordinasi tab dan operasi paket mandiri lintas dua origin komunitas. |
+| 50–52 | Ukur baterai, trafik dan operasi paket mandiri lintas dua origin komunitas. Uji penangguhan tab jika cakupan perangkat membutuhkannya. |
 | 53, 57–59 | Uji agregasi lokal lintas operator, kualitas data, privasi dan monitor mandiri. Pisahkan laporan H/s dari kerja terverifikasi. |
 | 68–69 | Ukur trafik startup dan sinkronisasi penuh per miner serta biaya layanan gratis. |
 
