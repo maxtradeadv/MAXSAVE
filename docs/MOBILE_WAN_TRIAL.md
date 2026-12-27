@@ -68,3 +68,15 @@ blok untuk origin staging baru. Monitor publik melayani satu snapshot
 dengan nol identitas aktif saat pengamatan. Hasil ini menunjukkan
 ketersediaan rute yang ada. Cakupannya masih satu infrastruktur dan
 belum menjadi bukti trial di dua operator.
+
+## Jalur privat MacBook dan iMac
+
+Safari iPhone 12 membaca kedua relay dengan genesis dan tip yang sama,
+tinggi 3.314 dan sequence 3.461. Daemon kedua relay menjawab status HTTP 200
+tanpa header CORS dan OPTIONS HTTP 501. Untuk trial dua perangkat di
+tailnet, gunakan `scripts/mobile_cors_proxy.py` pada masing-masing relay.
+Adapter memakai port loopback 18450 dan hanya mengizinkan satu origin PWA.
+Arahkan ke 18444 pada iMac dan 18449 pada MacBook. Gunakan port Serve
+tambahan yang kosong dan pertahankan pemetaan Serve relay lama. Uji dari
+Safari setelah kedua adapter mengembalikan preflight 204 dengan origin
+yang sama. Matikan adapter dan rute Serve tambahannya setelah trial.
