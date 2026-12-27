@@ -80,3 +80,23 @@ Arahkan ke 18444 pada iMac dan 18449 pada MacBook. Gunakan port Serve
 tambahan yang kosong dan pertahankan pemetaan Serve relay lama. Uji dari
 Safari setelah kedua adapter mengembalikan preflight 204 dengan origin
 yang sama. Matikan adapter dan rute Serve tambahannya setelah trial.
+
+
+### Hasil Safari iPhone 12
+
+Pada 27 Desember 2026, Safari membaca dua relay milik operator yang sama.
+Keduanya menjawab OPTIONS dengan HTTP 204 dan mengizinkan origin trial.
+Pada sesi foreground dengan jurnal aktif, Safari melaporkan tinggi 3.314
+dan cursor 3.461. Pada dua sesi, API siap dalam 3,675 dan 4,830 detik.
+Miner mencatat 88 dan 242 hash dengan laju aktif rata-rata 1,66 dan
+2,66 H/s. Keduanya selesai tanpa retry koneksi atau error. Ringkasan
+mencatat nol perpindahan relay dan belum menunjukkan ke mana setiap
+permintaan diarahkan saat gangguan, sehingga failover Safari tetap terbuka.
+
+Paket berikutnya memperlihatkan Komunitas 1 untuk gateway pertama dan
+Komunitas 2 untuk gateway kedua, baik selama mining online maupun di
+ringkasan sesi. Dalam launcher trial, urutan iMac lalu MacBook berarti
+Komunitas 1 adalah iMac dan Komunitas 2 adalah MacBook. Saat mining online
+sudah berjalan, putus hanya rute Serve :10000 milik gateway yang tampil.
+Biarkan Serve :443 untuk halaman Safari tetap aktif. Salin ringkasan
+saat gateway pertama masih terputus, lalu pulihkan rute trialnya.

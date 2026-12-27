@@ -4,6 +4,13 @@ import {decode,hex,sha} from "./header-chain.mjs";
 const GATEWAY_OPERATORS = [];
 export const GATEWAY_BASES = ["/api/v2/"];
 
+export function relayLabel(base, bases=GATEWAY_BASES) {
+ if(base==="/api/v2/")return "Coin";
+ if(base==="/backup/api/v2/")return "Cadangan";
+ const index=bases.indexOf(base);
+ return index<0?"Komunitas":"Komunitas "+(index+1);
+}
+
 export function gatewayBases(values) {
  if (!Array.isArray(values) || values.length < 1 || values.length > 4) {
   throw new Error("Configure one to four mobile gateways");
