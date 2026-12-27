@@ -27,6 +27,29 @@ test("same timestamp different wallet excludes identity",async()=>{
  assert.equal(result.conflictingIdentities,1);
  assert.equal(result.observedIdentities,0);
 });
+test("wallet filter stays local and cannot hide a conflicting or newer report",async()=>{
+ const wallet="a".repeat(64),other="b".repeat(64);
+ const signed=(pub,stamp)=>signReport(key,2000,stamp,globalThis.crypto,"Other",pub);
+ const mine=await signed(wallet,900);
+ const conflict=await signed(other,900);
+ const newer=await signed(other,901);
+ const requests=[];
+ const read=async reports=>collect(urls.slice(0,reports.length),async (url,options)=>{
+  requests.push({url,options});
+  return Response.json({...page,reports:[reports.shift()]});
+ },1000,{localWallet:wallet});
+ const one=await read([mine,mine]);
+ assert.equal(one.scope,"sampled-wallet");
+ assert.equal(one.activeIdentities,1);
+ assert.equal(one.activeMilliHs,"2000");
+ assert.equal((await read([mine,conflict])).conflictingIdentities,1);
+ assert.equal((await read([mine,conflict])).activeIdentities,0);
+ assert.equal((await read([mine,newer])).activeIdentities,0);
+ assert.ok(requests.every(({url,options})=>url.endsWith("/snapshot?limit=20")&&
+   !url.includes(wallet)&&!options.body&&!options.headers));
+ assert.ok(!JSON.stringify(one).includes(wallet));
+ await assert.rejects(collect(urls,assert.fail,1000,{localWallet:"invalid"}),/policy/);
+});
 test("reject private queries, oversized pages and unavailable sources",async()=>{
  await assert.rejects(collect([urls[0]+"?wallet=a"]));
  await assert.rejects(collect([urls[0],urls[0]]));

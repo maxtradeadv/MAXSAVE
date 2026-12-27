@@ -213,7 +213,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 55 | Pseudonim | Kode | Identitas telemetry lokal |
 | 56 | Retensi | Kode | public-telemetry-edge.test.mjs |
 | 57 | Laporan palsu | Parsial | Laporan valid terbaru per identitas per halaman, konflik pada waktu sama dikeluarkan. H/s tetap dilaporkan miner |
-| 58 | Korelasi IP | Parsial | Pencarian wallet dan identitas hanya ke rute pertama per layanan. Operator masih melihat IP dan alamat yang dicari |
+| 58 | Korelasi IP | Parsial | [CLI monitor](ABC_FIELD.md) menyaring snapshot publik secara lokal tanpa mengirim alamat wallet. Monitor web masih memakai pencarian pada rute pertama. Relay tetap melihat IP koneksi |
 | 59 | Monitor mandiri | Parsial | Statistik dan grafik publik memakai batas waktu per gateway dan fallback setelah validasi. Perlu uji operator nyata |
 | 60 | Tiga layanan mati | Uji | verify_mesh_startup --peer-only, socket Python dibatasi ke port uji lokal, satu atau dua peer aktif |
 | 61 | Miner baru | Uji | Jurnal kosong, ukur waktu dari launcher sampai batch pertama di OFFLINE_RECOVERY.md |
