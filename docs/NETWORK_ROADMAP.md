@@ -144,8 +144,8 @@ dan MacBook. Jumlah ini menunjukkan jenis bukti yang tersedia.
 | Status | Jumlah | Nomor |
 |---|---:|---|
 | Kode | 44 | 1–8, 10–39, 41, 43, 54–56, 64 |
-| Parsial | 13 | 42, 45–50, 52–53, 57–59, 67 |
-| Uji | 12 | 9, 40, 51, 60–63, 65, 66, 68–70 |
+| Parsial | 9 | 42, 45, 47, 50, 52–53, 58–59, 67 |
+| Uji | 16 | 9, 40, 46, 48–49, 51, 57, 60–63, 65, 66, 68–70 |
 | Kajian | 1 | 44 |
 
 
@@ -201,10 +201,10 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 43 | Replika arsip | Kode | watch-replica dan uji RandomX dua proses melalui loopback |
 | 44 | State commitment | Kajian | Vektor Python dan browser di luar konsensus |
 | 45 | WebRTC | Parsial | Audit manual 1–8 blok berurutan via RTCDataChannel, tanpa impor ke chain aktif |
-| 46 | Multi-gateway persisten | Parsial | Paket menyimpan 1–4 URL tetap, riwayat lokal per genesis dan URL |
+| 46 | Multi-gateway persisten | Uji | Paket memuat 1–4 URL tetap. WebKit membuka tab baru dan memilih gateway cadangan yang berhasil pada sesi sebelumnya |
 | 47 | Pemilihan gateway | Parsial | Failover mengutamakan label operator berbeda bila tersedia lalu host berbeda yang tidak baru gagal, independensi operator belum terbukti |
-| 48 | Cache mobile | Parsial | Status lokal gateway selama 15 menit, tanpa menerima alamat dari penyimpanan |
-| 49 | Resume mobile | Parsial | Reset cursor dan pemeriksaan genesis per gateway diuji. [Safari iPhone](MOBILE_WAN_TRIAL.md#hasil-safari-iphone-12) mulai lagi setelah Stop dan relay menerima satu blok. Resume sesudah browser ditutup masih perlu bukti perangkat |
+| 48 | Cache mobile | Uji | Riwayat gateway lokal 15 menit, dibatasi pada daftar URL paket. WebKit memakai kembali checkpoint gateway cadangan |
+| 49 | Resume mobile | Uji | WebKit menutup tab, membuka tab baru pada profil yang sama, dan melanjutkan hashing di tinggi 3.240 setelah cek batas checkpoint dengan replay nol frame. [Safari iPhone](MOBILE_WAN_TRIAL.md#hasil-safari-iphone-12) juga lulus Stop/Start dan penerimaan relay |
 | 50 | Baterai dan data | Parsial | Worker kedua dilepas saat hemat data atau baterai ≤30% tanpa pengisian, berhenti ≤20% bila API tersedia. Perlu ukur konsumsi nyata |
 | 51 | Lintas tab | Uji | Dua tab pada origin yang sama menguji penolakan tab kedua dan pengambilalihan setelah sesi lama selesai. CI mencakup Web Locks pada browser yang mendukung dan fallback BroadcastChannel. Penangguhan tab tetap bergantung platform |
 | 52 | Mobile tanpa Cloudflare | Parsial | [Chromium dan WASM asli](TRIAL_HISTORY.md) lulus startup serta reload dengan dua gateway HTTPS loopback bergantian gagal. [PR #276](TRIAL_HISTORY.md) menambah riwayat 3.386 frame dan pergantian saat mining. [Safari iPhone](MOBILE_WAN_TRIAL.md#hasil-safari-iphone-12) menambah bukti hashing, perpindahan gateway dan penerimaan relay dalam satu tailnet. Bukti operator berbeda masih terbuka |
@@ -212,7 +212,7 @@ mengacu ke tests/test_NAMA.py. Tidak ada klaim kebal Sybil atau eclipse.
 | 54 | Terpisah dari konsensus | Kode | desktop_telemetry dan mode independen |
 | 55 | Pseudonim | Kode | Identitas telemetry lokal |
 | 56 | Retensi | Kode | public-telemetry-edge.test.mjs |
-| 57 | Laporan palsu | Parsial | Laporan valid terbaru per identitas per halaman, konflik pada waktu sama dikeluarkan. H/s tetap dilaporkan miner |
+| 57 | Laporan palsu | Uji | Fixture lintas label menguji tanda tangan yang diubah, konflik pada waktu sama, deduplikasi, ambang H/s dan jumlah operator yang mengamati laporan. H/s tetap dilaporkan miner |
 | 58 | Korelasi IP | Parsial | [CLI monitor](ABC_FIELD.md) menyaring snapshot publik secara lokal tanpa mengirim alamat wallet. Monitor web masih memakai pencarian pada rute pertama. Relay tetap melihat IP koneksi |
 | 59 | Monitor mandiri | Parsial | Statistik dan grafik publik memakai batas waktu per gateway dan fallback setelah validasi. Perlu uji operator nyata |
 | 60 | Tiga layanan mati | Uji | verify_mesh_startup --peer-only, socket Python dibatasi ke port uji lokal, satu atau dua peer aktif |

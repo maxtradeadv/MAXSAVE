@@ -119,3 +119,15 @@ dan reward sesi pada chain aktif lokal tercatat nol. Bukti ini mencakup
 start ulang serta penerimaan relay dari perangkat fisik dalam tailnet.
 Label generik `Komunitas` belum mengidentifikasi relay dan data ini belum
 memastikan blok itu disertakan pada chain yang dilihat node lain.
+
+
+### Resume WebKit dalam simulasi HTTPS
+
+CI memakai WebKit dengan viewport mobile, dua gateway loopback dan
+artefak RandomX WASM. Skenario mulai di gateway A pada tinggi 3.240,
+kemudian menutup tab. Saat A tidak melayani blok, tab berikutnya beralih
+ke B. Setelah tab itu ditutup, tab baru pada profil yang sama memilih B
+sejak awal, memeriksa batas checkpoint, dan kembali hashing. Tes
+mensyaratkan replay nol frame dan kurang dari 64 KiB total isi respons
+blok yang berhasil selama resume. Angka itu terbatas pada respons blok
+di fixture, di luar aset web, overhead jaringan, dan konsumsi baterai.
