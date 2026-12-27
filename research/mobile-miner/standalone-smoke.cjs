@@ -1,5 +1,5 @@
 // Real browser and WASM, isolated HTTPS fixtures. No real wallet or public relay.
-const {chromium}=require("playwright");
+const {chromium,webkit}=require("playwright");
 const assert=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path"),os=require("node:os");
 const https=require("node:https"),{execFileSync}=require("node:child_process");
@@ -19,6 +19,7 @@ async function readAudit(key){
 async function run(){
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"msv-standalone-")),root=path.join(tmp,"site");
  const servers=[],requests=[],blocked=[];
+ let blockResponseBytes=0;
  let mode="empty",journal=[],echo=null;
  let browser,site,failed=0,wasm=false;
  try{
@@ -62,7 +63,9 @@ async function run(){
     if(i===failed)return json({},410);
     const after=Number(url.searchParams.get("after"));
     const rows=mode==="history"?journal:echo?[echo]:[];
-    return json({blocks:rows.slice(after,after+8)});
+    const blocks=rows.slice(after,after+8);
+    blockResponseBytes+=Buffer.byteLength(JSON.stringify({blocks}));
+    return json({blocks});
    }
    if(url.pathname==="/api/v2/mempool")return json({genesis,packages:[]});
    json({},404);
@@ -184,6 +187,50 @@ async function run(){
     throw e;
    }finally{await trial.close();}
   }
+  await browser.close();
+  browser=await webkit.launch();
+  const safari=await browser.newContext({ignoreHTTPSErrors:true,serviceWorkers:"block",
+   viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await safari.route("**/*",route=>{
+   if([site,...gateways].includes(new URL(route.request().url()).origin))return route.continue();
+   blocked.push("outside trial");
+   return route.abort();
+  });
+  mode="history";
+  journal=release.backupOrder.map(row);
+  const boundary="/api/v2/blocks?after="+(journal.length-1);
+  for(const [stage,active] of [["initial",0],["failover",1],["reopen",1]]){
+   failed=stage==="initial"?-1:0;
+   requests.length=0;
+   blockResponseBytes=0;
+   const trial=await safari.newPage();
+   trial.on("dialog",d=>d.accept());
+   try{
+    await trial.goto(site);
+    await trial.fill("#online-address","a".repeat(64));
+    await trial.click("#online-start");
+    await trial.waitForFunction(expected=>Number(document.querySelector("#hashes").textContent)>0&&
+     Number(document.querySelector("#online-height").textContent)>=3240&&
+     document.querySelector("#online-status").textContent.includes(expected),
+     "Mining online · Komunitas "+(active+1),{timeout:90000});
+    await trial.click("#online-stop");
+    const reads=requests.filter(([,method,url])=>method==="GET"&&url.startsWith("/api/v2/blocks?"));
+    assert.ok(reads.some(([i,,url])=>i===active&&url===boundary));
+    if(stage==="failover")assert.equal(reads[0]?.[0],0);
+    if(stage==="reopen"){
+     assert.equal(reads[0]?.[0],1);
+     assert.ok(reads.every(([i])=>i===1),"Reopen tried the unavailable primary journal");
+     assert.match(await trial.textContent("#summary-text"),/Replay: .* · 0 frame/);
+     assert.ok(blockResponseBytes<65536,"Resume downloaded more than the checkpoint boundary");
+     console.log("::notice::WebKit reopened on gateway B at height 3240, zero replay, "+
+       blockResponseBytes+" bytes of successful block responses");
+    }
+   }catch(error){
+    console.error("::error::WebKit "+stage+" "+await trial.textContent("#online-status")+" "+JSON.stringify(requests.slice(-5)));
+    throw error;
+   }finally{await trial.close();}
+  }
+  assert.deepEqual(blocked,[]);
  }finally{
   await browser?.close();
   for(const server of servers)server.close();

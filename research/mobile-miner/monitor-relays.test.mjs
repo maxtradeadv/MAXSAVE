@@ -27,6 +27,24 @@ test("same timestamp different wallet excludes identity",async()=>{
  assert.equal(result.conflictingIdentities,1);
  assert.equal(result.observedIdentities,0);
 });
+test("unsigned changes cannot replace valid samples or count as operator agreement",async()=>{
+ const stamp=await signReport(key,2800,901);
+ const tampered={...stamp,report:{...stamp.report,rate_milli_hs:1}};
+ const peers=[[first],[tampered],[first]];
+ const result=await collect(urls.slice(0,3),async url=>{
+  const index=urls.findIndex(base=>url.startsWith(base+"/"));
+  return Response.json({...page,reports:peers[index]});
+ },1000,{operators:["a","b","c"],minOperators:2,maxMilliHs:2500});
+ assert.equal(result.rejectedReports,1);
+ assert.equal(result.activeMilliHs,"2000");
+ assert.equal(result.screening.milliHs,"2000");
+ assert.equal(result.conflictingIdentities,0);
+ const thin=await collect(urls.slice(0,2),async url=>Response.json(
+  {...page,reports:url.startsWith(urls[0]+"/")?[first]:[tampered]}),1000,
+  {operators:["a","b"],minOperators:2});
+ assert.equal(thin.screening.identities,0);
+ assert.equal(thin.screening.insufficientOperators,1);
+});
 test("wallet filter stays local and cannot hide a conflicting or newer report",async()=>{
  const wallet="a".repeat(64),other="b".repeat(64);
  const signed=(pub,stamp)=>signReport(key,2000,stamp,globalThis.crypto,"Other",pub);
