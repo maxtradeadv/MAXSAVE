@@ -144,10 +144,8 @@ dan MacBook. Jumlah ini menunjukkan jenis bukti yang tersedia.
 | Status | Jumlah | Nomor |
 |---|---:|---|
 | Kode | 44 | 1–8, 10–39, 41, 43, 54–56, 64 |
-| Tuntas | 12 | 42, 45–50, 52–53, 57–59 |
-| Parsial | 1 | 67 |
+| Tuntas | 14 | 42, 44–50, 52–53, 57–59, 67 |
 | Uji | 12 | 9, 40, 51, 60–63, 65, 66, 68–70 |
-| Kajian | 1 | 44 |
 
 
 Kode berarti jalur tersedia dalam lingkup yang disebut. Tuntas berarti
@@ -200,7 +198,7 @@ dan Kajian. Lokasi uji Python mengacu ke tests/test_NAMA.py.
 | 41 | Rollback | Kode | Guard eksternal memeriksa checkpoint sebelum replikasi selama volume tetap utuh |
 | 42 | Listrik mati | Tuntas | [Pemadaman fisik iMac](TRIAL_HISTORY.md) dengan database SQLite uji mempertahankan transaksi yang sudah commit dan membatalkan transaksi terbuka. [Pemulihan salinan jurnal](ABC_FIELD.md) diuji terpisah |
 | 43 | Replika arsip | Kode | watch-replica dan uji RandomX dua proses melalui loopback |
-| 44 | State commitment | Kajian | Vektor Python dan browser di luar konsensus |
+| 44 | State commitment | Tuntas | [Kajian selesai](PEER_RESILIENCE.md#study-decision). Vektor Python dan browser cocok. Pembanding tetap di luar konsensus |
 | 45 | WebRTC | Tuntas | Audit manual via RTCDataChannel diuji di dua halaman browser pada satu host untuk satu dan dua blok, dengan verifikasi terisolasi dan tanpa mengimpor blok ke chain aktif. CI [PR #282](https://github.com/maxtradeadv/MAXSAVE/pull/282) |
 | 46 | Multi-gateway persisten | Tuntas | Paket memuat 1–4 URL tetap. WebKit membuka tab baru dan memilih gateway cadangan yang berhasil pada sesi sebelumnya |
 | 47 | Pemilihan gateway | Tuntas | WebKit membuktikan perpindahan setelah kegagalan gateway. Safari iPhone mencatat perpindahan pada trial iMac–MacBook. Dua relay diperlakukan sebagai peran berbeda dalam trial satu tailnet. [Bukti](MOBILE_WAN_TRIAL.md#hasil-safari-iphone-12) |
@@ -223,7 +221,7 @@ dan Kajian. Lokasi uji Python mengacu ke tests/test_NAMA.py.
 | 64 | Isolasi | Kode | Deteksi kehilangan jalur dan pemicu pencarian ulang di mesh desktop |
 | 65 | Partisi | Uji | Simulasi pemulihan cabang menurut kerja setelah partisi |
 | 66 | Korupsi | Uji | ledger_snapshot, miner_progress dan rolling_exchange |
-| 67 | Mati saat simpan | Parsial | Crash guard, publikasi, pemangkasan, cache bootstrap dan transaksi progres, kandidat serta bukti audit diuji, belum semua penulis |
+| 67 | Mati saat simpan | Tuntas | Uji interupsi mencakup publikasi salinan, guard, cache dan audit serta commit jurnal, outbox, cursor, prefix dan pengakuan pengiriman. Lihat test_journal_writer_crash.py |
 | 68 | Startup massal | Uji | Simulasi antrean FIFO selama 60 detik dan 24 jam, lihat OFFLINE_RECOVERY.md |
 | 69 | 10 ribu sampai sejuta | Uji | relay_simulation dan startup_capacity, tanpa beban jaringan nyata |
 | 70 | Pertumbuhan | Uji | [Simulasi 7/30 hari](ABC_FIELD.md#simulasi-durability-7-dan-30-hari) berakhir di 10.081 dan 43.201 baris jurnal. Cache akhir sama pada beban uji |
@@ -361,10 +359,7 @@ installer, jaringan WAN, sesi operator lain atau waktu audit sampai selesai.
 
 ### Pekerjaan tersisa
 
-| Butir | Bukti atau pekerjaan yang masih diperlukan |
-|---|---|
-| 67 | Lengkapi uji interupsi untuk penulis data yang belum tercakup. |
-| 44 | Kajian state commitment terpisah sesuai PEER_RESILIENCE.md. |
+Register selesai dalam lingkup yang tercatat pada setiap item.
 
 Pengukuran lokal Linux x86-64, satu thread, basis 866dc79, tinggi 3.240
 dan 3.386 frame. Satu pengulangan per mode dengan pemeriksaan tanda audit.

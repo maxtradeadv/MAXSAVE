@@ -76,3 +76,13 @@ Before activation require matching Python and browser vectors across reorgs,
 malformed and oversized snapshot rejection, CPU/RAM measurements on low-end
 devices, migration and rollback plans, and separate consensus review. No
 commitment or activation height is introduced in this change.
+
+
+### Study decision
+
+Retain the off-chain comparison for reconciliation of locally validated
+states. The Python rolling audit and browser validator agree on the height
+60 fixture. The check includes the network anchor, tip and serialized
+ledger state. Keep the signed release checkpoints and historical replay as
+the release workflow. Header or block changes belong in a separate proposal
+with the compatibility and review criteria above.
