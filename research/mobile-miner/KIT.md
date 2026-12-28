@@ -15,6 +15,19 @@ Mobile yang sudah diperiksa. Workflow Mobile menghasilkan aset tersebut
 dari upstream yang dipin dan menjalankan tes browser sebelum publish.
 Gunakan artefak build rilis tepercaya.
 
+Untuk rilis yang baru dipasang, [run 52298888234](https://github.com/maxtradeadv/MAXSAVE/actions/runs/52298888234)
+membangun commit `1accb24`. Selama artefaknya tersedia, unduh dengan
+GitHub CLI yang memiliki akses ke repo.
+
+```sh
+gh run download 52298888234 --repo maxtradeadv/MAXSAVE \
+  --name maxsave-mobile-benchmark --dir ./mobile-preview
+```
+
+Artefak workflow bertahan tiga hari. Jika kedaluwarsa, pakai salinan
+rilis yang sudah disimpan atau jalankan ulang langkah build Mobile untuk
+commit yang diperiksa.
+
 ```sh
 python3 research/mobile-miner/package-mesh.py \
   --compiled ./mobile-preview --output ./mobile-kit-site \
