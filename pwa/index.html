@@ -45,7 +45,7 @@
         <h1 id="hero-title" data-message="title">Koin untuk<br>semua<span>.</span></h1>
         <p data-message="intro">MAXSAVE berangkat dari gagasan bahwa koin adalah anugerah. Setiap orang seharusnya punya kesempatan untuk mendapatkannya, termasuk mereka yang hanya punya komputer biasa.</p>
         <a class="jump" href="#prepare" data-message="start">Mulai MAXSAVE</a>
-        <p><a href="https://mobile.maxsave.workers.dev/" data-message="mobileMining">Mining Mobile</a> · <a href="https://mobile.maxsave.workers.dev/monitor/" data-message="miningMonitor">Monitor Mining</a> · <a href="#exchange-kit" translate="no">Exchange Kit</a></p>
+        <p><a href="https://mobile.maxsave.workers.dev/" data-message="mobileMining">Mining Mobile</a> · <a href="https://mobile.maxsave.workers.dev/monitor/" data-message="miningMonitor">Monitor Mining</a> · <a href="#mobile-mining-kit" translate="no">Mining Mobile Kit</a> · <a href="#exchange-kit" translate="no">Exchange Kit</a></p>
       </div>
       <img class="coin" src="./coin.png" width="512" height="512" alt="Logo MAXSAVE berbentuk koin emas dengan huruf M" data-message-alt="coinLogo">
     </section>
@@ -158,18 +158,31 @@ if ((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -eq '016fbeaf260eb76a8
     </section>
     <section id="step-5">
       <h2>5. <span data-message="mobileMining">Mining Mobile</span></h2>
-      <p data-message="phoneInfo">Masukkan alamat mining publik 64 karakter lalu tekan START MINING. Biarkan halaman terlihat. Sinkronisasi awal bisa lama. Hentikan jika perangkat panas. Jangan masukkan kunci privat.</p>
+      <p data-message="phoneInfo">Masukkan alamat mining publik 64 karakter hex huruf kecil, lalu tekan START MINING. Mining berhenti saat halaman tersembunyi. Tekan Start lagi saat kembali. Hentikan jika perangkat panas. Jangan masukkan kunci privat.</p>
       <a class="jump" href="https://mobile.maxsave.workers.dev/" data-message="mobileMining">Mining Mobile</a>
+      <a class="jump" href="#mobile-mining-kit" translate="no">Mining Mobile Kit</a>
     </section>
     <section id="step-6">
       <h2>6. <span data-message="miningMonitor">Monitor Mining</span></h2>
       <p data-message="monitorInfo">Masukkan alamat mining yang sama untuk melihat blok, reward, serta hashrate total dan per perangkat selama 72 jam. Aktif berarti ada laporan dalam 76 menit terakhir. Jam kosong ditampilkan nol.</p>
       <a class="jump" href="https://mobile.maxsave.workers.dev/monitor/" data-message="miningMonitor">Monitor Mining</a>
+      <p data-message="monitorLocalInfo">Filter lokal menyaring perangkat dari sampel publik tanpa mengirim alamat wallet yang dicari ke relay. Riwayat wallet tersedia di monitor standar.</p>
+      <a class="jump" href="https://mobile.maxsave.workers.dev/monitor/#wallet-local" data-message="monitorLocalLink">Monitor dengan filter lokal</a>
+    </section>
+    <section id="mobile-mining-kit">
+      <h2>7. <bdi translate="no">MAXSAVE Mining Mobile Kit</bdi></h2>
+      <p data-message="mobileKitIntro">Pengembang pihak ketiga dapat memasang miner dan monitor sebagai PWA di origin HTTPS sendiri. Pengguna menekan Start untuk mulai mining dan menggunakan alamat publik wallet mereka.</p>
+      <p data-message="mobileKitSetup">Gunakan artefak build Mobile yang sudah diuji, siapkan gateway API v2 yang mengizinkan origin PWA melalui CORS, lalu ganti contoh gateway dalam perintah ini. Sajikan hasil paket di root HTTPS dengan aturan header dari paket.</p>
+      <div class="code"><pre dir="ltr" translate="no"><code id="mobile-kit-package">.venv/bin/python research/mobile-miner/package-mesh.py --compiled ./mobile-preview --output ./mobile-kit-site --gateway https://relay-a.example --operator tim_a --gateway https://relay-b.example --operator tim_b --session-mib 64</code></pre><button type="button" data-copy="mobile-kit-package" data-message="copy">Salin</button></div>
+      <p data-message="mobileKitAcceptance">Coba failover menggunakan gateway staging. Pengakuan relay menandakan blok diterima oleh relay. Konfirmasi reward mengikuti chain aktif yang terverifikasi.</p>
+      <a class="jump" href="https://github.com/maxtradeadv/MAXSAVE/blob/main/research/mobile-miner/KIT.md" data-message="kitDocs">Panduan integrasi dan kode sumber</a>
+      <a class="jump" href="#relay-komunitas" data-message="relayLink">Cara menyiapkan relay komunitas</a>
     </section>
     <section id="exchange-kit">
-      <h2>7. <bdi translate="no">MAXSAVE Exchange Kit</bdi></h2>
+      <h2>8. <bdi translate="no">MAXSAVE Exchange Kit</bdi></h2>
       <p data-message="kitIntro">SDK Python untuk integrasi deposit, penarikan, dan rekonsiliasi saldo.</p>
-      <p data-message="kitResults">20 pengujian lulus dengan dana simulasi. Untuk mengujinya kembali, jalankan perintah ini dari folder MAXSAVE setelah langkah 1.</p>
+      <p data-message="kitResults">Gunakan API sandbox untuk uji kontrak HTTP dengan dana simulasi. Untuk menguji SDK lokal, jalankan perintah ini dari folder MAXSAVE setelah langkah 1.</p>
+      <a class="jump" href="https://exchange.maxsave.workers.dev/" translate="no">Exchange API Sandbox</a>
       <div class="switch" role="group" aria-label="Sistem operasi" data-message-aria-label="operatingSystem"><button type="button" data-platform="posix" aria-pressed="true">macOS / Linux</button><button type="button" data-platform="windows" aria-pressed="false">Windows</button></div>
       <div class="code"><pre dir="ltr" translate="no"><code id="exchange-tests">.venv/bin/python -m unittest discover -s research/exchange -v</code></pre><button type="button" data-copy="exchange-tests" data-message="copy">Salin</button></div>
       <details>

@@ -57,3 +57,14 @@ test("Coin download commands pin each community relay launcher", () => {
     assert.ok(code.includes(hash) && code.includes(name));
   }
 });
+
+test("Coin links to the Mobile Kit, local monitor and exchange sandbox", () => {
+  const html = read("pwa/index.html");
+  const kit = html.split('<section id="mobile-mining-kit">')[1].split("</section>")[0];
+  assert.ok(html.includes('href="#mobile-mining-kit"'));
+  assert.ok(kit.includes("research/mobile-miner/package-mesh.py"));
+  assert.ok(kit.includes('data-copy="mobile-kit-package"'));
+  assert.ok(kit.includes("research/mobile-miner/KIT.md"));
+  assert.ok(html.includes('href="https://mobile.maxsave.workers.dev/monitor/#wallet-local"'));
+  assert.ok(html.includes('href="https://exchange.maxsave.workers.dev/"'));
+});
