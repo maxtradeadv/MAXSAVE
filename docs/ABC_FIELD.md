@@ -102,3 +102,26 @@ ditandai cachedOverFiveMinutes. Batas aktif 76 menit memakai waktu laporan.
 Uji baca satu sumber publik menemukan 3 identitas, 2 aktif, 2735 mH/s aktif,
 tanpa konflik. Belum membuktikan cakupan seluruh jaringan, privasi IP
 atau operasi mandiri lewat operator independen.
+
+
+### Monitor web dengan filter lokal
+
+Buka `/monitor/#wallet-local` pada paket mandiri atau situs yang sudah
+memuat perubahan ini. Masukkan alamat wallet publik. Browser meminta
+halaman pertama snapshot publik dari hingga empat relay yang dikonfigurasi.
+Browser memverifikasi tanda tangan, memilih laporan terbaru, membuang
+konflik dan menghitung identitas sekali sebelum menyaring wallet. Mode
+lokal tidak mengirim alamat wallet atau identitas yang dipilih, dan
+tidak menyimpan pilihan wallet. IP koneksi tetap terlihat oleh relay.
+
+Mode ini hanya menunjukkan perangkat yang teramati pada sampel. Riwayat
+wallet dan grafik per perangkat tidak diminta. Statistik umum tetap
+tersedia melalui jalur biasa. Tampilan standar tetap dapat dibuka melalui
+`/monitor/` untuk pengguna yang membutuhkan riwayat wallet.
+
+Tes browser memakai dua origin HTTP loopback. Keduanya menyajikan satu
+laporan yang sama dan satu identitas tambahan. Monitor menampilkan dua
+identitas. Ketika origin pertama mengembalikan HTTP 503, data dari
+origin kedua tetap tampil dengan cakupan sampel 1/2. Ini menguji
+agregasi dan fallback dalam staging. Penyebaran antaroperator di internet
+masih bergantung pada relay yang menyediakan telemetri.

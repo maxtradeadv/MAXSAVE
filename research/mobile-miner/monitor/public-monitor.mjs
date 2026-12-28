@@ -1,4 +1,4 @@
-import {currentReports,publicSnapshot,verifyReport,readReplica,TELEMETRY_ROUTES,MONITOR_ROUTES} from "../public-telemetry-mobile.mjs";
+import {currentReports,localWalletReports,publicSnapshot,verifyReport,readReplica,TELEMETRY_ROUTES,MONITOR_ROUTES} from "../public-telemetry-mobile.mjs";
 
 const GENESIS="c481fc8b33c7afc45acb8c5d740a81789a69b7895309283aa5145328eef5d389";
 const HOURS=72,RETENTION=HOURS*3600,ONLINE=76*60,PAGE_SIZE=20;
@@ -8,6 +8,8 @@ const dateTime=new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"sh
 let statsEtag=null,statsData=null,statsAt=0,reportCursor=null,loading=false;
 const seen=new Set();
 let walletFilter=null;
+const localWalletMode=location.hash==="#wallet-local";
+let snapshotCoverage="";
 
 // Native Canvas only; no animation, external dependencies, or proof replay.
 function drawLines(canvas,series,labels=["Awal","Sekarang"]){
@@ -161,12 +163,12 @@ function workerRow(envelope,scoped){
  const state=document.createElement("span");state.className="worker-state";state.textContent="Aktif";
  const rate=document.createElement("span");rate.className="worker-rate";rate.textContent=formatRateMilli(String(r.rate_milli_hs));
  const history=document.createElement("span");history.className="worker-history";
- history.textContent="Memuat…";
+ history.textContent=localWalletMode?"Snapshot":"Memuat…";
  top.append(name,state,rate,history);
  const info=document.createElement("p");info.className="worker-info";
  info.textContent=r.identity.slice(0,12)+"… · "+dateTime.format(r.timestamp*1000)+" WIB";
  details.append(top,info);li.append(details);
- enqueueHistory(envelope,history,scoped);
+ if(!localWalletMode)enqueueHistory(envelope,history,scoped);
  return li;
 }
 
@@ -271,7 +273,7 @@ function clearWorkers(message){
  endHour=Math.floor(Date.now()/3600000);
  totals.fill(0);totalCount=0;
  $("rate-total").hidden=true;$("rate-plot").replaceChildren();
- historyQueue.length=0;seen.clear();reportCursor=null;$("worker-list").replaceChildren();
+ historyQueue.length=0;seen.clear();reportCursor=null;snapshotCoverage="";$("worker-list").replaceChildren();
  $("load-more").hidden=true;
  for(const id of ["worker-active","worker-hashrate"])$(id).textContent="—";
  $("worker-status").hidden=false;
@@ -280,6 +282,12 @@ function clearWorkers(message){
 async function loadFirstPage(signal){
  clearWorkers(walletFilter?"Memuat perangkat…":"Masukkan nomor wallet.");
  if(!walletFilter)return;
+ if(localWalletMode){
+  const result=await localWalletReports(TELEMETRY_ROUTES,signal,walletFilter,Math.floor(Date.now()/1000),ONLINE);
+  snapshotCoverage=" · sampel "+result.available+"/"+result.configured+" relay";
+  appendPage({next_cursor:null},result.reports);
+  return;
+ }
  const {data,valid}=await readReports(null,signal);
  appendPage(data,valid);
 }
@@ -288,11 +296,12 @@ function appendPage(data,valid){
  reportCursor=data.next_cursor;
  $("load-more").hidden=!reportCursor;
  const rows=[...$("worker-list").children];
- const partial=reportCursor?" (parsial)":"";
+ const partial=localWalletMode?snapshotCoverage:reportCursor?" (parsial)":"";
  $("worker-active").textContent=number.format(rows.length)+partial;
  $("worker-hashrate").textContent=formatRateMilli(String(rows.reduce((sum,row)=>sum+BigInt(row.dataset.rate),0n)))+partial;
  $("worker-status").hidden=rows.length>0;
- $("worker-status").textContent=rows.length?"":reportCursor?"Lihat halaman berikutnya.":"Belum ada perangkat aktif terverifikasi.";
+ $("worker-status").textContent=rows.length?"":localWalletMode?"Perangkat aktif belum teramati pada sampel relay.":
+  reportCursor?"Lihat halaman berikutnya.":"Belum ada perangkat aktif terverifikasi.";
  renderTotal();
  scheduleExpiry();
 }
@@ -386,8 +395,12 @@ async function refreshHistory(wallet,p,signal,force){
 }
 async function refreshCharts(signal,force){
  const address=walletFilter,p=period;
+ if(localWalletMode&&address){
+  $("wallet-chart-error").hidden=true;
+  clearHistory("wallet","Mode lokal menampilkan perangkat dari snapshot publik. Riwayat wallet tidak diminta.");
+ }
  if(!address){$("wallet-chart-error").hidden=true;clearHistory("wallet","Masukkan alamat wallet publik.");}
- await Promise.all([refreshHistory(null,p,signal,force),address?refreshHistory(address,p,signal,force):Promise.resolve()]);
+ await Promise.all([refreshHistory(null,p,signal,force),address&&!localWalletMode?refreshHistory(address,p,signal,force):Promise.resolve()]);
 }
 async function refresh(force=false){
  $("wallet-results").hidden=!walletFilter;
@@ -422,13 +435,14 @@ try{
  sessionStorage.removeItem("maxsave-monitor-open");
 }catch{}
 function saveWallet(){
+ if(localWalletMode)return;
  try{
   for(let i=localStorage.length-1;i>=0;i--){const key=localStorage.key(i);if(key?.startsWith("maxsave-monitor-history-v2:")&&!key.startsWith("maxsave-monitor-history-v2:global:")&&(!walletFilter||!key.startsWith("maxsave-monitor-history-v2:"+walletFilter+":")))localStorage.removeItem(key);}
   if(walletFilter)localStorage.setItem(walletKey,walletFilter);else localStorage.removeItem(walletKey);
  }catch{}
 }
 try{
- const saved=incoming||localStorage.getItem(walletKey);
+ const saved=incoming||(!localWalletMode&&localStorage.getItem(walletKey));
  if(saved&&/^[a-f0-9]{64}$/.test(saved)){$("mining-wallet").value=saved;walletFilter=saved;}
  if(incoming)saveWallet();
 }catch{}
