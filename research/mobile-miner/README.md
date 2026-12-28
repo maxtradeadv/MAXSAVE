@@ -25,6 +25,10 @@ SoftFloat-backed WASM matched all eight native RandomX V2 diagnostic hashes in r
 
 Browser CI passed Chromium (2.44 H/s) and WebKit (2.31 H/s) on GitHub runners in run 45767013080. Header parity passed 2,100 Python reference vectors in run 45779380165 using mock proof to isolate header rules. Integrated proof and ledger coverage followed in [later CI](https://github.com/maxtradeadv/MAXSAVE/actions/runs/47935732065).
 
+## Integrasi pihak ketiga
+
+Lihat [Mining Mobile Kit](KIT.md) untuk build mandiri, kontrak gateway, dan verifikasi penerimaan blok.
+
 ## Independent gateway failover
 
 Configure the preview package's `GATEWAY_BASES` in `gateways.mjs` with one
