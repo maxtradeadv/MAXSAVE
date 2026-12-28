@@ -125,3 +125,14 @@ identitas. Ketika origin pertama mengembalikan HTTP 503, data dari
 origin kedua tetap tampil dengan cakupan sampel 1/2. Ini menguji
 agregasi dan fallback dalam staging. Penyebaran antaroperator di internet
 masih bergantung pada relay yang menyediakan telemetri.
+
+
+### Interupsi transaksi jurnal
+
+Uji subprocess membuka jurnal uji SQLite dan menghentikan proses
+sebelum commit serta setelah operasi selesai. Lima operasi mencakup
+penambahan blok dengan outbox, cursor peer, prefix Coin, pengakuan peer,
+dan finalisasi pengiriman. Setiap database dibuka ulang, diperiksa
+integritasnya dan dibandingkan dengan kondisi yang semestinya.
+Operasi yang terpotong kemudian dijalankan ulang. Uji ini memakai
+fixture proof dan mengukur konsistensi penyimpanan jurnal.
