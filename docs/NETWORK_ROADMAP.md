@@ -144,8 +144,8 @@ dan MacBook. Jumlah ini menunjukkan jenis bukti yang tersedia.
 | Status | Jumlah | Nomor |
 |---|---:|---|
 | Kode | 44 | 1–8, 10–39, 41, 43, 54–56, 64 |
-| Tuntas | 11 | 45–50, 52–53, 57–59 |
-| Parsial | 2 | 42, 67 |
+| Tuntas | 12 | 42, 45–50, 52–53, 57–59 |
+| Parsial | 1 | 67 |
 | Uji | 12 | 9, 40, 51, 60–63, 65, 66, 68–70 |
 | Kajian | 1 | 44 |
 
@@ -198,7 +198,7 @@ dan Kajian. Lokasi uji Python mengacu ke tests/test_NAMA.py.
 | 39 | Audit latar | Kode | rolling_audit dan restart MacBook |
 | 40 | Pruning | Uji | [Simulasi 7/30 hari](ABC_FIELD.md#simulasi-durability-7-dan-30-hari) mempertahankan cache 10.000 bukti terbaru, outbox dan jurnal setelah tiga jadwal terhalang penulis aktif |
 | 41 | Rollback | Kode | Guard eksternal memeriksa checkpoint sebelum replikasi selama volume tetap utuh |
-| 42 | Listrik mati | Parsial | Uji crash proses pada guard, jurnal dan cache. [Uji daya fisik iMac](TRIAL_HISTORY.md) lulus pada SQLite sintetis. Jalur jurnal produksi masih terbuka |
+| 42 | Listrik mati | Tuntas | [Pemadaman fisik iMac](TRIAL_HISTORY.md) dengan database SQLite uji mempertahankan transaksi yang sudah commit dan membatalkan transaksi terbuka. [Pemulihan salinan jurnal](ABC_FIELD.md) diuji terpisah |
 | 43 | Replika arsip | Kode | watch-replica dan uji RandomX dua proses melalui loopback |
 | 44 | State commitment | Kajian | Vektor Python dan browser di luar konsensus |
 | 45 | WebRTC | Tuntas | Audit manual via RTCDataChannel diuji di dua halaman browser pada satu host untuk satu dan dua blok, dengan verifikasi terisolasi dan tanpa mengimpor blok ke chain aktif. CI [PR #282](https://github.com/maxtradeadv/MAXSAVE/pull/282) |
@@ -363,7 +363,6 @@ installer, jaringan WAN, sesi operator lain atau waktu audit sampai selesai.
 
 | Butir | Bukti atau pekerjaan yang masih diperlukan |
 |---|---|
-| 42 | Pemulihan jurnal MAXSAVE produksi saat pemadaman fisik. Trial SQLite sintetis di iMac sudah tercatat. |
 | 67 | Lengkapi uji interupsi untuk penulis data yang belum tercakup. |
 | 44 | Kajian state commitment terpisah sesuai PEER_RESILIENCE.md. |
 
