@@ -194,18 +194,50 @@ export class MobileReporter{
 
 // Select one signed observation per device, independent of page ordering.
 // Discard contradictory observations at the newest signed timestamp.
-export async function currentReports(reports,wallet,now,online,crypto=globalThis.crypto){
+export async function currentReports(reports,wallet,now,online,crypto=globalThis.crypto,localFilter=false){
  const latest=new Map();
  for(const envelope of reports){
   const r=envelope?.report;
-  if(!r||r.wallet!==wallet||!Number.isSafeInteger(r.timestamp)||
+  if(!r||(!localFilter&&r.wallet!==wallet)||!Number.isSafeInteger(r.timestamp)||
      r.timestamp>now+300||now-r.timestamp>online||!await verifyReport(envelope,r.timestamp,crypto))continue;
   const prior=latest.get(r.identity);
   if(!prior||r.timestamp>prior.report.timestamp)latest.set(r.identity,{report:r,envelope});
   else if(r.timestamp===prior.report.timestamp&&
-          (r.rate_milli_hs!==prior.report.rate_milli_hs||r.device!==prior.report.device))prior.conflict=true;
+          (r.wallet!==prior.report.wallet||r.rate_milli_hs!==prior.report.rate_milli_hs||r.device!==prior.report.device))prior.conflict=true;
  }
- return [...latest.values()].filter(item=>!item.conflict).map(item=>item.envelope);
+ return [...latest.values()].filter(item=>!item.conflict&&item.report.wallet===wallet).map(item=>item.envelope);
+}
+
+export async function localWalletReports(routes,signal,wallet,now,online,request=globalThis.fetch){
+ const observations=await Promise.allSettled(routes.slice(0,4).map(route=>
+  publicSnapshot([route],signal,async(base,attempt)=>{
+   const response=await readReplica([base],"/snapshot?limit=20",{signal:attempt,cache:"no-store"},request);
+   if(!response.ok||!response.body)throw Error("Public snapshot unavailable");
+   const reader=response.body.getReader(),decoder=new TextDecoder();
+   let size=0,raw="";
+   try{
+    for(;;){
+     const {done,value}=await reader.read();
+     if(done)break;
+     size+=value.byteLength;
+     if(size>262144){void reader.cancel().catch(()=>{});throw Error("Oversized snapshot");}
+     raw+=decoder.decode(value,{stream:true});
+    }
+   }finally{reader.releaseLock();}
+   const page=JSON.parse(raw+decoder.decode());
+   if(page?.schema!==1||page.genesis!==GENESIS||page.source!=="miner-reported"||
+      page.ledger_authority!==false||page.retention_seconds!==259200||"wallet" in page||
+      !Number.isSafeInteger(page.observed_at)||page.observed_at>now+300||
+      (now-page.observed_at>300&&Math.floor(now/3600)!==Math.floor(page.observed_at/3600))||
+      !Array.isArray(page.reports)||page.reports.length>20)
+    throw Error("Invalid public snapshot");
+   return page.reports;
+  })));
+ const available=observations.filter(item=>item.status==="fulfilled");
+ if(!available.length)throw Error("Public snapshots unavailable");
+ const reports=available.flatMap(item=>item.value);
+ return {reports:await currentReports(reports,wallet,now,online,globalThis.crypto,true),
+  available:available.length,configured:observations.length};
 }
 
 // Validate a complete public snapshot before accepting the route. Each attempt

@@ -13,10 +13,9 @@ const mime={".html":"text/html",".mjs":"application/javascript",".js":"applicati
 
 async function run(){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),"maxsave-public-monitor-"));
- let server;
+ let server,secondaryServer,secondaryOrigin;
  try{
   fs.cpSync(path.resolve(process.argv[2]),root,{recursive:true});
-  execFileSync("python3",[process.argv[3],root]);
   const modulePath=pathToFileURL(path.join(root,"public-telemetry-mobile.mjs")).href;
   const {createIdentity,signReport}=await import(modulePath);
   const now=Math.floor(Date.now()/1000);
@@ -33,7 +32,7 @@ async function run(){
    history.push({timestamp:stamp,envelope:i===71?iMac:await signReport(mac,450000+i*1000,stamp,webcrypto,"iMac",wallet)});
   }
   const requests=[];
-  let singleSample=false,etagHits=0,legacyNode=false,invalidLegacy=false;
+  let singleSample=false,etagHits=0,legacyNode=false,invalidLegacy=false,localPrimaryDown=false;
   server=http.createServer(async(req,res)=>{
    const url=new URL(req.url,"http://127.0.0.1");
    requests.push(url.pathname+url.search);
@@ -64,10 +63,13 @@ async function run(){
      source:"node-reported",ledger_authority:false
     }));return;
    }
-   if(url.pathname==="/telemetry/v1/snapshot"){
+   if(url.pathname==="/telemetry/v1/snapshot"||url.pathname==="/secondary/telemetry/v1/snapshot"){
+    const secondary=url.pathname.startsWith("/secondary/");
+    if(secondary)res.setHeader("Access-Control-Allow-Origin",origin);
+    if(!secondary&&localPrimaryDown){res.writeHead(503).end();return;}
     const after=url.searchParams.get("after");
     const filter=url.searchParams.get("wallet");
-    const selected=filter?reports.filter(x=>x.report.wallet===filter):reports;
+    const selected=secondary?[iMac,macBook]:filter?reports.filter(x=>x.report.wallet===filter):reports;
     const page=after?[]:selected;
     res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"}).end(JSON.stringify({
      schema:1,genesis:GENESIS,source:"miner-reported",ledger_authority:false,retention_seconds:259200,
@@ -88,11 +90,19 @@ async function run(){
     res.writeHead(404).end();return;
    }
    const headers={"Content-Type":mime[path.extname(filename)]||"application/octet-stream"};
-   if(route.startsWith("/monitor/"))headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
+   if(route.startsWith("/monitor/"))headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; connect-src 'self' "+secondaryOrigin+"; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
    res.writeHead(200,headers).end(fs.readFileSync(path.join(root,filename)));
   });
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
   const origin="http://127.0.0.1:"+server.address().port;
+  secondaryServer=http.createServer(server.listeners("request")[0]);
+  await new Promise(resolve=>secondaryServer.listen(0,"127.0.0.1",resolve));
+  secondaryOrigin="http://127.0.0.1:"+secondaryServer.address().port;
+  const telemetryModule=path.join(root,"public-telemetry-mobile.mjs");
+  fs.writeFileSync(telemetryModule,fs.readFileSync(telemetryModule,"utf8").replace(
+   'TELEMETRY_ROUTES = ["/telemetry/v1"]',
+   "TELEMETRY_ROUTES = "+JSON.stringify(["/telemetry/v1",secondaryOrigin+"/secondary/telemetry/v1"])));
+  execFileSync("python3",[process.argv[3],root]);
   for(const engine of [chromium,webkit]){
    legacyNode=false;invalidLegacy=false;reports.splice(2);reports[1]=iPhone;
    const browser=await engine.launch();
@@ -253,6 +263,24 @@ async function run(){
     assert.equal(await page.evaluate(()=>sessionStorage.getItem("maxsave-monitor-open")),null);
     await curve.waitFor();
     assert.deepEqual(errors,[]);
+    const local=await browser.newPage();
+    try{
+     const start=requests.length;
+     await local.goto(origin+"/monitor/#wallet-local");
+     await local.getByText("Snapshot node diperbarui",{exact:false}).waitFor();
+     await local.locator("#mining-wallet").fill(wallet);
+     await local.getByRole("button",{name:"Monitor"}).click();
+     await local.getByText("2 · sampel 2/2 relay",{exact:true}).waitFor();
+     assert.equal(await local.locator("#worker-list li").count(),2);
+     localPrimaryDown=true;
+     await local.getByRole("button",{name:"Monitor"}).click();
+     await local.getByText("2 · sampel 1/2 relay",{exact:true}).waitFor();
+     const newRequests=requests.slice(start);
+     assert.ok(newRequests.includes("/telemetry/v1/snapshot?limit=20"));
+     assert.ok(newRequests.includes("/secondary/telemetry/v1/snapshot?limit=20"));
+     assert.ok(newRequests.every(route=>!route.includes("wallet=")&&!route.includes("identity=")));
+     assert.equal(await local.evaluate(()=>localStorage.getItem("maxsave-monitor-wallet-v2")),null);
+    }finally{localPrimaryDown=false;await local.close();}
    }finally{await browser.close();}
   }
   assert.ok(requests.some(x=>x.startsWith("/backup/api/v2/monitor-stats")));
@@ -262,6 +290,7 @@ async function run(){
   console.log("Public Mining Monitor: no wallet/token UI, lightweight node snapshot, wallet-scoped device list and 72-hour history PASS");
  }finally{
   if(server)await new Promise(resolve=>server.close(resolve));
+  if(secondaryServer)await new Promise(resolve=>secondaryServer.close(resolve));
   fs.rmSync(root,{recursive:true,force:true});
  }
 }

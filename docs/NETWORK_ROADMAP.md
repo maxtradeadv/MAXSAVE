@@ -144,8 +144,8 @@ dan MacBook. Jumlah ini menunjukkan jenis bukti yang tersedia.
 | Status | Jumlah | Nomor |
 |---|---:|---|
 | Kode | 44 | 1–8, 10–39, 41, 43, 54–56, 64 |
-| Tuntas | 8 | 45–50, 52, 57 |
-| Parsial | 5 | 42, 53, 58–59, 67 |
+| Tuntas | 11 | 45–50, 52–53, 57–59 |
+| Parsial | 2 | 42, 67 |
 | Uji | 12 | 9, 40, 51, 60–63, 65, 66, 68–70 |
 | Kajian | 1 | 44 |
 
@@ -209,13 +209,13 @@ dan Kajian. Lokasi uji Python mengacu ke tests/test_NAMA.py.
 | 50 | Baterai dan data | Tuntas | Mining dan workernya berhenti saat halaman tersembunyi. iPhone 12 dilaporkan berhenti saat layar mati. Uji juga mencakup satu worker pada baterai rendah atau hemat data, berhenti pada 20% bila API baterai tersedia, dan batas data sesi. Lingkup penutupan adalah perilaku pembatasan beban. [Riwayat](TRIAL_HISTORY.md) |
 | 51 | Lintas tab | Uji | Dua tab pada origin yang sama menguji penolakan tab kedua dan pengambilalihan setelah sesi lama selesai. CI mencakup Web Locks pada browser yang mendukung dan fallback BroadcastChannel. Penangguhan tab tetap bergantung platform |
 | 52 | Mobile tanpa Cloudflare | Tuntas | Paket mandiri berjalan dengan WASM asli lewat dua gateway pada CI. Safari iPhone mencatat hashing, perpindahan dan pengakuan relay dalam tailnet. Paket disajikan dari MacBook setelah aset disiapkan. [Bukti](MOBILE_WAN_TRIAL.md#hasil-safari-iphone-12) |
-| 53 | Telemetri terdistribusi | Parsial | Relay opt-in berbagi batas kirim 15 detik. monitor_relays.mjs mengambil hingga empat halaman publik otomatis, belum uji lintas operator |
+| 53 | Telemetri terdistribusi | Tuntas | Mode lokal browser membaca satu halaman publik dari setiap origin. Dua origin loopback menguji agregasi laporan bertanda tangan dan identitas duplikat. [Bukti](ABC_FIELD.md#monitor-web-dengan-filter-lokal) |
 | 54 | Terpisah dari konsensus | Kode | desktop_telemetry dan mode independen |
 | 55 | Pseudonim | Kode | Identitas telemetry lokal |
 | 56 | Retensi | Kode | public-telemetry-edge.test.mjs |
 | 57 | Laporan palsu | Tuntas | Fixture lintas label menguji tanda tangan yang diubah, konflik pada waktu sama, deduplikasi, ambang H/s dan jumlah operator yang mengamati laporan. H/s tetap dilaporkan miner |
-| 58 | Korelasi IP | Parsial | [CLI monitor](ABC_FIELD.md) menyaring snapshot publik secara lokal tanpa mengirim alamat wallet. Monitor web masih memakai pencarian pada rute pertama. Relay tetap melihat IP koneksi |
-| 59 | Monitor mandiri | Parsial | Statistik dan grafik publik memakai batas waktu per gateway dan fallback setelah validasi. Perlu uji operator nyata |
+| 58 | Korelasi IP | Tuntas | Mode #wallet-local menyaring wallet di browser, tanpa kueri wallet atau identitas dan tanpa menyimpan pilihan wallet. Relay tetap dapat melihat IP koneksi. [Panduan](ABC_FIELD.md#monitor-web-dengan-filter-lokal) |
+| 59 | Monitor mandiri | Tuntas | Chromium dan WebKit mempertahankan hasil monitor mandiri saat satu dari dua origin fixture memberi HTTP 503, dengan cakupan sampel 1/2 ditampilkan. [Bukti](ABC_FIELD.md#monitor-web-dengan-filter-lokal) |
 | 60 | Tiga layanan mati | Uji | verify_mesh_startup --peer-only, socket Python dibatasi ke port uji lokal, satu atau dua peer aktif |
 | 61 | Miner baru | Uji | Jurnal kosong, ukur waktu dari launcher sampai batch pertama di OFFLINE_RECOVERY.md |
 | 62 | Banyak peer mati | Uji | Uji penolakan koneksi dan pemutusan respons di tengah transfer dua relay. Timeout WAN belum diukur |
@@ -364,9 +364,6 @@ installer, jaringan WAN, sesi operator lain atau waktu audit sampai selesai.
 | Butir | Bukti atau pekerjaan yang masih diperlukan |
 |---|---|
 | 42 | Pemulihan jurnal MAXSAVE produksi saat pemadaman fisik. Trial SQLite sintetis di iMac sudah tercatat. |
-| 53 | Agregasi dan deduplikasi snapshot publik dari dua relay yang masing-masing menyediakan telemetri. |
-| 58 | Kurangi korelasi IP dengan pencarian wallet di monitor web. CLI sudah menyaring snapshot publik secara lokal. |
-| 59 | Jalankan monitor mandiri pada jalur dua relay telemetri dan pastikan hasil valid tetap tampil saat satu sumber gagal. |
 | 67 | Lengkapi uji interupsi untuk penulis data yang belum tercakup. |
 | 44 | Kajian state commitment terpisah sesuai PEER_RESILIENCE.md. |
 
