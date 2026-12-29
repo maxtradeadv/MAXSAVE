@@ -58,7 +58,7 @@ test("Coin download commands pin each community relay launcher", () => {
   }
 });
 
-test("Coin links to the Mobile Kit, local monitor and exchange sandbox", () => {
+test("Coin links to the Mobile Kit, standard monitor and exchange sandbox", () => {
   const html = read("pwa/index.html");
   const kit = html.split('<section id="mobile-mining-kit">')[1].split("</section>")[0];
   assert.ok(html.includes('href="#mobile-mining-kit"'));
@@ -67,6 +67,7 @@ test("Coin links to the Mobile Kit, local monitor and exchange sandbox", () => {
   assert.ok(kit.includes('data-platform="posix"'));
   assert.ok(kit.includes('data-platform="windows"'));
   assert.ok(kit.includes("research/mobile-miner/KIT.md"));
-  assert.ok(html.includes('href="https://mobile.maxsave.workers.dev/monitor/#wallet-local"'));
+  assert.ok(html.includes('href="https://mobile.maxsave.workers.dev/monitor/"'));
+  assert.ok(!html.includes("#wallet-local"));
   assert.ok(html.includes('href="https://exchange.maxsave.workers.dev/"'));
 });

@@ -2,7 +2,7 @@
 
 const scope = self.registration.scope;
 const prefix = "maxsave-guide:" + scope + ":";
-const cacheName = prefix + "v51";
+const cacheName = prefix + "v52";
 const navigationTimeout = 2500;
 const cachedHome = new URL("./", scope).href;
 const guidePaths = [new URL(cachedHome).pathname, new URL("index.html", scope).pathname];
