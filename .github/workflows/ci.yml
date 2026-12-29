@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      upload_safari_probe:
+        description: Upload the Safari wallet staging probe for a device trial
+        type: boolean
+        default: false
   pull_request:
 
 permissions:
@@ -113,9 +118,9 @@ jobs:
           npm --prefix research/wallet-security/browser test
           npm --prefix research/wallet-security/browser run build
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.13' && github.event_name == 'pull_request'
+        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.13' && github.event_name == 'workflow_dispatch' && inputs.upload_safari_probe
         with:
-          retention-days: 7
+          retention-days: 3
           name: maxsave-wallet-security-safari
           path: research/wallet-security/browser/dist/
           if-no-files-found: error

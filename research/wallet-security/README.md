@@ -145,10 +145,16 @@ npm --prefix research/wallet-security/browser ci --ignore-scripts
 npm --prefix research/wallet-security/browser run build
 ```
 
-The pull request's Linux Python 3.13 CI job also uploads a
-`maxsave-wallet-security-safari` artifact. Extract it to a local directory
-as an alternative to building on the MacBook. Point `--browser-dir` at
-the directory containing `index.html` and `probe.js`.
+To build a downloadable copy for a device trial, run GitHub Actions on a
+branch containing the probe and enable the Safari probe upload.
+
+```sh
+gh workflow run ci.yml --ref BRANCH -f upload_safari_probe=true
+```
+
+Download the `maxsave-wallet-security-safari` artifact within three days.
+Extract it locally and point `--browser-dir` at the directory containing
+`index.html` and `probe.js`.
 
 Restart the receiver with the **same** completed staging journal from the
 wallet and mempool test. Keep Tailscale Serve running on HTTPS port 10000.
