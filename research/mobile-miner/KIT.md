@@ -28,12 +28,23 @@ Artefak workflow bertahan tiga hari. Jika kedaluwarsa, pakai salinan
 rilis yang sudah disimpan atau jalankan ulang langkah build Mobile untuk
 commit yang diperiksa.
 
+Jalankan dari root repo setelah menyiapkan Python di lingkungan virtual
+`.venv` seperti pada langkah 1 di panduan Coin.
+
+**macOS / Linux**
+
 ```sh
-python3 research/mobile-miner/package-mesh.py \
+.venv/bin/python research/mobile-miner/package-mesh.py \
   --compiled ./mobile-preview --output ./mobile-kit-site \
   --gateway https://relay-a.example --operator tim_a \
   --gateway https://relay-b.example --operator tim_b \
   --session-mib 64
+```
+
+**Windows PowerShell**
+
+```powershell
+.\.venv\Scripts\python.exe research/mobile-miner/package-mesh.py --compiled ./mobile-preview --output ./mobile-kit-site --gateway https://relay-a.example --operator tim_a --gateway https://relay-b.example --operator tim_b --session-mib 64
 ```
 
 Ganti kedua origin contoh dengan gateway yang sudah disiapkan operator.
