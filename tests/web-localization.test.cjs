@@ -64,6 +64,8 @@ test("Coin links to the Mobile Kit, local monitor and exchange sandbox", () => {
   assert.ok(html.includes('href="#mobile-mining-kit"'));
   assert.ok(kit.includes("research/mobile-miner/package-mesh.py"));
   assert.ok(kit.includes('data-copy="mobile-kit-package"'));
+  assert.ok(kit.includes('data-platform="posix"'));
+  assert.ok(kit.includes('data-platform="windows"'));
   assert.ok(kit.includes("research/mobile-miner/KIT.md"));
   assert.ok(html.includes('href="https://mobile.maxsave.workers.dev/monitor/#wallet-local"'));
   assert.ok(html.includes('href="https://exchange.maxsave.workers.dev/"'));
